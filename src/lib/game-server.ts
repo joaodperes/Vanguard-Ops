@@ -5430,7 +5430,7 @@ async function handle(socket: any, msg: C2S) {
       const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
       if(!room||!p||!p.alive||room.state!=="playing"||!(room.sprintState.get(p.id)||(Date.now()-(room.sprintLastAt.get(p.id)??0)<350))||p.weaponId!==msg.weaponId||room.mode==="gungame")return;
       if(![...msg.origin,...msg.dir].every(Number.isFinite)||Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
-      const chargeDir=normalize(msg.dir),expectedDir=[Math.sin(p.yaw),0,Math.cos(p.yaw)];if(chargeDir[0]*expectedDir[0]+chargeDir[2]*expectedDir[2]<.85)return;
+      const chargeDir=normalize(msg.dir),expectedDir=[Math.sin(p.yaw),0,Math.cos(p.yaw)];if(chargeDir[0]*expectedDir[0]+chargeDir[2]*expectedDir[2]<.966)return;
       const weapon=weaponById(p.weaponId),atts=attachmentForActiveWeapon(room,p,p.weaponId);
       if(weapon.category!=="assault"||atts?.grip!=="grip_bayonet_charge"||Date.now()-(room.bayonetChargeAt.get(p.id)??0)<6000)return;
       const now=Date.now(),from=[...p.pos] as Vec3,forward:Vec3=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
