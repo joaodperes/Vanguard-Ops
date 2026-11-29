@@ -1520,6 +1520,7 @@ function ModalAttachmentSlot({ attSlot, weaponId, equippedId, canEquip, canPurch
                   {sightInfo && <ScanLine className="w-3 h-3 text-cyan-400" />}
                   <span className="text-white text-xs font-semibold truncate">{a.name}</span>
                   {sightInfo && <span className="text-[10px] text-cyan-400/80">{sightInfo.zoom}×</span>}
+                  {a.specialTag && <span className="rounded border border-fuchsia-400/35 bg-fuchsia-500/10 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-fuchsia-300">{a.specialTag}</span>}
                 </div>
                 <div className="text-white/45 text-[11px] mb-1">{a.description}</div>
                 {!isOwned && <div className="text-[11px] text-white/65 mb-2 flex flex-wrap gap-x-3 gap-y-1">
