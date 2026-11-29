@@ -8315,6 +8315,8 @@ export class FPSEngine {
         this.displayBallisticImpact(msg.impact);
         break;
       case "shotFx":
+        if(msg.attackerId===this.selfId&&msg.specialAttachmentId==="barrel_mgl_falcon"&&msg.specialImpact)
+          this.spawnExplosion(new THREE.Vector3(...msg.specialImpact),msg.weaponId,3.35);
         if (msg.attackerId !== this.selfId) {
           // Every shotFx originates from a server-accepted shot. Use it as a
           // redundant radar reveal source because some targeted radarPing
