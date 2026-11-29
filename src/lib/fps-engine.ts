@@ -8302,11 +8302,14 @@ export class FPSEngine {
         break;
       case "bayonetChargeFx":
         if(msg.playerId===this.selfId){
+          if(msg.to)this.pos.set(...msg.to);
           if(msg.phase==="end"||msg.phase==="hit")this.finishBayonetCharge(msg.phase==="hit"?"hit":"exhausted",false);
         }else{
           const target=this.combatants.get(msg.playerId);
-          if(target&&(msg.phase==="end"||msg.phase==="hit"))target.sprinting=false;
-          if(target&&msg.phase==="start")target.sprinting=true;
+          if(target&&msg.phase==="start"){target.sprinting=true;target.pos=[...msg.from];this.actorIndex?.update(target);}
+          if(target&&(msg.phase==="end"||msg.phase==="hit")){
+            target.sprinting=false;if(msg.to){target.pos=[...msg.to];this.actorIndex?.update(target);}
+          }
         }
         break;
       case "equipmentStatus":
