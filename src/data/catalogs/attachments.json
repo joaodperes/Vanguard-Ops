@@ -1498,7 +1498,7 @@
     "slot": "grip",
     "unlockLevel": 26,
     "unlockCost": 850,
-    "description": "Press V while sprinting to charge forward with a bayonet. Steering is restricted to a tight 15° angle from the initial direction. A successful hit deals 100 damage; a miss commits you to the lunge and 6-second cooldown.",
+    "description": "Press V while sprinting to lock into a forward bayonet charge until you hit an enemy or run out of stamina. Turning is limited to 15° from the initial direction and the charge cannot be cancelled. A hit deals 100 damage; the 6-second cooldown starts after the charge ends.",
     "weaponCategories": [
       "assault"
     ],
