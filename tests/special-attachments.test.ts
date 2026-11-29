@@ -21,7 +21,8 @@ describe("Special attachment compatibility",()=>{
   });
   test("Akimbo mechanic allowlist is pistol-only",()=>{
     expect(AKIMBO_WEAPON_IDS).toEqual(["pistol_side","pistol_ghost","pistol_magnum","pistol_bastion"]);
-  });\n  test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
+  });
+  test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_akimbo");
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_fan_hammer");
     expect(compatibleAttachments("pistol_side","grip")).toContain("grip_akimbo");
