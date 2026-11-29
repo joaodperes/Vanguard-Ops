@@ -1,4 +1,5 @@
-import {squadIntent} from "./squad-coordination";\nimport { isStealthBarrel } from "./weapon-fire-rules";
+import {squadIntent} from "./squad-coordination";
+import { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
 import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
