@@ -92,7 +92,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -3985,6 +3985,16 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             const railHeadshot=weapon.wonder?.kind==="rail"&&hit.head&&!hit.shield&&
               hit.victim.alive&&(!hit.victim.spawnProtectedUntil||hit.victim.spawnProtectedUntil<=now);
             applyDamage(room, p.id, hit.victim, dmg, hit.head, msg.weaponId,hit.shield);
+            if(weapon.special?.kind==="arc" && attsForShot?.grip==="grip_feedback_loop" && !hit.shield &&
+              hit.victim.alive && !(hit.victim.spawnProtectedUntil&&hit.victim.spawnProtectedUntil>now)){
+              const until=now+FEEDBACK_LOOP_TASER_MS;
+              room.equipmentAdsBlockedUntil.set(hit.victim.id,Math.max(room.equipmentAdsBlockedUntil.get(hit.victim.id)??0,until));
+              room.adsStartedAt.delete(hit.victim.id);
+              if(hit.victim.isBot){const ai=room.bots.get(hit.victim.id)?.ai;if(ai)ai.aiming=false;}
+              io.to(room.id).emit("message",{t:"arcFx",from:[hit.victim.pos[0],hit.victim.pos[1]+1.1,hit.victim.pos[2]],to:msg.origin} as S2C);
+              io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"taser",victimId:hit.victim.id,durationMs:FEEDBACK_LOOP_TASER_MS} as S2C);
+              if(!hit.victim.isBot)io.to(hit.victim.id).emit("message",{t:"equipmentStatus",effect:"taser",durationMs:FEEDBACK_LOOP_TASER_MS} as S2C);
+            }
             if(railHeadshot&&!refundedRailShot){
               const key=p.id+":"+weapon.id,state=room.wonderCharges.get(key);
               if(state){
