@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments} from "../src/lib/game-data";
-import {burstShotIntervalMs} from "../src/lib/weapon-mechanics";
+import {burstShotIntervalMs,AKIMBO_WEAPON_IDS} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -19,7 +19,7 @@ describe("Special attachment compatibility",()=>{
       for(const weaponId of attachment.exclusiveWeaponIds!) expect(compatibleAttachments(weaponId,attachment.slot)).toContain(attachment.id);
     }
   });
-  test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
+  test("Akimbo mechanic allowlist is pistol-only",()=>{\n    expect(AKIMBO_WEAPON_IDS).toEqual(["pistol_side","pistol_ghost","pistol_magnum","pistol_bastion"]);\n  });\n  test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_akimbo");
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_fan_hammer");
     expect(compatibleAttachments("pistol_side","grip")).toContain("grip_akimbo");
