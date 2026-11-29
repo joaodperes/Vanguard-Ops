@@ -11708,7 +11708,7 @@ export class FPSEngine {
     if (usesWonderCharges(weaponById(this.weaponId))) return;
     const special = weaponById(this.weaponId).special;
     const heatConfig = effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments());
-    if (heatConfig) {
+    if (special?.kind === "heat" && heatConfig) {
       const heat = this.heatStates.get(this.weaponId)?.heat ?? 0;
       if (this.reloading || !this.alive || heat <= 0) return;
       if (this.sprinting && this.activePerkId !== "field_loader") return;
@@ -12158,7 +12158,7 @@ export class FPSEngine {
       }
     } else if (this.reloading && performance.now() >= this.reloadEndsAt) {
       this.reloading = false;
-      if (effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments())) this.heatStates.set(this.weaponId, freshHeat());
+      if (weaponById(this.weaponId).special?.kind === "heat") this.heatStates.set(this.weaponId, freshHeat());
       else if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
         const reserve=Math.max(0,this.frontierAmmoRemaining-this.ammoInMag);
         this.ammoInMag=Math.min(this.eff.magSize,this.ammoInMag+reserve);
