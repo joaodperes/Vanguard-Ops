@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { equipmentById, type EquipmentId } from "@/lib/equipment";
@@ -10362,7 +10362,16 @@ export class FPSEngine {
           ? shotgunPelletDirection(dir, {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery}, this.aiming, undefined, i)
           : pellets > 1 ? this.normalize(this.add(dir, this.randSpread(spread))) : dir;
         const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false);
-        if (victim && special?.kind === "arc") this.chainArcOffline(victim, w.id);
+        if (victim && special?.kind === "arc") {
+          this.chainArcOffline(victim, w.id);
+          if(this.getCurrentAttachments().grip==="grip_feedback_loop" && victim.alive){
+            const until=performance.now()+FEEDBACK_LOOP_TASER_MS;
+            this.botTacticalAdsBlockedUntil.set(victim.id,Math.max(this.botTacticalAdsBlockedUntil.get(victim.id)??0,until));
+            if(victim.ai)victim.ai.aiming=false;
+            this.spawnArcBeam([victim.pos[0],victim.pos[1]+1.1,victim.pos[2]],origin);
+            this.spawnTacticalStatusVisual(victim.id,"stun",FEEDBACK_LOOP_TASER_MS);
+          }
+        }
       }
       if (special?.kind === "bolt") {
         if(this.getCurrentAttachments().magazine!=="mag_bolt_quiver"){
