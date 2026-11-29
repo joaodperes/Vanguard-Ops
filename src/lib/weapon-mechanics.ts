@@ -111,9 +111,9 @@ export function coolHeat(state: HeatState, config: HeatConfig, elapsedSeconds: n
   const heat = Math.max(0, state.heat - config.coolPerSecond * effectiveMs / 1000);
   return { ...state, heat, locked: state.locked && heat > config.resumeAt };
 }
-export function addHeat(state: HeatState, config: HeatConfig, nowMs: number): HeatState | null {
+export function addHeat(state: HeatState, config: HeatConfig, nowMs: number, extraHeat = 0): HeatState | null {
   if (state.locked || state.heat >= config.overheatAt) return null;
-  const heat = Math.min(config.overheatAt, state.heat + config.heatPerShot);
+  const heat = Math.min(config.overheatAt, state.heat + config.heatPerShot + Math.max(0,extraHeat));
   return { heat, lastShotAt: nowMs, locked: heat >= config.overheatAt };
 }
 export interface ArcCandidate { id: string; pos: readonly [number, number, number]; alive: boolean; team: string; protected?: boolean; }
@@ -171,4 +171,18 @@ export const EXPLOSIVE_PAYLOAD_BLAST_DAMAGE = 24;
 export function explosivePayloadSplashDamage(distance:number):number{
   if(!Number.isFinite(distance)||distance<0||distance>=EXPLOSIVE_PAYLOAD_BLAST_RADIUS)return 0;
   return EXPLOSIVE_PAYLOAD_BLAST_DAMAGE*(1-distance/EXPLOSIVE_PAYLOAD_BLAST_RADIUS);
+}
+
+/** Electron precision conversion: hold ADS to charge for up to 1.2s. */
+export const PRECISION_CHARGE_FULL_MS = 1200;
+export const PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER = 3.8;
+export const PRECISION_CHARGE_MAX_EXTRA_HEAT = 15;
+export function precisionChargeProgress(heldMs:number):number{
+  return Math.max(0,Math.min(1,Number.isFinite(heldMs)?heldMs/PRECISION_CHARGE_FULL_MS:0));
+}
+export function precisionChargeMultiplier(heldMs:number):number{
+  return 1+(PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER-1)*precisionChargeProgress(heldMs);
+}
+export function precisionChargeHeatBonus(heldMs:number):number{
+  return PRECISION_CHARGE_MAX_EXTRA_HEAT*precisionChargeProgress(heldMs);
 }
