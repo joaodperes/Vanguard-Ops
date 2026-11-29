@@ -1,4 +1,4 @@
-/** Standard semi-auto pistols, revolvers, and the two conventional shotguns.
+/** Standard semi-auto pistols and revolvers only.
  * Burst, Arc and full-auto machine pistols are deliberately excluded.
  * The same allowlist is used by the viewmodel, client trigger and server. */
 export const AKIMBO_GRIP_ID = "grip_akimbo";
