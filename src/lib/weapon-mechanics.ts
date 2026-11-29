@@ -164,3 +164,11 @@ export function drillchargeSplashDamage(distance:number):number{
   if(!Number.isFinite(distance)||distance<0||distance>=DRILLCHARGE_BLAST_RADIUS)return 0;
   return DRILLCHARGE_BLAST_DAMAGE*(1-distance/DRILLCHARGE_BLAST_RADIUS);
 }
+
+/** Longshot explosive payload uses a compact impact blast with damage falloff. */
+export const EXPLOSIVE_PAYLOAD_BLAST_RADIUS = 2.0;
+export const EXPLOSIVE_PAYLOAD_BLAST_DAMAGE = 24;
+export function explosivePayloadSplashDamage(distance:number):number{
+  if(!Number.isFinite(distance)||distance<0||distance>=EXPLOSIVE_PAYLOAD_BLAST_RADIUS)return 0;
+  return EXPLOSIVE_PAYLOAD_BLAST_DAMAGE*(1-distance/EXPLOSIVE_PAYLOAD_BLAST_RADIUS);
+}
