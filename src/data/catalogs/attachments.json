@@ -820,7 +820,8 @@
       "shotgun"
     ],
     "shotgunAmmo": "slug",
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "mag_pellets",
@@ -852,7 +853,8 @@
       "shotgun"
     ],
     "shotgunAmmo": "dragons_breath",
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "mag_beanbag",
@@ -868,7 +870,8 @@
       "shotgun"
     ],
     "shotgunAmmo": "beanbag",
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "mag_bolt_quiver",
@@ -1355,7 +1358,8 @@
         "recoil": 55,
         "reloadTime": 25
       }
-    }
+    },
+    "specialTag": "Special"
   },
   {
     "id": "grip_fan_hammer",
@@ -1373,7 +1377,8 @@
     "effects": {
       "spread": 140,
       "recoil": 30
-    }
+    },
+    "specialTag": "Special"
   },
   {
     "id": "mag_rev_speedloader",
@@ -1448,5 +1453,91 @@
       "recoil": -22,
       "moveSpeed": 3
     }
+  },
+  {
+    "id": "barrel_flash_breacher",
+    "name": "Flash Breacher",
+    "slot": "barrel",
+    "unlockLevel": 22,
+    "unlockCost": 750,
+    "description": "While aiming, briefly flash-disorients a nearby enemy in your sightline. 7-second recharge; limited range.",
+    "weaponCategories": [
+      "shotgun"
+    ],
+    "exclusiveWeaponIds": [
+      "shotgun_br",
+      "shotgun_auto",
+      "shotgun_combat"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_mgl_falcon",
+    "name": "MGL-1 Compact Launcher",
+    "slot": "barrel",
+    "unlockLevel": 28,
+    "unlockCost": 900,
+    "description": "V toggles a single alternate explosive round. One grenade per life; blast damage is reduced and the kill is credited to the Falcon SR with this attachment shown.",
+    "weaponCategories": [
+      "assault"
+    ],
+    "exclusiveWeaponIds": [
+      "rifle_falcon"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_smoke_launcher",
+    "name": "Underbarrel Smoke Launcher",
+    "slot": "barrel",
+    "unlockLevel": 24,
+    "unlockCost": 800,
+    "description": "V toggles a single smoke round. Launches a smoke cloud for tactical sightline denial; one use per life.",
+    "weaponCategories": [
+      "assault"
+    ],
+    "exclusiveWeaponIds": [
+      "rifle_burst",
+      "rifle_hydra"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_bayonet_charge",
+    "name": "Bayonet Charge",
+    "slot": "grip",
+    "unlockLevel": 26,
+    "unlockCost": 850,
+    "description": "Press V while sprinting to charge forward with a bayonet. A successful hit is lethal; a miss leaves you exposed. 6-second recovery.",
+    "weaponCategories": [
+      "assault"
+    ],
+    "exclusiveWeaponIds": [
+      "rifle_ar",
+      "rifle_heavy"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_suppression",
+    "name": "Suppression System",
+    "slot": "grip",
+    "unlockLevel": 25,
+    "unlockCost": 820,
+    "description": "Sustained fire near enemies builds suppression, briefly disrupting their aim. Requires multiple near-misses; no damage bonus.",
+    "weaponCategories": [
+      "lmg"
+    ],
+    "exclusiveWeaponIds": [
+      "lmg_hv",
+      "lmg_light",
+      "lmg_heavy"
+    ],
+    "effects": {},
+    "specialTag": "Special"
   }
 ]
