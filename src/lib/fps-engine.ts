@@ -10378,6 +10378,7 @@ export class FPSEngine {
             const distance=blastExposureDistance(blastCenter,targetPoint,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
             if(distance!==null)this.applyDamageLocal(target,explosivePayloadSplashDamage(distance),false,w.id);
           }
+          this.damageLocalBallisticCoverExplosion(blastCenter,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,w.id);
         }
         if(victim && this.getCurrentAttachments().magazine==="mag_drillcharge"){
           const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
@@ -10387,6 +10388,7 @@ export class FPSEngine {
             const distance=blastExposureDistance(blastCenter,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
             if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
           }
+          this.damageLocalBallisticCoverExplosion(blastCenter,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,w.id);
         }
         if(victim && this.getCurrentAttachments().barrel==="barrel_cdp" && victim.alive){
           const progress=advanceCdpHitCount(this.offlineCdpHits);this.offlineCdpHits=progress.hits;
