@@ -12,6 +12,12 @@ describe("Special attachment compatibility",()=>{
   test("all special-mechanic attachments carry the Special tag",()=>{
     for(const id of ids)expect(ATTACHMENTS.find(a=>a.id===id)?.specialTag).toBe("Special");
   });
+
+  test("every exclusive special attachment is reachable through its weapon compatibility pool",()=>{
+    for(const attachment of ATTACHMENTS.filter(a=>a.specialTag==="Special"&&a.exclusiveWeaponIds?.length)){
+      for(const weaponId of attachment.exclusiveWeaponIds!) expect(compatibleAttachments(weaponId,attachment.slot)).toContain(attachment.id);
+    }
+  });
   test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_akimbo");
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_fan_hammer");
