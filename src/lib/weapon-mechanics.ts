@@ -147,3 +147,12 @@ export function burstShotIntervalMs(fireRate: number, category: string, hyperbur
 
 /** Feedback Loop's returning arc briefly disrupts ADS, but deals no return damage. */
 export const FEEDBACK_LOOP_TASER_MS = 500;
+
+/** CDP pulses after four direct enemy hits; pulse is HUD-only disruption. */
+export const CDP_HITS_PER_PULSE = 4;
+export const CDP_PULSE_RADIUS = 5.5;
+export const CDP_FLASH_MS = 400;
+export function advanceCdpHitCount(currentHits:number):{hits:number;pulse:boolean}{
+  const next=Math.max(0,Math.floor(currentHits))+1;
+  return next>=CDP_HITS_PER_PULSE?{hits:0,pulse:true}:{hits:next,pulse:false};
+}
