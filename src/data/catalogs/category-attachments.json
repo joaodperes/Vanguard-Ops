@@ -12,14 +12,17 @@
       "barrel_muzzle_brake",
       "barrel_heavy",
       "barrel_mgl_falcon",
-      "barrel_smoke_launcher"
+      "barrel_smoke_launcher",
+      "barrel_cdp",
+      "barrel_hyperburst"
     ],
     "grip": [
       "grip_vertical",
       "grip_angled",
       "grip_runner_ads",
       "grip_precision",
-      "grip_bayonet_charge"
+      "grip_bayonet_charge",
+      "grip_precision_charge"
     ],
     "magazine": [
       "mag_extended",
@@ -40,7 +43,8 @@
       "barrel_suppressor",
       "barrel_compensator",
       "barrel_ported",
-      "barrel_lightweight"
+      "barrel_lightweight",
+      "barrel_subsonic"
     ],
     "grip": [
       "grip_vertical",
@@ -108,7 +112,8 @@
       "mag_quickdraw",
       "mag_balanced",
       "mag_lightweight",
-      "mag_penetrator"
+      "mag_penetrator",
+      "mag_drillcharge"
     ]
   },
   "sniper": {
@@ -122,7 +127,8 @@
       "barrel_suppressor",
       "barrel_heavy",
       "barrel_match",
-      "barrel_lightweight"
+      "barrel_lightweight",
+      "barrel_explosive_payload"
     ],
     "grip": [
       "grip_precision",
@@ -156,7 +162,8 @@
       "grip_stability",
       "grip_precision",
       "grip_angled",
-      "grip_suppression"
+      "grip_suppression",
+      "grip_overdrive"
     ],
     "magazine": [
       "mag_extended",
@@ -184,7 +191,8 @@
       "grip_laser",
       "grip_precision",
       "grip_runner_ads",
-      "grip_angled"
+      "grip_angled",
+      "grip_feedback_loop"
     ],
     "magazine": [
       "mag_extended",
