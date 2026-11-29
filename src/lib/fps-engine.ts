@@ -1260,6 +1260,7 @@ export class FPSEngine {
   private localSpecialFlashAt = -10000;
   private localBayonetReadyAt = 0;
   private specialSmokeVisuals = new Map<string,{group:THREE.Group;born:number;expiresAt:number;radius:number}>();
+  private specialGrenadeFlights:Array<{mesh:THREE.Mesh;from:Vec3;to:Vec3;born:number;life:number;weaponId:string;attachmentId:string;offline:boolean}> = [];
   private equipmentPreviewLine: THREE.Line | null = null;
   private touchEquipmentAiming = false;
   private equipmentAdsBlockedUntil = 0; // Taser: ADS-only; movement and hip-fire work
@@ -6331,6 +6332,37 @@ export class FPSEngine {
     group.position.set(...pos);this.scene.add(group);
     this.specialSmokeVisuals.set(id,{group,born:performance.now(),expiresAt,radius});
   }
+  private spawnSpecialGrenadeFlight(from:Vec3,to:Vec3,weaponId:string,attachmentId:string,offline:boolean,lifeMs=600){
+    const material=new THREE.MeshBasicMaterial({color:attachmentId==="barrel_smoke_launcher"?0x8c969d:0xff9a32});
+    const mesh=new THREE.Mesh(new THREE.SphereGeometry(.14,10,8),material);
+    mesh.position.set(...from);this.scene.add(mesh);
+    this.specialGrenadeFlights.push({mesh,from:[...from],to:[...to],born:performance.now(),life:Math.max(250,lifeMs),weaponId,attachmentId,offline});
+  }
+  private updateSpecialGrenadeFlights(now:number){
+    for(let i=this.specialGrenadeFlights.length-1;i>=0;i--){
+      const flight=this.specialGrenadeFlights[i],t=Math.min(1,Math.max(0,(now-flight.born)/flight.life));
+      const x=flight.from[0]+(flight.to[0]-flight.from[0])*t,y=flight.from[1]+(flight.to[1]-flight.from[1])*t,z=flight.from[2]+(flight.to[2]-flight.from[2])*t;
+      const arc=Math.sin(t*Math.PI)*Math.max(1.1,Math.hypot(flight.to[0]-flight.from[0],flight.to[2]-flight.from[2])*.075);
+      flight.mesh.position.set(x,y+arc,z);
+      if(t<1)continue;
+      this.scene.remove(flight.mesh);flight.mesh.geometry.dispose();(flight.mesh.material as THREE.Material).dispose();this.specialGrenadeFlights.splice(i,1);
+      if(flight.attachmentId==="barrel_smoke_launcher"){
+        if(flight.offline)this.addSpecialSmoke("offline_smoke_"+(++this.localWonderSequence),flight.to,5.25,now+6500);
+      }else{
+        this.spawnExplosion(new THREE.Vector3(...flight.to),flight.weaponId,3.35);
+        if(flight.offline){
+          this.damageDeployCoverBlast(flight.to,3.35,52);
+          for(const target of this.combatants.values()){
+            if(!target.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team))continue;
+            const distance=Math.hypot(target.pos[0]-flight.to[0],target.pos[1]+PLAYER_HEIGHT/2-flight.to[1],target.pos[2]-flight.to[2]);
+            if(distance>3.35||!this.hasLineOfSight(flight.to,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
+            const direct=distance<.85,damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/3.35,1.35)));
+            this.applyDamageLocal(target,damage,false,flight.weaponId);
+          }
+        }
+      }
+    }
+  }
   private tickOfflineFlashBreacher(now:number){
     if(this.opts.online||!this.aiming||this.getCurrentAttachments().barrel!=="barrel_flash_breacher"||now-this.localSpecialFlashAt<7000)return;
     const origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
@@ -6383,16 +6415,7 @@ export class FPSEngine {
       const hit=rayCombatantHit(origin,dir,c.pos);if(hit&&hit.t<impactT)impactT=hit.t;
     }
     const impact:Vec3=[origin[0]+dir[0]*impactT,origin[1]+dir[1]*impactT,origin[2]+dir[2]*impactT];
-    if(mode==="smoke"){this.addSpecialSmoke("local_smoke_"+(++this.localWonderSequence),impact,5.25,now+6500);return;}
-    const radius=3.35;this.spawnExplosion(new THREE.Vector3(...impact),w.id,radius);
-    this.damageDeployCoverBlast(impact,radius,52);
-    for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
-      const distance=Math.hypot(c.pos[0]-impact[0],c.pos[1]+PLAYER_HEIGHT/2-impact[1],c.pos[2]-impact[2]);
-      if(distance>radius||!this.hasLineOfSight(impact,[c.pos[0],c.pos[1]+1,c.pos[2]]))continue;
-      const direct=distance<.85,damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/radius,1.35)));
-      this.applyDamageLocal(c,damage,false,w.id);
-    }
+    this.spawnSpecialGrenadeFlight(origin,impact,w.id,attachmentId,true,Math.round(420+impactT*8));
   }
   private performBayonetCharge(){
     const id=this.currentSpecialActionAttachment();if(id!=="grip_bayonet_charge"||!this.alive||!this.sprinting||performance.now()-this.localBayonetReadyAt<6000)return;
@@ -8226,7 +8249,7 @@ export class FPSEngine {
       case "bayonetChargeFx":
         if(msg.playerId===this.selfId){this.pos.set(...msg.to);}
         else {const target=this.combatants.get(msg.playerId);if(target){target.pos=msg.to;this.actorIndex?.update(target);}}
-        this.spawnTracer(msg.from,[msg.to[0]-msg.from[0],msg.to[1]-msg.from[1],msg.to[2]-msg.from[2]],"default",0,3.2,undefined,msg.weaponId);
+        {const delta=[msg.to[0]-msg.from[0],msg.to[1]-msg.from[1],msg.to[2]-msg.from[2]],len=Math.hypot(...delta)||1;this.spawnTracer(msg.from,[delta[0]/len,delta[1]/len,delta[2]/len],"default",0,len,undefined,msg.weaponId);}
         break;
       case "equipmentStatus":
         if(msg.effect==="cryo"){
@@ -8315,8 +8338,8 @@ export class FPSEngine {
         this.displayBallisticImpact(msg.impact);
         break;
       case "shotFx":
-        if(msg.attackerId===this.selfId&&msg.specialAttachmentId==="barrel_mgl_falcon"&&msg.specialImpact)
-          this.spawnExplosion(new THREE.Vector3(...msg.specialImpact),msg.weaponId,3.35);
+        if(msg.specialAttachmentId&&msg.specialImpact)
+          this.spawnSpecialGrenadeFlight(msg.origin,msg.specialImpact,msg.weaponId,msg.specialAttachmentId,false,msg.specialFlightMs);
         if (msg.attackerId !== this.selfId) {
           // Every shotFx originates from a server-accepted shot. Use it as a
           // redundant radar reveal source because some targeted radarPing
@@ -8331,10 +8354,8 @@ export class FPSEngine {
               expiresAt: radarExpiresAt(Date.now(), this.activePerkId),
             });
           }
-          if(msg.specialAttachmentId==="barrel_mgl_falcon"&&msg.specialImpact){
-            this.spawnRocketProjectile(msg.origin,msg.dir,msg.skinId,0,false,msg.weaponId);
-            this.spawnExplosion(new THREE.Vector3(...msg.specialImpact),msg.weaponId,3.35);
-          } else if(isThrowingKnife(msg.weaponId)){
+          if(msg.specialAttachmentId&&msg.specialImpact){ /* alternate projectile handled above */ }
+          else if(isThrowingKnife(msg.weaponId)){
              this.spawnThrowingKnifeProjectile(msg.origin,msg.dir);
            } else if(msg.weaponId===CLUSTER_ID){
             // The server-authored volley owns every shell and bomblet visual.
@@ -11785,6 +11806,7 @@ export class FPSEngine {
     this.pollController(dt);
     this.updateWonderWorld(performance.now());
     this.updateSpecialSmoke(performance.now());
+    this.updateSpecialGrenadeFlights(performance.now());
     const survivalPaused=this.opts.mode==="survival"&&
       (this.opts.online?this.survivalServerPaused:(this.survivalMenuPaused||!!this.survivalUpgradeOffer));
     if(survivalPaused&&!this.matchEnded&&!this.lobbyActive){
