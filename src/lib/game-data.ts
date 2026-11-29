@@ -419,6 +419,8 @@ export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<A
     compatibleAttachments(weapon.id,"grip").includes("grip_fan_hammer");
   const akimbo = isAkimboWeapon(weapon.id,attachments.grip) &&
     compatibleAttachments(weapon.id,"grip").includes("grip_akimbo");
+  const precisionCharge = weapon.id==="rifle_electron" && attachments.grip==="grip_precision_charge" &&
+    compatibleAttachments(weapon.id,"grip").includes("grip_precision_charge");
   // Shell choice is a magazine attachment but alters projectile behavior. All
   // these values go through EffectiveStats so offline and server agree.
   const ammoAttachment = attachmentById(attachments.magazine ?? "");
@@ -466,7 +468,7 @@ export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<A
     coverPenetration: coverPenetration > 0 ? coverPenetration : undefined,
     shotgunAmmo: shell,
     auto: fanHammer || (weapon.id === "crossbow_reclaimer" && attachments.magazine === "mag_bolt_quiver" &&
-      compatibleAttachments(weapon.id,"magazine").includes("mag_bolt_quiver")) ? true : base.auto,
+      compatibleAttachments(weapon.id,"magazine").includes("mag_bolt_quiver")) ? true : precisionCharge ? false : base.auto,
     pellets: shellTuning?.pellets ?? base.pellets,
     fireRate: pct(base.fireRate, "fireRate") * (shellTuning?.rateMul ?? 1) * (fanHammer ? FAN_HAMMER_RATE_MULTIPLIER : 1),
     damage: Math.round(pct(base.damage, "damage") * (shellTuning?.damageMul ?? 1)),
