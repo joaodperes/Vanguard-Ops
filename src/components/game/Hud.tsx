@@ -625,7 +625,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
 
       {/* bottom left: health + regen cooldown + sprint indicator (desktop only —
           mobile uses the centered bottom cluster below). */}
-      {!isTouch && (
+      {!isTouch && !hud.spectatorTargetName && (
       <div className="absolute bottom-6 left-6">
         <div className="flex items-center gap-2 mb-1">
           <Heart className={`w-4 h-4 ${healthPct > 0.5 ? "text-emerald-400" : healthPct > 0.25 ? "text-amber-400" : "text-rose-500 animate-pulse"}`} />
@@ -679,7 +679,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
 
       {/* bottom right: ammo + weapon + slot indicator (desktop only — mobile
           uses the centered bottom cluster below). */}
-      {!isTouch && hud.mechArmor===undefined && (
+      {!isTouch && !hud.spectatorTargetName && hud.mechArmor===undefined && (
       <div className="absolute bottom-6 right-6 text-right">
         <div className="text-white/60 text-xs uppercase tracking-widest mb-0.5 flex items-center justify-end gap-1.5">
           {/* Category color dot — matches the 3D accent band on the weapon model */}
@@ -785,7 +785,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
           Reload on the right). So the health / stamina / ammo readouts move to
           a single compact pill centered at the bottom of the screen. The health
           regen countdown is intentionally omitted (per the mobile UI spec). */}
-      {isTouch && (
+      {isTouch && !hud.spectatorTargetName && (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none">
           {/* Top row: weapon name + ammo (compact, single line) */}
           <div className="bg-black/55 backdrop-blur px-2.5 py-0.5 rounded-full border border-white/10 flex items-center gap-1.5">
