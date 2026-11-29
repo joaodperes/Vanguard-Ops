@@ -13,6 +13,8 @@ describe("Special attachment compatibility",()=>{
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_akimbo");
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_fan_hammer");
     expect(compatibleAttachments("pistol_side","grip")).toContain("grip_akimbo");
+    for(const id of ["shotgun_br","shotgun_auto","shotgun_combat"])
+      expect(compatibleAttachments(id,"grip")).not.toContain("grip_akimbo");
   });
   test("shotgun special attachments are restricted to conventional shotguns",()=>{
     for(const id of ["shotgun_br","shotgun_auto","shotgun_combat"])
