@@ -15035,6 +15035,10 @@ export class FPSEngine {
       });
     }
     this.environmentMeshes.clear();
+    for(const cloud of this.specialSmokeVisuals.values()){this.scene.remove(cloud.group);cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});}
+    this.specialSmokeVisuals.clear();
+    for(const flight of this.specialGrenadeFlights){this.scene.remove(flight.mesh);flight.mesh.geometry.dispose();(flight.mesh.material as THREE.Material).dispose();}
+    this.specialGrenadeFlights.length=0;
     for (const id of [...this.scavengerPickups.keys()]) this.removeScavengerPickup(id);
     // Recoverable bolt meshes are owned by this engine instance.
     for (const id of [...this.boltPickups.keys()]) this.removeBoltPickup(id);
