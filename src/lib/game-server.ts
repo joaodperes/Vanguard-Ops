@@ -5465,7 +5465,8 @@ async function handle(socket: any, msg: C2S) {
     }
     case "bayonetChargeEnd": {
       const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
-      if(!room||!p||!room.bayonetCharges.has(p.id)||p.weaponId!==msg.weaponId)return;
+      if(!room||!p||!room.bayonetCharges.has(p.id)||p.weaponId!==msg.weaponId||msg.reason!=="exhausted")return;
+      const charge=room.bayonetCharges.get(p.id)!;if(Date.now()<charge.expiresAt-250)return;
       finishServerBayonetCharge(room,p.id,"end");
       break;
     }
