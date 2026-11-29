@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { weaponFireIntervalMs, weaponShotReady } from "../src/lib/weapon-fire-rules";
+import { weaponFireIntervalMs, weaponShotReady, isStealthBarrel } from "../src/lib/weapon-fire-rules";
 
-describe("shared weapon firing cadence", () => {
+describe("shared weapon firing cadence", () => {\n  test("subsonic and suppressor barrels use stealth shot feedback",()=>{\n    expect(isStealthBarrel("barrel_suppressor")).toBe(true);\n    expect(isStealthBarrel("barrel_subsonic")).toBe(true);\n    expect(isStealthBarrel("barrel_compensator")).toBe(false);\n    expect(isStealthBarrel(undefined)).toBe(false);\n  });
   test("converts fire rates into intervals with a configurable minimum rate", () => {
     expect(weaponFireIntervalMs(5)).toBe(200);
     expect(weaponFireIntervalMs(0.25)).toBe(1000);
