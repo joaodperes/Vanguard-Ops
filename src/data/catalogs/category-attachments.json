@@ -10,13 +10,16 @@
       "barrel_suppressor",
       "barrel_compensator",
       "barrel_muzzle_brake",
-      "barrel_heavy"
+      "barrel_heavy",
+      "barrel_mgl_falcon",
+      "barrel_smoke_launcher"
     ],
     "grip": [
       "grip_vertical",
       "grip_angled",
       "grip_runner_ads",
-      "grip_precision"
+      "grip_precision",
+      "grip_bayonet_charge"
     ],
     "magazine": [
       "mag_extended",
@@ -63,7 +66,8 @@
       "barrel_choke",
       "barrel_ported",
       "barrel_lightweight",
-      "barrel_muzzle_brake"
+      "barrel_muzzle_brake",
+      "barrel_flash_breacher"
     ],
     "grip": [
       "grip_akimbo",
@@ -152,7 +156,8 @@
       "grip_vertical",
       "grip_stability",
       "grip_precision",
-      "grip_angled"
+      "grip_angled",
+      "grip_suppression"
     ],
     "magazine": [
       "mag_extended",
