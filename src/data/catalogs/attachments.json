@@ -1654,7 +1654,6 @@
       "sniper"
     ],
     "effects": {
-      "damage": 15,
       "reloadTime": 20,
       "adsTime": 12
     },
