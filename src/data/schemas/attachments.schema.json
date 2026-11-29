@@ -101,6 +101,10 @@
           "beanbag"
         ]
       },
+      "specialTag": {
+        "type": "string",
+        "const": "Special"
+      },
       "bodyPenetration": {
         "type": "object",
         "properties": {
