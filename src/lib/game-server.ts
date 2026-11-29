@@ -5021,7 +5021,7 @@ io.on("connection", (socket) => {
         const departing=room.players.get(socket.id);
         releaseSearchDestroyPlayer(room.searchDestroyState,socket.id,[...(departing?.pos??[0,0,0])] as Vec3);
       }
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
+      if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");\n      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
         room.survivalOffers.delete(socket.id);
         if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
         if(room.players.size===0)room.survivalMenuPaused=false;
