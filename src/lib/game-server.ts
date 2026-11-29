@@ -3362,6 +3362,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const compatible=msg.specialMode==="grenade"?weapon.id==="rifle_falcon":
           (weapon.id==="rifle_burst"||weapon.id==="rifle_hydra");
         if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame")return;
+        if(Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
         const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??1;
         if(remaining<=0)return;
         room.specialAmmo.set(key,remaining-1);room.specialFireAt.set(p.id,now);p.lastShotAt=now;clearSpawnProtection(room,p);
@@ -4368,6 +4369,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       reactionReady,aimSettled,ai.ammoInMag>0,now<ai.reloadingUntil,ai.difficulty,ai.archetype);
     ai.sprinting=stance.sprinting;
     ai.aiming=stance.aiming && !isTaserAdsBlocked(room.equipmentAdsBlockedUntil.get(bot.id)??0,now);
+    tickFlashBreacher(room,bot,now);
     const hasCombatJumpClearance =
       ai.envJumpVelocityY===undefined &&
       botHasJumpClearance(roomCoverNear(room,bot.pos[0],bot.pos[2],2.5),bot.pos);
@@ -4926,7 +4928,8 @@ function attachmentForActiveWeapon(room:Room,p:PlayerNet,weaponId:string){
 function tickFlashBreacher(room:Room,p:PlayerNet,now:number){
   if(!p.alive||room.mode==="gungame"||room.playerMechs.has(p.id))return;
   const atts=attachmentForActiveWeapon(room,p,p.weaponId);
-  if(atts?.barrel!=="barrel_flash_breacher"||!room.adsStartedAt.has(p.id)||
+  const botAiming=room.bots.get(p.id)?.ai.aiming??false;
+  if(atts?.barrel!=="barrel_flash_breacher"||!(room.adsStartedAt.has(p.id)||botAiming)||
     now-(room.specialFlashAt.get(p.id)??0)<7000)return;
   const cp=Math.cos(p.pitch),dir:Vec3=[Math.sin(p.yaw)*cp,Math.sin(p.pitch),Math.cos(p.yaw)*cp];
   const origin:Vec3=[p.pos[0],p.pos[1]+1.35,p.pos[2]];
@@ -5420,6 +5423,7 @@ async function handle(socket: any, msg: C2S) {
     case "bayonetCharge": {
       const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
       if(!room||!p||!p.alive||room.state!=="playing"||!room.sprintState.get(p.id)||p.weaponId!==msg.weaponId||room.mode==="gungame")return;
+      if(![...msg.origin,...msg.dir].every(Number.isFinite)||Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
       const weapon=weaponById(p.weaponId),atts=attachmentForActiveWeapon(room,p,p.weaponId);
       if(weapon.category!=="assault"||atts?.grip!=="grip_bayonet_charge"||Date.now()-(room.bayonetChargeAt.get(p.id)??0)<6000)return;
       const now=Date.now(),from=[...p.pos] as Vec3,forward:Vec3=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
