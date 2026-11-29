@@ -262,6 +262,7 @@ export interface HudState {
   suppressionRemainingMs?: number;
   specialAttachmentName?: string;
   specialActionLabel?: string;
+  specialHudLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
   weaponName: string;
@@ -6298,6 +6299,15 @@ export class FPSEngine {
     if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher")return "Alt Fire";
     if(id==="grip_bayonet_charge")return "Bayonet";
     return null;
+  }
+  private specialHudLabel():string|null{
+    const atts=this.getCurrentAttachments();
+    const action=this.currentSpecialActionAttachment();
+    if(action==="barrel_mgl_falcon"||action==="barrel_smoke_launcher")return "V · Alt Fire";
+    if(action==="grip_bayonet_charge")return "V · Bayonet";
+    if(atts.barrel==="barrel_flash_breacher")return "ADS · Flash";
+    if(atts.grip==="grip_suppression")return "Sustained Fire · Suppression";
+    return this.equippedSpecialAttachments().length?"Special":null;
   }
   touchSpecialAction(){
     const id=this.currentSpecialActionAttachment();
@@ -14590,6 +14600,7 @@ export class FPSEngine {
       suppressionRemainingMs:Math.max(0,this.localSuppressionUntil-now),
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
       specialActionLabel:this.specialActionLabel()||undefined,
+      specialHudLabel:this.specialHudLabel()||undefined,
       specialMode:this.specialFireMode,
       specialAmmo:(()=>{const id=this.currentSpecialActionAttachment();return id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"?this.specialAmmoFor(this.weaponId,id):undefined;})(),
       reloading: this.reloading,
