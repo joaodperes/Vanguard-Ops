@@ -142,7 +142,7 @@ import {
   type C2S, type Vec3, type LoadoutWire, type GameMode, type MapId, type MapDef, type SnapshotPlayer, type S2C, type KillFeedEntry, type CoverBox, type BotDifficulty, type KillDifficulty, type KillConfirmedTag,
 } from "@/lib/game-protocol";
 import {
-  weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
+  ATTACHMENTS, weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
   SIGHT_DEFS, sightDefForType, hasMountedSight, weaponSlot, WEAPONS, weaponAttachmentSlots, weaponSupportsCharm,
   type AttachmentSlot, type EffectiveStats, type SightType, type SightDef,
   type WeaponSlot, type WeaponDef, type WeaponCategory, type WeaponConditionMetric,
@@ -259,6 +259,11 @@ export interface HudState {
   equipmentRechargeMs?: number;
   flashRemainingMs?: number;
   taserRemainingMs?: number;
+  suppressionRemainingMs?: number;
+  specialAttachmentName?: string;
+  specialActionLabel?: string;
+  specialMode?: boolean;
+  specialAmmo?: number;
   weaponName: string;
   weaponId: string;
   alive: boolean;
@@ -1247,6 +1252,14 @@ export class FPSEngine {
   private deployedCovers = new Map<string,{cover:DeployedCover;mesh:THREE.Group}>();
   private equipmentFlashUntil = 0;
   private equipmentFlashAudioUntil = 0;
+  private specialFireMode = false;
+  private specialAmmoRemaining = new Map<string,number>();
+  private localSuppressionUntil = 0;
+  private offlineSuppressionProgress = new Map<string,{value:number;lastAt:number}>();
+  private botSuppressionUntil = new Map<string,number>();
+  private localSpecialFlashAt = -10000;
+  private localBayonetReadyAt = 0;
+  private specialSmokeVisuals = new Map<string,{group:THREE.Group;born:number;expiresAt:number;radius:number}>();
   private equipmentPreviewLine: THREE.Line | null = null;
   private touchEquipmentAiming = false;
   private equipmentAdsBlockedUntil = 0; // Taser: ADS-only; movement and hip-fire work
@@ -6145,6 +6158,7 @@ export class FPSEngine {
   // other players see the weapon change. Gun Game ignores this (weapon is
   // driven by progression).
   swapWeapon(slot: WeaponSlot) {
+    this.specialFireMode=false;
     if (this.equipmentAction || this.survivalDowned) return;
     if (this.opts.mode === "gungame") return;  // gungame auto-advances; no manual swap
 
@@ -6269,6 +6283,137 @@ export class FPSEngine {
   // attachments on the weapon the player is actually holding (not just the
   // primary). Gun Game always uses the primary's attachments (progression
   // weapons ignore sidearm attachments).
+  private equippedSpecialAttachments(){
+    const atts=this.getCurrentAttachments();
+    return ATTACHMENTS.filter(a=>a.specialTag==="Special"&&Object.values(atts).includes(a.id));
+  }
+  private currentSpecialActionAttachment(){
+    const atts=this.getCurrentAttachments();
+    return ["barrel_mgl_falcon","barrel_smoke_launcher","grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
+  }
+  specialActionLabel():string|null{
+    const id=this.currentSpecialActionAttachment();
+    if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher")return "Alt Fire";
+    if(id==="grip_bayonet_charge")return "Bayonet";
+    return null;
+  }
+  touchSpecialAction(){
+    const id=this.currentSpecialActionAttachment();
+    if(id==="grip_bayonet_charge"){this.performBayonetCharge();return;}
+    if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"){
+      this.specialFireMode=!this.specialFireMode;
+      this.sound.play("swap",{volume:.28});
+    }
+  }
+  private specialAmmoKey(weaponId:string,attachmentId:string){return weaponId+":"+attachmentId;}
+  private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??1;}
+  private specialAttachmentNames(){return this.equippedSpecialAttachments().map(a=>a.name);}
+  private updateSpecialSmoke(now:number){
+    for(const [id,cloud] of this.specialSmokeVisuals){
+      const remaining=cloud.expiresAt-now;
+      if(remaining<=0){this.scene.remove(cloud.group);cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});this.specialSmokeVisuals.delete(id);continue;}
+      cloud.group.rotation.y+=.00012*Math.max(0,now-cloud.born);
+      const fade=Math.min(1,remaining/850);
+      cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){const m=o.material as THREE.MeshBasicMaterial;m.opacity=.12+.12*fade;}});
+    }
+  }
+  private addSpecialSmoke(id:string,pos:Vec3,radius:number,expiresAt:number){
+    if(this.specialSmokeVisuals.has(id))return;
+    const group=new THREE.Group();
+    for(let i=0;i<13;i++){
+      const mesh=new THREE.Mesh(new THREE.SphereGeometry(.55+Math.random()*.55,9,7),
+        new THREE.MeshBasicMaterial({color:0x777d82,transparent:true,opacity:.22,depthWrite:false}));
+      const angle=Math.random()*Math.PI*2,spread=Math.sqrt(Math.random())*radius*.72;
+      mesh.position.set(Math.cos(angle)*spread,(Math.random()-.5)*2.1,Math.sin(angle)*spread);
+      mesh.scale.set(1.25+Math.random()*.8,.85+Math.random()*.8,1.25+Math.random()*.8);group.add(mesh);
+    }
+    group.position.set(...pos);this.scene.add(group);
+    this.specialSmokeVisuals.set(id,{group,born:performance.now(),expiresAt,radius});
+  }
+  private tickOfflineFlashBreacher(now:number){
+    if(this.opts.online||!this.aiming||this.getCurrentAttachments().barrel!=="barrel_flash_breacher"||now-this.localSpecialFlashAt<7000)return;
+    const origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
+    let best:Combatant|null=null,bestT=8;
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const hit=rayCombatantHit(origin,dir,c.pos);
+      if(!hit||hit.t<0||hit.t>bestT||!this.hasLineOfSight(origin,[c.pos[0],c.pos[1]+1,c.pos[2]]))continue;
+      best=c;bestT=hit.t;
+    }
+    if(!best)return;
+    this.localSpecialFlashAt=now;this.botFlashUntil.set(best.id,now+720);
+    if(best.ai){best.ai.targetId=null;best.ai.lastSighting=null;best.ai.lastAlert=null;best.ai.nextDecisionAt=0;}
+    this.spawnTacticalStatusVisual(best.id,"flash",720);
+  }
+  private applyOfflineLmgSuppression(origin:Vec3,dir:Vec3,range:number,now:number){
+    if(this.opts.online||weaponById(this.weaponId).category!=="lmg"||this.getCurrentAttachments().grip!=="grip_suppression")return;
+    const end:Vec3=[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range];
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const point=[c.pos[0],c.pos[1]+1.05,c.pos[2]] as Vec3,seg=[end[0]-origin[0],end[1]-origin[1],end[2]-origin[2]];
+      const len2=seg[0]*seg[0]+seg[1]*seg[1]+seg[2]*seg[2],t=len2?Math.max(0,Math.min(1,((point[0]-origin[0])*seg[0]+(point[1]-origin[1])*seg[1]+(point[2]-origin[2])*seg[2])/len2)):0;
+      const near=[origin[0]+seg[0]*t,origin[1]+seg[1]*t,origin[2]+seg[2]*t];
+      if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!this.hasLineOfSight(origin,point))continue;
+      const old=this.offlineSuppressionProgress.get(c.id)??{value:0,lastAt:now};
+      const value=Math.min(100,Math.max(0,old.value-(now-old.lastAt)*.022)+17);
+      this.offlineSuppressionProgress.set(c.id,{value,lastAt:now});
+      if(value>=100&&(this.botSuppressionUntil.get(c.id)??0)<=now){
+        this.botSuppressionUntil.set(c.id,now+620);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
+        if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+260);
+      }
+    }
+  }
+  private fireSpecialAltShot(w:WeaponDef){
+    const attachmentId=this.currentSpecialActionAttachment();
+    if(attachmentId!=="barrel_mgl_falcon"&&attachmentId!=="barrel_smoke_launcher")return;
+    const mode=attachmentId==="barrel_mgl_falcon"?"grenade":"smoke",key=this.specialAmmoKey(w.id,attachmentId);
+    if(this.specialAmmoFor(w.id,attachmentId)<=0){this.sound.play("empty_click",{volume:.35});return;}
+    const now=performance.now(),origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
+    this.specialAmmoRemaining.set(key,this.specialAmmoFor(w.id,attachmentId)-1);this.specialFireMode=false;
+    if(this.opts.online){
+      this.socket?.emit("message",{t:"shot",origin,dir,weaponId:w.id,skinId:this.getCurrentSkinId(),aiming:this.aiming,specialMode:mode,specialAttachmentId:attachmentId} as C2S);
+      if(mode==="grenade")this.spawnRocketProjectile(origin,dir,this.getCurrentSkinId(),0,false,w.id);
+      return;
+    }
+    const range=mode==="grenade"?28:24,cover=closestCoverHit(this.coverForRay(origin,dir,range),origin,dir,range,rayBox);
+    let impactT=cover?.distance??range;
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const hit=rayCombatantHit(origin,dir,c.pos);if(hit&&hit.t<impactT)impactT=hit.t;
+    }
+    const impact:Vec3=[origin[0]+dir[0]*impactT,origin[1]+dir[1]*impactT,origin[2]+dir[2]*impactT];
+    if(mode==="smoke"){this.addSpecialSmoke("local_smoke_"+(++this.localWonderSequence),impact,5.25,now+6500);return;}
+    const radius=3.35;this.spawnExplosion(new THREE.Vector3(...impact),w.id,radius);
+    this.damageDeployCoverBlast(impact,radius,52);
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const distance=Math.hypot(c.pos[0]-impact[0],c.pos[1]+PLAYER_HEIGHT/2-impact[1],c.pos[2]-impact[2]);
+      if(distance>radius||!this.hasLineOfSight(impact,[c.pos[0],c.pos[1]+1,c.pos[2]]))continue;
+      const direct=distance<.85,damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/radius,1.35)));
+      this.applyDamageLocal(c,damage,false,w.id);
+    }
+  }
+  private performBayonetCharge(){
+    const id=this.currentSpecialActionAttachment();if(id!=="grip_bayonet_charge"||!this.alive||!this.sprinting||performance.now()-this.localBayonetReadyAt<6000)return;
+    const now=performance.now(),from:Vec3=[this.pos.x,this.pos.y,this.pos.z],dir:Vec3=[Math.sin(this.yaw),0,Math.cos(this.yaw)];
+    this.localBayonetReadyAt=now;this.sprinting=false;
+    const next:Vec3=[from[0]+dir[0]*2.2,from[1],from[2]+dir[2]*2.2];
+    if(!this.botMoveBlocked(from,next,next[1]))this.pos.set(...next);
+    if(this.opts.online){this.socket?.emit("message",{t:"bayonetCharge",origin:from,dir,weaponId:this.weaponId} as C2S);return;}
+    let best:Combatant|null=null,bestDist=4.2;
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const dist=Math.hypot(c.pos[0]-this.pos.x,c.pos[2]-this.pos.z);
+      const facing=Math.atan2(c.pos[0]-this.pos.x,c.pos[2]-this.pos.z),delta=Math.abs(Math.atan2(Math.sin(facing-this.yaw),Math.cos(facing-this.yaw)));
+      if(dist<bestDist&&delta<Math.PI*.42&&this.hasLineOfSight([this.pos.x,this.pos.y+1.1,this.pos.z],[c.pos[0],c.pos[1]+1,c.pos[2]])){best=c;bestDist=dist;}
+    }
+    if(best)this.applyDamageLocal(best,100,false,this.weaponId);
+  }
+  private toggleSpecialFireMode(){
+    const id=this.currentSpecialActionAttachment();
+    if(id!=="barrel_mgl_falcon"&&id!=="barrel_smoke_launcher")return;
+    this.specialFireMode=!this.specialFireMode;this.sound.play("swap",{volume:.28});
+  }
   private getCurrentAttachments(): Record<AttachmentSlot, string | null> {
     if (this.opts.mode === "gungame" || this.currentSlot==="wonder") return { sight: null, barrel: null, grip: null, magazine: null };
     if (this.currentSlot === "secondary" && this.opts.loadout.secondaryAttachments) {
@@ -7799,7 +7944,7 @@ export class FPSEngine {
           this.heatStates.clear(); this.boltCharges = 0; this.poisonByVictim.clear();
           this.equipmentCharges = equipmentById(this.opts.loadout.equipmentId).charges;
     this.equipmentNextRechargeAt=0;
-          this.equipmentAdsBlockedUntil=0;this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;
+          this.equipmentAdsBlockedUntil=0;this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;this.specialFireMode=false;this.specialAmmoRemaining.clear();this.localSuppressionUntil=0;this.offlineSuppressionProgress.clear();this.botSuppressionUntil.clear();
           this.lastServerHealth = MAX_HEALTH;
         }
         break;
@@ -8068,6 +8213,20 @@ export class FPSEngine {
       case "deployedCoverRemoved":
         this.removeDeployCover(msg.id);
         break;
+      case "suppressionStatus":
+        this.localSuppressionUntil=Math.max(this.localSuppressionUntil,performance.now()+msg.durationMs);
+        break;
+      case "specialAmmo":
+        this.specialAmmoRemaining.set(this.specialAmmoKey(msg.weaponId,msg.attachmentId),msg.remaining);
+        break;
+      case "smokeFx":
+        this.addSpecialSmoke(msg.id,msg.pos,msg.radius,performance.now()+Math.max(0,msg.expiresAt-Date.now()));
+        break;
+      case "bayonetChargeFx":
+        if(msg.playerId===this.selfId){this.pos.set(...msg.to);}
+        else {const target=this.combatants.get(msg.playerId);if(target){target.pos=msg.to;this.actorIndex?.update(target);}}
+        this.spawnTracer(msg.from,[msg.to[0]-msg.from[0],msg.to[1]-msg.from[1],msg.to[2]-msg.from[2]],"default",0,3.2,undefined,msg.weaponId);
+        break;
       case "equipmentStatus":
         if(msg.effect==="cryo"){
           // Whiteout slows locomotion and adds frost, but does not stun
@@ -8169,8 +8328,10 @@ export class FPSEngine {
               expiresAt: radarExpiresAt(Date.now(), this.activePerkId),
             });
           }
-          // Rocket launchers spawn a projectile + explosion instead of a tracer.
-          if(isThrowingKnife(msg.weaponId)){
+          if(msg.specialAttachmentId==="barrel_mgl_falcon"&&msg.specialImpact){
+            this.spawnRocketProjectile(msg.origin,msg.dir,msg.skinId,0,false,msg.weaponId);
+            this.spawnExplosion(new THREE.Vector3(...msg.specialImpact),msg.weaponId,3.35);
+          } else if(isThrowingKnife(msg.weaponId)){
              this.spawnThrowingKnifeProjectile(msg.origin,msg.dir);
            } else if(msg.weaponId===CLUSTER_ID){
             // The server-authored volley owns every shell and bomblet visual.
@@ -9851,6 +10012,7 @@ export class FPSEngine {
     // Can't fire while sprinting — must release sprint or ADS first (arcade rule).
     if (this.sprinting) return;
     const now = performance.now();
+    if(this.specialFireMode){this.fireSpecialAltShot(w);return;}
     if(w.id==="sniper_scout" && now<this.boltActionUntil)return;
     if(isThrowingKnife(w.id)){
       this.throwThrowingKnife(w,now,false);
@@ -10034,13 +10196,14 @@ export class FPSEngine {
     // restores hipfire after 95ms rather than the ordinary 300ms.
     const sprintRecovery=this.aiming?1:sprintRecoverySpreadMultiplier(
       now,this.lastSprintAt,this.getCurrentAttachments().grip);
-    const spread = shotSpread(this.eff, w.category, this.aiming, this.currentSpread, this.shotBloom, steadyAds)*taserSpread*sprintRecovery*(fanHammerShot?FAN_HAMMER_SPREAD_MULTIPLIER:1);
+    const spread = shotSpread(this.eff, w.category, this.aiming, this.currentSpread, this.shotBloom, steadyAds)*taserSpread*sprintRecovery*(fanHammerShot?FAN_HAMMER_SPREAD_MULTIPLIER:1)*(performance.now()<this.localSuppressionUntil?1.35:1);
     // Buckshot pellets originate at the true crosshair ray. Their individual
     // deviations are resolved once by the shared shotgun pattern function.
     const multiPelletShotgun = w.category === "shotgun" && !w.wonder && (this.eff.pellets ?? 1) > 1;
     // Online: send the clean aim ray; only the server rolls bullet dispersion.
     // Offline: apply the exact same shared sampler here, once.
     const dir = this.aimDir(this.opts.online || multiPelletShotgun ? 0 : spread);
+    if(!this.opts.online)this.applyOfflineLmgSuppression(origin,dir,this.eff.range,now);
     // Apply recoil after locking the current shot's trajectory. Subsequent shots
     // must contend with the physical camera kick, not only cosmetic gun motion.
     this.applyRecoil();
@@ -11618,6 +11781,7 @@ export class FPSEngine {
   private update(dt: number) {
     this.pollController(dt);
     this.updateWonderWorld(performance.now());
+    this.updateSpecialSmoke(performance.now());
     const survivalPaused=this.opts.mode==="survival"&&
       (this.opts.online?this.survivalServerPaused:(this.survivalMenuPaused||!!this.survivalUpgradeOffer));
     if(survivalPaused&&!this.matchEnded&&!this.lobbyActive){
@@ -11929,6 +12093,7 @@ export class FPSEngine {
     this.aiming = !this.equipmentAction && !this.reloading && wantsAds &&
       !isTaserAdsBlocked(this.equipmentAdsBlockedUntil,performance.now()) &&
       !this.sprinting;
+    this.tickOfflineFlashBreacher(performance.now());
     if(this.mechActive){
       const now=performance.now();
       if(wantFire)this.fireMech("minigun",now);
@@ -13513,7 +13678,7 @@ export class FPSEngine {
       const missSpread = missThisShot ? eff.spread * 8 + 0.04 : 0;
       const botTaserSpread=isTaserAdsBlocked(this.botTacticalAdsBlockedUntil.get(c.id)??0,now)?
         TASER_HIPFIRE_SPREAD_MULTIPLIER:1;
-      const mechanicalSpread = botShotSpread(eff, !!ai.aiming, w.category)*botTaserSpread;
+      const mechanicalSpread = botShotSpread(eff, !!ai.aiming, w.category)*botTaserSpread*((this.botSuppressionUntil.get(c.id)??0)>now?1.35:1);
       const botShotgun = w.category === "shotgun" && !w.wonder && (eff.pellets ?? 1) > 1;
       const baseAimJitter = botShotgun ? 0 : mechanicalSpread * 2;
 
@@ -14049,6 +14214,12 @@ export class FPSEngine {
       const t = rayBox(from, dir, cov.pos, cov.size);
       if (t !== null && t < len) return false;
     }
+    const segment=[to[0]-from[0],to[1]-from[1],to[2]-from[2]],len2=segment[0]*segment[0]+segment[1]*segment[1]+segment[2]*segment[2];
+    for(const cloud of this.specialSmokeVisuals.values()){
+      const t=len2?Math.max(0,Math.min(1,((cloud.group.position.x-from[0])*segment[0]+(cloud.group.position.y-from[1])*segment[1]+(cloud.group.position.z-from[2])*segment[2])/len2)):0;
+      const near=[from[0]+segment[0]*t,from[1]+segment[1]*t,from[2]+segment[2]*t];
+      if(Math.hypot(cloud.group.position.x-near[0],cloud.group.position.y-near[1],cloud.group.position.z-near[2])<cloud.radius)return false;
+    }
     return true;
   }
 
@@ -14391,6 +14562,11 @@ export class FPSEngine {
       equipmentRechargeMs:Math.max(0,this.equipmentNextRechargeAt-now),
       flashRemainingMs: Math.max(0,this.equipmentFlashUntil-now),
       taserRemainingMs: Math.max(0,this.equipmentAdsBlockedUntil-now),
+      suppressionRemainingMs:Math.max(0,this.localSuppressionUntil-now),
+      specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
+      specialActionLabel:this.specialActionLabel()||undefined,
+      specialMode:this.specialFireMode,
+      specialAmmo:(()=>{const id=this.currentSpecialActionAttachment();return id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"?this.specialAmmoFor(this.weaponId,id):undefined;})(),
       reloading: this.reloading,
       weaponName: weaponById(this.weaponId).name,
       weaponId: this.weaponId,
