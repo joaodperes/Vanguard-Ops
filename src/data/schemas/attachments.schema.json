@@ -162,6 +162,9 @@
           },
           "range": {
             "type": "number"
+          },
+          "coverPenetration": {
+            "type": "number"
           }
         },
         "additionalProperties": false
@@ -206,6 +209,9 @@
             },
             "range": {
               "type": "number"
+            },
+            "coverPenetration": {
+              "type": "number"
             }
           },
           "additionalProperties": false
@@ -247,6 +253,9 @@
               "type": "number"
             },
             "range": {
+              "type": "number"
+            },
+            "coverPenetration": {
               "type": "number"
             }
           },
