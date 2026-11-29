@@ -156,3 +156,11 @@ export function advanceCdpHitCount(currentHits:number):{hits:number;pulse:boolea
   const next=Math.max(0,Math.floor(currentHits))+1;
   return next>=CDP_HITS_PER_PULSE?{hits:0,pulse:true}:{hits:next,pulse:false};
 }
+
+/** Drillcharge uses a two-round magazine and a compact impact blast. */
+export const DRILLCHARGE_BLAST_RADIUS = 2.2;
+export const DRILLCHARGE_BLAST_DAMAGE = 22;
+export function drillchargeSplashDamage(distance:number):number{
+  if(!Number.isFinite(distance)||distance<0||distance>=DRILLCHARGE_BLAST_RADIUS)return 0;
+  return DRILLCHARGE_BLAST_DAMAGE*(1-distance/DRILLCHARGE_BLAST_RADIUS);
+}
