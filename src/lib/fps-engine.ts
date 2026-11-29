@@ -14550,6 +14550,7 @@ export class FPSEngine {
       }
       this.dropOfflineFrontierPlayerLoadout();
       this.health = 0; this.alive = false; this.deaths += 1;
+      this.offlineCdpHits=0;
       for (const mine of [...this.offlineMines]) if (mine.ownerId === this.selfId) this.removeOfflineMine(mine);
       this.currentNoDeathStreak = 0;
       // Falling, environmental hazards and friendly damage must not charge
