@@ -318,6 +318,13 @@ interface Room {
   equipmentRechargeAt: Map<string, number>;
   deployedCovers: Map<string, DeployedCover>;
   equipmentFlashUntil: Map<string, number>; // AI sensory blindness only; player controls unaffected
+  specialAmmo: Map<string, number>;
+  specialFireAt: Map<string, number>;
+  specialFlashAt: Map<string, number>;
+  suppressionProgress: Map<string, { value: number; lastAt: number }>;
+  suppressionUntil: Map<string, number>;
+  smokeClouds: Map<string, { pos: Vec3; radius: number; expiresAt: number; ownerId: string }>;
+  bayonetChargeAt: Map<string, number>;
   equipmentAdsBlockedUntil: Map<string,number>; // Taser: ADS-only restriction
   quickMeleeAt: Map<string, number>;
   throwingKnives: Map<string, ThrowingKnifeCharges>;
@@ -760,7 +767,7 @@ function createLobbyRoom(
     environmentWalls: new Map((map.environment ?? []).filter(o => o.type === "destructible_wall").map(o => [o.id, o.type === "destructible_wall" ? o.hp : 0])),
     materialCoverHp: new Map(), materialCoverDestroyed: new Set(),
     environmentCooldown: new Map(),
-    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
+    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFireAt: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
     burstState: new Map(),
   };
   room.map = {...room.map, cover:[...room.map.cover]}; // isolate per-room barricades from map catalog
@@ -1658,7 +1665,7 @@ function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:numbe
   const hitIds:string[]=[];
   if(victim){
     hitIds.push(victim.id);
-    applyDamage(room,attacker.id,victim,attack.damage,false,weaponId);
+    applyDamage(room,attacker.id,victim,attack.damage,false,weaponId,false,false,weaponLabel);
     if(weaponId===RIOT_SHIELD_ID && victim.alive && victim.id!==OPERATION_ESCORT_TARGET_ID){
       const dx=victim.pos[0]-attacker.pos[0],dz=victim.pos[2]-attacker.pos[2];
       const dist=Math.hypot(dx,dz)||1;
@@ -2002,7 +2009,7 @@ function tickSpecialEffects(room: Room, now: number) {
   for (const [id, until] of room.burning) if(now>=until)room.burning.delete(id);
 }
 
-function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: number, head: boolean, weaponId: string, shieldHit=false, directLethal=false) {
+function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: number, head: boolean, weaponId: string, shieldHit=false, directLethal=false, weaponLabel?: string) {
   if (!victim.alive) return;
   // Player bullets, explosives and status effects cannot damage the escort cart.
   // Hostile bots and world hazards retain their existing damage behavior.
@@ -2281,6 +2288,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
     }
     const entry: KillFeedEntry = {
       killer: attacker?.name ?? (fellInLava ? "Environment" : "World"), victim: victim.name, weapon: weaponId, headshot: head,
+      ...(weaponLabel ? { weaponLabel } : {}),
       killerTeam: attacker?.team ?? "ffa", victimTeam: victim.team,
       botDifficulty: killDiff,
       attachments:(()=>{
@@ -2419,6 +2427,8 @@ function scheduleRespawn(room: Room, p: PlayerNet) {
     room.lastDamagedAt.delete(p.id);
     room.equipmentFlashUntil.delete(p.id);
     room.equipmentAdsBlockedUntil.delete(p.id);
+    room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); room.bayonetChargeAt.delete(p.id);
+    for(const key of room.specialAmmo.keys())if(key.startsWith(p.id+":"))room.specialAmmo.delete(key);
     applyQueuedLoadout(room, p);
     refillPlayerWonderAmmo(room, p);
     // Death restores normal-mode knives, but never shortcuts Gun Game's recharge.
@@ -3345,6 +3355,49 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       // Sprinting players must lower their weapon before shooting.
       if (room.sprintState.get(p.id)) return;
       const weapon = weaponById(msg.weaponId);
+      if(msg.specialMode){
+        const kit=room.loadouts.get(p.id),activeAtts=attachmentForActiveWeapon(room,p,weapon.id);
+        const attachmentId=msg.specialAttachmentId;
+        const expected=msg.specialMode==="grenade"?"barrel_mgl_falcon":"barrel_smoke_launcher";
+        const compatible=msg.specialMode==="grenade"?weapon.id==="rifle_falcon":
+          (weapon.id==="rifle_burst"||weapon.id==="rifle_hydra");
+        if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame")return;
+        const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??1;
+        if(remaining<=0)return;
+        room.specialAmmo.set(key,remaining-1);room.specialFireAt.set(p.id,now);p.lastShotAt=now;clearSpawnProtection(room,p);
+        io.to(p.id).emit("message",{t:"specialAmmo",weaponId:weapon.id,attachmentId:expected,remaining:remaining-1} as S2C);
+        const dir=normalize(msg.dir),range=msg.specialMode==="grenade"?28:24;
+        let impactT=range;
+        const cover=closestCoverHit(coverForRay(room,msg.origin,dir,range),msg.origin,dir,range,rayBox);
+        if(cover)impactT=Math.min(impactT,cover.distance);
+        for(const target of allCombatantsWithEscort(room)){
+          if(target.id===p.id||!target.alive)continue;
+          const hit=rayCapsule(msg.origin,dir,[target.pos[0],target.pos[1]+PLAYER_HEIGHT/2,target.pos[2]],PLAYER_RADIUS,PLAYER_HEIGHT);
+          if(hit&&hit.t>=0&&hit.t<impactT)impactT=hit.t;
+        }
+        const impact:Vec3=[msg.origin[0]+dir[0]*impactT,msg.origin[1]+dir[1]*impactT,msg.origin[2]+dir[2]*impactT];
+        if(msg.specialMode==="grenade"){
+          const radius=3.35;
+          destroyTurretsNear(room,impact,radius);
+          for(const target of allCombatantsWithEscort(room)){
+            if(!target.alive||!blastCanDamage(p.id,p.team,target.id,target.team,room.mode))continue;
+            const distance=Math.hypot(target.pos[0]-impact[0],target.pos[1]+PLAYER_HEIGHT/2-impact[1],target.pos[2]-impact[2]);
+            if(distance>radius||!hasLineOfSight(room,impact,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
+            const direct=target.id!==p.id&&distance<.85;
+            const damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/radius,1.35)));
+            applyDamage(room,p.id,target,damage,false,weapon.id,false,false,weapon.name+" · MGL-1 Compact Launcher");
+          }
+          blastMaterialCover(room,impact,radius,52,"mgl_special");
+        }else{
+          for(const id of room.smokeClouds.keys())if(room.smokeClouds.get(id)!.expiresAt<=now)room.smokeClouds.delete(id);
+          while(room.smokeClouds.size>=6)room.smokeClouds.delete(room.smokeClouds.keys().next().value!);
+          const id=genId("smoke"),data={id,pos:impact,radius:5.25,expiresAt:now+6500,ownerId:p.id};
+          room.smokeClouds.set(id,{pos:impact,radius:data.radius,expiresAt:data.expiresAt,ownerId:p.id});
+          io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
+        }
+        io.to(room.id).emit("message",{t:"shotFx",origin:msg.origin,dir,weaponId:weapon.id,attackerId:p.id,skinId:msg.skinId,suppressed:false,specialAttachmentId:expected,specialImpact:impact} as S2C);
+        return;
+      }
       // Reject malformed rays before spending ammo/charges or creating FX.
       // All accepted clients send normalized, finite camera aim vectors.
       if (![...msg.origin,...msg.dir].every(Number.isFinite)) return;
@@ -3540,6 +3593,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       // observed movement, ADS state and authoritative burst history.
       // No second automatic bloom roll or taser jitter is stacked afterward.
       let shotDir:Vec3=normalize(msg.dir);
+      const suppressionAttachment=weapon.category==="lmg"&&attsForShot?.grip==="grip_suppression";
       const tasered=isTaserAdsBlocked(room.equipmentAdsBlockedUntil.get(p.id)??0,now);
       const human=room.players.has(p.id);
       const multiPelletShotgun=weapon.category==="shotgun"&&!weapon.wonder&&(eff.pellets??1)>1;
@@ -3564,12 +3618,13 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const postSprint=aiming?1:sprintRecoverySpreadMultiplier(now,
           room.sprintLastAt.get(p.id)??0,attsForShot?.grip);
         const spread=shotSpread(eff,weapon.category,aiming,motion,bloom,steadyAds)*
-          (tasered?TASER_HIPFIRE_SPREAD_MULTIPLIER:1)*postSprint*(fanHammerShot?FAN_HAMMER_SPREAD_MULTIPLIER:1);
+          (tasered?TASER_HIPFIRE_SPREAD_MULTIPLIER:1)*postSprint*(fanHammerShot?FAN_HAMMER_SPREAD_MULTIPLIER:1)*((room.suppressionUntil.get(p.id)??0)>now?1.28:1);
         shotDir=spreadShotDirection(shotDir,spread);
         const nextBloom=eff.auto?automaticBloom(bloom,eff.fireRate,elapsed):
           Math.min(.28,bloom+shotBloomIncrease(eff.fireRate)*.32);
         room.autoBloom.set(p.id,{weaponId:weapon.id,value:nextBloom,at:now});
       }
+      if(suppressionAttachment)applyLmgSuppression(room,p,msg.origin,shotDir,eff.range,now);
       // Preserve the struck cover for remote tracers even if it breaks before
       // shotFx is broadcast; attached ammo may also alter cover penetration.
       const shotCoverStop=traceCoverPenetration(coverForRay(room,msg.origin,shotDir,maxWeaponHitRange(eff.range,eff)),msg.origin,shotDir,
@@ -4454,7 +4509,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     const distSpread = dist > 25 ? (dist - 25) * 0.0015 : 0;
     const botTaserSpread=isTaserAdsBlocked(room.equipmentAdsBlockedUntil.get(bot.id)??0,now)?
       TASER_HIPFIRE_SPREAD_MULTIPLIER:1;
-    const mechanicalSpread=botShotSpread(eff,!!ai.aiming,weapon.category)*botTaserSpread;
+    const mechanicalSpread=botShotSpread(eff,!!ai.aiming,weapon.category)*botTaserSpread*((room.suppressionUntil.get(bot.id)??0)>now?1.35:1);
     const botShotgun = weapon.category === "shotgun" && !weapon.wonder && (eff.pellets ?? 1) > 1;
     const baseAimJitter = botShotgun ? 0 : mechanicalSpread * 2;
 
@@ -4858,7 +4913,69 @@ function hasLineOfSight(room: Room, from: Vec3, to: Vec3, ignoreOperationCart=fa
     const t = rayBox(from, dir, cov.pos, cov.size);
     if (t !== null && t < len) return false;
   }
-  return true;
+  return !smokeBlocksSight(room,from,to);
+}
+
+function attachmentForActiveWeapon(room:Room,p:PlayerNet,weaponId:string){
+  const kit=room.loadouts.get(p.id);
+  if(!kit)return null;
+  const atts=weaponId===kit.secondaryWeaponId?kit.secondaryAttachments:
+    weaponId===kit.meleeWeaponId?kit.meleeAttachments:kit.attachments;
+  return atts??null;
+}
+function tickFlashBreacher(room:Room,p:PlayerNet,now:number){
+  if(!p.alive||room.mode==="gungame"||room.playerMechs.has(p.id))return;
+  const atts=attachmentForActiveWeapon(room,p,p.weaponId);
+  if(atts?.barrel!=="barrel_flash_breacher"||!room.adsStartedAt.has(p.id)||
+    now-(room.specialFlashAt.get(p.id)??0)<7000)return;
+  const cp=Math.cos(p.pitch),dir:Vec3=[Math.sin(p.yaw)*cp,Math.sin(p.pitch),Math.cos(p.yaw)*cp];
+  const origin:Vec3=[p.pos[0],p.pos[1]+1.35,p.pos[2]];
+  let best:{victim:PlayerNet;t:number}|null=null;
+  for(const victim of allCombatants(room)){
+    if(victim.id===p.id||!victim.alive||room.mode!=="ffa"&&room.mode!=="gungame"&&victim.team===p.team)continue;
+    const hit=rayCapsule(origin,dir,[victim.pos[0],victim.pos[1]+PLAYER_HEIGHT/2,victim.pos[2]],PLAYER_RADIUS,PLAYER_HEIGHT);
+    if(!hit||hit.t<0||hit.t>8||(best&&best.t<=hit.t)||losBlocked(room,origin,dir,hit.t))continue;
+    best={victim,t:hit.t};
+  }
+  if(!best)return;
+  room.specialFlashAt.set(p.id,now);
+  const target=best.victim,exposure=flashFacingExposure([target.pos[0],target.pos[1]+1,target.pos[2]],target.yaw,p.pos);
+  const visualMs=Math.round(850*exposure);
+  if(visualMs<=0)return;
+  if(target.isBot)room.equipmentFlashUntil.set(target.id,Math.max(room.equipmentFlashUntil.get(target.id)??0,now+visualMs));
+  io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"flash",victimId:target.id,durationMs:visualMs} as S2C);
+  if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"flash",durationMs:850,visualDurationMs:visualMs} as S2C);
+}
+function applyLmgSuppression(room:Room,shooter:PlayerNet,origin:Vec3,dir:Vec3,range:number,now:number){
+  const end:Vec3=[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range];
+  for(const target of allCombatants(room)){
+    if(target.id===shooter.id||!target.alive||room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===shooter.team)continue;
+    const point=[target.pos[0],target.pos[1]+1.05,target.pos[2]] as Vec3;
+    const seg=[end[0]-origin[0],end[1]-origin[1],end[2]-origin[2]],len2=seg[0]*seg[0]+seg[1]*seg[1]+seg[2]*seg[2];
+    const t=len2?Math.max(0,Math.min(1,((point[0]-origin[0])*seg[0]+(point[1]-origin[1])*seg[1]+(point[2]-origin[2])*seg[2])/len2)):0;
+    const near=[origin[0]+seg[0]*t,origin[1]+seg[1]*t,origin[2]+seg[2]*t];
+    if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!hasLineOfSight(room,origin,point))continue;
+    const prev=room.suppressionProgress.get(target.id)??{value:0,lastAt:now};
+    const decayed=Math.max(0,prev.value-Math.max(0,now-prev.lastAt)*.022);
+    const value=Math.min(100,decayed+17);
+    room.suppressionProgress.set(target.id,{value,lastAt:now});
+    if(value>=100&&(room.suppressionUntil.get(target.id)??0)<=now){
+      const until=now+620;room.suppressionUntil.set(target.id,until);
+      room.suppressionProgress.set(target.id,{value:0,lastAt:now});
+      if(target.isBot){const ai=room.bots.get(target.id)?.ai;if(ai)ai.nextShotAt=Math.max(ai.nextShotAt,now+260);}
+      else io.to(target.id).emit("message",{t:"suppressionStatus",durationMs:620} as S2C);
+    }
+  }
+}
+function smokeBlocksSight(room:Room,from:Vec3,to:Vec3,now=Date.now()){
+  const seg=[to[0]-from[0],to[1]-from[1],to[2]-from[2]],len2=seg[0]*seg[0]+seg[1]*seg[1]+seg[2]*seg[2];
+  for(const [id,cloud] of room.smokeClouds){
+    if(cloud.expiresAt<=now){room.smokeClouds.delete(id);continue;}
+    const t=len2?Math.max(0,Math.min(1,((cloud.pos[0]-from[0])*seg[0]+(cloud.pos[1]-from[1])*seg[1]+(cloud.pos[2]-from[2])*seg[2])/len2)):0;
+    const near=[from[0]+seg[0]*t,from[1]+seg[1]*t,from[2]+seg[2]*t];
+    if(Math.hypot(cloud.pos[0]-near[0],cloud.pos[1]-near[1],cloud.pos[2]-near[2])<cloud.radius)return true;
+  }
+  return false;
 }
 
 // ---- Connection handling ----------------------------------------------------
@@ -5065,6 +5182,7 @@ async function handle(socket: any, msg: C2S) {
       const aiming=canAds && !!msg.aiming && !msg.sprinting &&
         !(room.mode!=="gungame" && isFanHammer(p.weaponId,aimGrip));
       if(aiming){if(!room.adsStartedAt.has(socket.id))room.adsStartedAt.set(socket.id,moveNow);}else room.adsStartedAt.delete(socket.id);
+      tickFlashBreacher(room,p,moveNow);
       const activeSprint=!room.playerMechs.has(socket.id) && !room.downed.has(socket.id) && !!msg.sprinting;
       room.sprintState.set(socket.id,activeSprint);
       if(activeSprint)room.sprintLastAt.set(socket.id,moveNow);
@@ -5297,6 +5415,19 @@ async function handle(socket: any, msg: C2S) {
           io.to(viewer.id).emit("message",{t:"modeEvent",event:visibleEvent} as S2C);
         }
       }else if(event)io.to(room.id).emit("message",{t:"modeEvent",event} as S2C);
+      break;
+    }
+    case "bayonetCharge": {
+      const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
+      if(!room||!p||!p.alive||room.state!=="playing"||!room.sprintState.get(p.id)||p.weaponId!==msg.weaponId||room.mode==="gungame")return;
+      const weapon=weaponById(p.weaponId),atts=attachmentForActiveWeapon(room,p,p.weaponId);
+      if(weapon.category!=="assault"||atts?.grip!=="grip_bayonet_charge"||Date.now()-(room.bayonetChargeAt.get(p.id)??0)<6000)return;
+      const now=Date.now(),from=[...p.pos] as Vec3,forward:Vec3=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
+      room.bayonetChargeAt.set(p.id,now);room.sprintState.set(p.id,false);
+      const target=[p.pos[0]+forward[0]*2.2,p.pos[1],p.pos[2]+forward[2]*2.2] as Vec3;
+      p.pos=clampToArena(room,target);room.actorIndex?.update(p);
+      applyMeleeStrike(room,p,weapon.id,now,weapon.name+" · Bayonet Charge");
+      io.to(room.id).emit("message",{t:"bayonetChargeFx",playerId:p.id,from,to:p.pos,weaponId:weapon.id,attachmentId:"grip_bayonet_charge"} as S2C);
       break;
     }
     case "shot": {
