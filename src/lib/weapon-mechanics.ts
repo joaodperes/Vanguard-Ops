@@ -144,3 +144,6 @@ export function burstShotIntervalMs(fireRate: number, category: string, hyperbur
   const intraBurstMultiplier = category === "dmr" ? 1.25 : hyperburst ? 2.4 : 1.65;
   return 1000 / Math.max(0.1, fireRate * intraBurstMultiplier);
 }
+
+/** Feedback Loop's returning arc briefly disrupts ADS, but deals no return damage. */
+export const FEEDBACK_LOOP_TASER_MS = 500;
