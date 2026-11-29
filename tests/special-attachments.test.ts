@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,computeEffectiveStats,weaponById} from "../src/lib/game-data";
-import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage} from "../src/lib/weapon-mechanics";
+import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -84,6 +84,16 @@ describe("Special attachment compatibility",()=>{
     expect(drillchargeSplashDamage(0)).toBe(DRILLCHARGE_BLAST_DAMAGE);
     expect(drillchargeSplashDamage(DRILLCHARGE_BLAST_RADIUS)).toBe(0);
     expect(drillchargeSplashDamage(1)).toBeGreaterThan(0);
+  });
+  test("Explosive Payload adds compact impact splash without direct damage inflation",()=>{
+    const atts={sight:null,barrel:"barrel_explosive_payload",grip:null,magazine:null};
+    const stats=computeEffectiveStats(weaponById("sniper_lr"),atts);
+    expect(stats.damage).toBe(weaponById("sniper_lr").stats.damage);
+    expect(stats.reloadTime).toBeGreaterThan(weaponById("sniper_lr").stats.reloadTime);
+    expect(stats.adsTime).toBeGreaterThan(weaponById("sniper_lr").stats.adsTime);
+    expect(EXPLOSIVE_PAYLOAD_BLAST_RADIUS).toBeLessThan(3);
+    expect(explosivePayloadSplashDamage(0)).toBe(EXPLOSIVE_PAYLOAD_BLAST_DAMAGE);
+    expect(explosivePayloadSplashDamage(EXPLOSIVE_PAYLOAD_BLAST_RADIUS)).toBe(0);
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
