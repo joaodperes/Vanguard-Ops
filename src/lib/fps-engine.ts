@@ -1,4 +1,4 @@
-import {DEFAULT_CONTROLS,canonicalKey,stick,type ControlSettings} from "./control-settings";
+import {DEFAULT_CONTROLS,canonicalKey,stick,type ControlSettings} from "./control-settings";\nimport { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
 import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { accumulateDamageContribution, isAssistContributionEligible } from "./combat-assists";
