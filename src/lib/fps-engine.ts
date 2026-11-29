@@ -10670,7 +10670,7 @@ export class FPSEngine {
         nearest.c.riotShieldHp=next.hp;nearest.c.riotShieldReadyAt=next.readyAt;
         this.sound.play("melee_hit",{volume:.45});return null;
       }
-      const baseDmg = this.eff.damage * (nearest.head ? headshotMult : 1);
+      const baseDmg = this.eff.damage * damageMultiplier * (nearest.head ? headshotMult : 1);
       const dmg = damageAtRange(baseDmg, nearest.t, this.eff.range, this.eff);
       const willKill = nearest.c.health - dmg <= 0 && nearest.c.alive;
       this.applyDamageLocal(nearest.c, dmg, nearest.head);
