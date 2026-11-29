@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,computeEffectiveStats,weaponById} from "../src/lib/game-data";
-import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS} from "../src/lib/weapon-mechanics";
+import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -63,6 +63,16 @@ describe("Special attachment compatibility",()=>{
     expect(a.effects).toEqual({});
     expect(FEEDBACK_LOOP_TASER_MS).toBe(500);
     expect(compatibleAttachments("pistol_arc","grip")).toContain("grip_feedback_loop");
+  });
+  test("CDP charges on four enemy hits and emits a HUD-only disruption pulse",()=>{
+    expect(CDP_HITS_PER_PULSE).toBe(4);
+    expect(CDP_PULSE_RADIUS).toBeGreaterThan(0);
+    expect(CDP_FLASH_MS).toBeLessThan(1000);
+    let hits=0;
+    for(let i=0;i<3;i++){const state=advanceCdpHitCount(hits);hits=state.hits;expect(state.pulse).toBe(false);}
+    const fourth=advanceCdpHitCount(hits);
+    expect(fourth.pulse).toBe(true);expect(fourth.hits).toBe(0);
+    expect(advanceCdpHitCount(0).pulse).toBe(false);
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
