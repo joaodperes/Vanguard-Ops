@@ -40,7 +40,8 @@ describe("Special attachment compatibility",()=>{
     expect(burstShotIntervalMs(6,"assault",true)).toBeLessThan(burstShotIntervalMs(6,"assault"));
     const a=ATTACHMENTS.find(x=>x.id==="barrel_hyperburst")!;
     expect(a.effects.spread).toBeLessThan(0);expect(a.effects.recoil).toBeLessThan(0);
-  });\n  test("launcher and smoke compatibility follows the intended rifle roles",()=>{
+  });
+  test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
     expect(compatibleAttachments("rifle_burst","barrel")).not.toContain("barrel_smoke_launcher");
     expect(compatibleAttachments("rifle_burst","barrel")).toContain("barrel_hyperburst");
