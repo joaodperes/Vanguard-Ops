@@ -4976,6 +4976,7 @@ export class FPSEngine {
         e.preventDefault();if(!e.repeat)this.cycleSpectatorTarget(e.code==="ArrowRight"?1:-1);return;
       }
       if (this.inputSuspended || (!this.pointerLocked&&!(this.touchMode||this.controllerActive)&&!this.controllerActive)) return;
+      if(e.code==="KeyV"){e.preventDefault();if(!e.repeat)this.touchSpecialAction();return;}
       const code=canonicalKey(this.controls.keyBindings,e.code);if(!code)return;
       // Record the edge in the browser event itself. Even a fast tap that starts
       // and ends between render frames must be eligible for jump buffering.
