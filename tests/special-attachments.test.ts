@@ -1,5 +1,5 @@
 import {describe,expect,test} from "bun:test";
-import {ATTACHMENTS,compatibleAttachments} from "../src/lib/game-data";
+import {ATTACHMENTS,compatibleAttachments} from "../src/lib/game-data";\nimport {burstShotIntervalMs} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -35,7 +35,7 @@ describe("Special attachment compatibility",()=>{
     expect(compatibleAttachments("wonder_corrosion","barrel")).not.toContain("barrel_flash_breacher");
     expect(compatibleAttachments("shotgun_br","magazine")).toContain("mag_slug");
   });
-  test("launcher and smoke compatibility follows the intended rifle roles",()=>{
+  test("Hyperburst accelerates Reaver BR burst shots and improves grouping",()=>{\n    expect(burstShotIntervalMs(6,"assault",true)).toBeLessThan(burstShotIntervalMs(6,"assault"));\n    const a=ATTACHMENTS.find(x=>x.id==="barrel_hyperburst")!;\n    expect(a.effects.spread).toBeLessThan(0);expect(a.effects.recoil).toBeLessThan(0);\n  });\n  test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
     expect(compatibleAttachments("rifle_burst","barrel")).not.toContain("barrel_smoke_launcher");
     expect(compatibleAttachments("rifle_burst","barrel")).toContain("barrel_hyperburst");
