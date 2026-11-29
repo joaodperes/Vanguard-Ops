@@ -12261,7 +12261,7 @@ export class FPSEngine {
         if (this.burstShotsLeft > 0) {
           // Shared burst cadence is faster than inter-burst recovery, but DMRs
           // deliberately space precision shots further apart.
-          this.burstNextAt = now + burstShotIntervalMs(this.eff.fireRate, w.category);
+          this.burstNextAt = now + burstShotIntervalMs(this.eff.fireRate, w.category, this.getCurrentAttachments().barrel === "barrel_hyperburst");
         } else {
           // Burst complete — enforce a longer inter-burst delay (the weapon's stated fireRate).
           this.burstEndsAt = now + weaponFireIntervalMs(this.eff.fireRate);
