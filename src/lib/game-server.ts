@@ -92,7 +92,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, drillchargeSplashDamage, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -3987,6 +3987,17 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             const railHeadshot=weapon.wonder?.kind==="rail"&&hit.head&&!hit.shield&&
               hit.victim.alive&&(!hit.victim.spawnProtectedUntil||hit.victim.spawnProtectedUntil<=now);
             applyDamage(room, p.id, hit.victim, dmg, hit.head, msg.weaponId,hit.shield);
+            if(attsForShot?.magazine==="mag_drillcharge" && !hit.shield){
+              const blastCenter:Vec3=[hit.victim.pos[0],hit.victim.pos[1]+1.0,hit.victim.pos[2]];
+              for(const target of allCombatants(room)){
+                if(!target.alive||target.id===hit.victim.id||target.id===p.id||!blastCanDamage(p.id,p.team,target.id,target.team,room.mode))continue;
+                if(target.spawnProtectedUntil&&target.spawnProtectedUntil>now)continue;
+                const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+                const distance=blastExposureDistance(blastCenter,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>hasLineOfSight(room,from,to));
+                if(distance!==null)applyDamage(room,p.id,target,drillchargeSplashDamage(distance),false,msg.weaponId);
+              }
+              blastMaterialCover(room,blastCenter,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,msg.weaponId);
+            }
             if(attsForShot?.barrel==="barrel_cdp" && !hit.shield &&
               !(hit.victim.spawnProtectedUntil&&hit.victim.spawnProtectedUntil>now)){
               const progress=advanceCdpHitCount(room.cdpHits.get(p.id)??0);
