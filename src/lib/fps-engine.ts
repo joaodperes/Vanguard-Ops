@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, explosivePayloadSplashDamage, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, explosivePayloadSplashDamage, PRECISION_CHARGE_FULL_MS, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { equipmentById, type EquipmentId } from "@/lib/equipment";
@@ -245,6 +245,7 @@ export interface HudState {
   akimboHandMagSize?: number;
   reloading: boolean;
   heat?: number;
+  precisionCharge?: number;
   overheated?: boolean;
   boltCharges?: number;
   knifeRechargeMs?: number;
@@ -989,6 +990,7 @@ export class FPSEngine {
   private meleeSwingDur = 380;  // ms
   private aiming = false;
   private adsProgress = 0;
+  private precisionChargeStartedAt = -Infinity;
 
   // viewmodel
   private viewmodel!: THREE.Group;
@@ -10113,10 +10115,15 @@ export class FPSEngine {
       return;
     }
     const special = w.special;
-    const heatConfig = effectiveHeatConfig(w,this.getCurrentAttachments());
+    const currentAttachments=this.getCurrentAttachments();
+    const precisionChargeActive=w.id==="rifle_electron"&&currentAttachments.grip==="grip_precision_charge"&&this.aiming;
+    const precisionHeldMs=precisionChargeActive?Math.max(0,now-this.precisionChargeStartedAt):0;
+    const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeldMs):1;
+    const precisionHeatBonus=precisionChargeActive?precisionChargeHeatBonus(precisionHeldMs):0;
+    const heatConfig = effectiveHeatConfig(w,currentAttachments);
     if (heatConfig) {
       const state = this.heatStates.get(w.id) ?? freshHeat();
-      const next = addHeat(state, heatConfig, now);
+      const next = addHeat(state, heatConfig, now, precisionHeatBonus);
       if (!next) return; // locked by overheat; no bullets or energy consumed
       this.heatStates.set(w.id, next);
     }
@@ -10362,7 +10369,7 @@ export class FPSEngine {
         const pdir = multiPelletShotgun
           ? shotgunPelletDirection(dir, {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery}, this.aiming, undefined, i)
           : pellets > 1 ? this.normalize(this.add(dir, this.randSpread(spread))) : dir;
-        const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false);
+        const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false, precisionMultiplier);
         if(victim && this.getCurrentAttachments().barrel==="barrel_explosive_payload"){
           const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
           for(const target of this.combatants.values()){
@@ -10537,7 +10544,7 @@ export class FPSEngine {
     if(burn)this.poisonByVictim.set(victim.id,{...burn,weaponId:this.weaponId});
   }
 
-  private localFireRay(origin: Vec3, dir: Vec3, headshotMult: number, isMelee = false) {
+  private localFireRay(origin: Vec3, dir: Vec3, headshotMult: number, isMelee = false, damageMultiplier = 1) {
     // The mine is a physical, shootable floor target, not an enemy entity.
     // Compare the intersection against both blocking cover and the nearest
     // combatant, so bullets cannot detonate a mine through someone or a wall.
@@ -10595,7 +10602,7 @@ export class FPSEngine {
           this.sound.play("melee_hit", { volume: .45 });
           break;
         }
-        const base = this.eff.damage * (hit.head ? headshotMult : 1);
+        const base = this.eff.damage * damageMultiplier * (hit.head ? headshotMult : 1);
         const damage = damageAtRange(base, hit.t, this.eff.range, this.eff) * hit.damageScale;
         const willKill = victim.health - damage <= 0 && victim.alive;
         this.applyDamageLocal(victim, damage, hit.head);
@@ -12223,9 +12230,12 @@ export class FPSEngine {
     const fanHammer=fanHammerActive;
     const wantsAds = !this.mechActive && !fanHammer && !akimbo && (this.manualAiming || (this.weaponId!==RIOT_SHIELD_ID && this.autoAdsOnFire && wantFire && this.alive));
     // Shift / mobile auto-sprint takes priority: ADS cannot silently cancel sprint.
+    const aimNow=performance.now(),wasAiming=this.aiming;
     this.aiming = !this.equipmentAction && !this.reloading && wantsAds &&
-      !isTaserAdsBlocked(this.equipmentAdsBlockedUntil,performance.now()) &&
+      !isTaserAdsBlocked(this.equipmentAdsBlockedUntil,aimNow) &&
       !this.sprinting;
+    if(this.aiming){if(!wasAiming)this.precisionChargeStartedAt=aimNow;}
+    else this.precisionChargeStartedAt=-Infinity;
     this.tickOfflineFlashBreacher(performance.now());
     if(this.mechActive){
       const now=performance.now();
@@ -14699,6 +14709,7 @@ export class FPSEngine {
       akimboRightAmmo:this.isAkimboActive()?this.akimboAmmo.right:undefined,
       akimboHandMagSize:this.isAkimboActive()?akimboHandCapacity(this.eff.magSize):undefined,
       heat: effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
+      precisionCharge: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?precisionChargeProgress(this.aiming?Math.max(0,now-this.precisionChargeStartedAt):0):undefined,
       overheated: this.heatStates.get(this.weaponId)?.locked ?? false,
       boltCharges: this.weaponId === "crossbow_reclaimer" ? this.boltCharges : undefined,
       knifeRechargeMs: isThrowingKnife(this.weaponId)?throwingKnifeRemainingMs(this.throwingKnifeState,now,this.opts.mode==="gungame"):undefined,
