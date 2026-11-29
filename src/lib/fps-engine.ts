@@ -13183,7 +13183,7 @@ export class FPSEngine {
           if(!ray||ray.t<0||ray.t>bestT||!this.hasLineOfSight(origin,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
           bestT=ray.t;hit=target;
         }
-        if(hit){this.applyDamageLocal(hit,100,false,this.weaponId);this.finishBayonetCharge("hit");}
+        if(hit){this.pos.set(origin[0]+dir[0]*Math.max(0,bestT-.65),this.pos.y,origin[2]+dir[2]*Math.max(0,bestT-.65));this.applyDamageLocal(hit,100,false,this.weaponId);this.finishBayonetCharge("hit");}
       }
     }
 
