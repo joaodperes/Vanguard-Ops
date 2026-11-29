@@ -13079,7 +13079,7 @@ export class FPSEngine {
     this.wasJumpHeld = jumpHeld;
     this.touchJumpQueued = false;
     if (this.onGround) this.lastGroundedAt = now;
-    const wantJump = !this.mechActive && canUseBufferedJump(
+    const wantJump = !this.mechActive && !this.bayonetChargeActive && canUseBufferedJump(
       now, this.lastJumpPressedAt, this.lastGroundedAt, this.onGround,
     );
     if (wantJump) {
