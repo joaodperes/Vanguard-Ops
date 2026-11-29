@@ -5,6 +5,9 @@ describe("Special attachment compatibility",()=>{
   const ids=[
     "grip_akimbo","grip_fan_hammer","mag_slug","mag_dragons_breath","mag_beanbag",
     "barrel_flash_breacher","barrel_mgl_falcon","barrel_smoke_launcher","grip_bayonet_charge","grip_suppression",
+    "barrel_poison","mag_bolt_quiver","mag_bolt_heavy",
+    "barrel_cdp","barrel_hyperburst","barrel_subsonic","mag_drillcharge","grip_overdrive",
+    "grip_precision_charge","barrel_explosive_payload","grip_feedback_loop",
   ];
   test("all special-mechanic attachments carry the Special tag",()=>{
     for(const id of ids)expect(ATTACHMENTS.find(a=>a.id===id)?.specialTag).toBe("Special");
@@ -20,20 +23,31 @@ describe("Special attachment compatibility",()=>{
       expect(compatibleAttachments(id,"grip")).not.toContain("grip_akimbo");
   });
   test("shotgun special attachments are restricted to conventional shotguns",()=>{
-    for(const id of ["shotgun_br","shotgun_auto","shotgun_combat"])
-      expect(compatibleAttachments(id,"barrel")).toContain("barrel_flash_breacher");
+    expect(compatibleAttachments("shotgun_auto","barrel")).toContain("barrel_flash_breacher");
+    for(const id of ["shotgun_br","shotgun_combat"])
+      expect(compatibleAttachments(id,"barrel")).not.toContain("barrel_flash_breacher");
     expect(compatibleAttachments("wonder_corrosion","barrel")).not.toContain("barrel_flash_breacher");
     expect(compatibleAttachments("shotgun_br","magazine")).toContain("mag_slug");
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
-    expect(compatibleAttachments("rifle_burst","barrel")).toContain("barrel_smoke_launcher");
+    expect(compatibleAttachments("rifle_burst","barrel")).not.toContain("barrel_smoke_launcher");
+    expect(compatibleAttachments("rifle_burst","barrel")).toContain("barrel_hyperburst");
     expect(compatibleAttachments("rifle_hydra","barrel")).toContain("barrel_smoke_launcher");
     expect(compatibleAttachments("rifle_ar","barrel")).not.toContain("barrel_mgl_falcon");
+    expect(compatibleAttachments("rifle_heavy","barrel")).toContain("barrel_cdp");
+    expect(compatibleAttachments("smg_vector","barrel")).toContain("barrel_subsonic");
+    expect(compatibleAttachments("dmr_heavy","magazine")).toContain("mag_drillcharge");
+    expect(compatibleAttachments("rifle_electron","grip")).toContain("grip_precision_charge");
+    expect(compatibleAttachments("sniper_lr","barrel")).toContain("barrel_explosive_payload");
+    expect(compatibleAttachments("pistol_arc","grip")).toContain("grip_feedback_loop");
   });
   test("bayonet charge and suppression are limited to selected ARs and LMGs",()=>{
-    for(const id of ["rifle_ar","rifle_heavy"])expect(compatibleAttachments(id,"grip")).toContain("grip_bayonet_charge");
-    for(const id of ["lmg_hv","lmg_light","lmg_heavy"])expect(compatibleAttachments(id,"grip")).toContain("grip_suppression");
+    expect(compatibleAttachments("rifle_ar","grip")).toContain("grip_bayonet_charge");
+    expect(compatibleAttachments("rifle_heavy","grip")).not.toContain("grip_bayonet_charge");
+    for(const id of ["lmg_light","lmg_heavy"])expect(compatibleAttachments(id,"grip")).toContain("grip_suppression");
+    expect(compatibleAttachments("lmg_hv","grip")).not.toContain("grip_suppression");
+    expect(compatibleAttachments("lmg_hv","grip")).toContain("grip_overdrive");
     expect(compatibleAttachments("lmg_hv","barrel")).not.toContain("grip_suppression");
   });
 });
