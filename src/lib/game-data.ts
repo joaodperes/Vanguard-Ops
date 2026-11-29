@@ -441,7 +441,7 @@ export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<A
   const shell = weapon.category === "shotgun" && ammoAttachment &&
     compatibleAttachments(weapon.id,"magazine").includes(ammoAttachment.id) ? ammoAttachment.shotgunAmmo : undefined;
   // A slug is a single dense projectile, not a spray of low-energy pellets.
-  const coverPenetration = Math.min(6,(base.coverPenetration ?? 0) +
+  const coverPenetration = Math.min(6,(base.coverPenetration ?? 0) + (acc.coverPenetration ?? 0) +
     (piercingAmmo && ammoAttachment?.id === "mag_penetrator" ? .6 : 0) + (shell === "slug" ? .9 : 0));
   const shellTuning = shell === "slug" ? { pellets: 1, damageMul: 5.0, spreadMul: .18, rangeMul: 2.2, rateMul: .8 } :
     shell === "dragons_breath" ? { pellets: 6, damageMul: .75, spreadMul: 1.25, rangeMul: .95, rateMul: .9 } :
