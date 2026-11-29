@@ -2436,7 +2436,7 @@ function scheduleRespawn(room: Room, p: PlayerNet) {
     room.lastDamagedAt.delete(p.id);
     room.equipmentFlashUntil.delete(p.id);
     room.equipmentAdsBlockedUntil.delete(p.id);
-    room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); room.bayonetChargeAt.delete(p.id); room.bayonetCharges.delete(p.id);
+    room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); if(room.bayonetCharges.has(p.id))finishServerBayonetCharge(room,p.id,"end");
     for(const key of room.specialAmmo.keys())if(key.startsWith(p.id+":"))room.specialAmmo.delete(key);
     applyQueuedLoadout(room, p);
     refillPlayerWonderAmmo(room, p);
