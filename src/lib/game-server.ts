@@ -3402,7 +3402,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
           },flightMs);
         }
-        io.to(room.id).emit("message",{t:"shotFx",origin:msg.origin,dir,weaponId:weapon.id,attackerId:p.id,skinId:msg.skinId,suppressed:false,specialAttachmentId:expected,specialImpact:impact} as S2C);
+        io.to(room.id).emit("message",{t:"shotFx",origin:msg.origin,dir,weaponId:weapon.id,attackerId:p.id,skinId:msg.skinId,suppressed:false,specialAttachmentId:expected,specialImpact:impact,specialFlightMs:flightMs} as S2C);
         return;
       }
       // Reject malformed rays before spending ammo/charges or creating FX.
