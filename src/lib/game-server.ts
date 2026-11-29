@@ -4951,7 +4951,7 @@ function tickFlashBreacher(room:Room,p:PlayerNet,now:number){
   const origin:Vec3=[p.pos[0],p.pos[1]+1.35,p.pos[2]];
   let best:{victim:PlayerNet;t:number}|null=null;
   for(const victim of allCombatants(room)){
-    if(victim.id===p.id||!victim.alive||room.mode!=="ffa"&&room.mode!=="gungame"&&victim.team===p.team)continue;
+    if(victim.id===p.id||!victim.alive||room.mode!=="ffa"&&victim.team===p.team)continue;
     const hit=rayCapsule(origin,dir,[victim.pos[0],victim.pos[1]+PLAYER_HEIGHT/2,victim.pos[2]],PLAYER_RADIUS,PLAYER_HEIGHT);
     if(!hit||hit.t<0||hit.t>8||(best&&best.t<=hit.t)||losBlocked(room,origin,dir,hit.t))continue;
     best={victim,t:hit.t};
