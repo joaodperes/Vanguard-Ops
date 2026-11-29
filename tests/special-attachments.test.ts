@@ -1,5 +1,5 @@
 import {describe,expect,test} from "bun:test";
-import {ATTACHMENTS,compatibleAttachments} from "../src/lib/game-data";
+import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,computeEffectiveStats,weaponById} from "../src/lib/game-data";
 import {burstShotIntervalMs,AKIMBO_WEAPON_IDS} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
@@ -43,6 +43,19 @@ describe("Special attachment compatibility",()=>{
     expect(burstShotIntervalMs(6,"assault",true)).toBeLessThan(burstShotIntervalMs(6,"assault"));
     const a=ATTACHMENTS.find(x=>x.id==="barrel_hyperburst")!;
     expect(a.effects.spread).toBeLessThan(0);expect(a.effects.recoil).toBeLessThan(0);
+  });
+
+  test("Overdrive boosts Hailstorm fire rate and adds attachment-gated heat/vent behavior",()=>{
+    const atts={sight:null,barrel:null,grip:"grip_overdrive",magazine:null};
+    const weapon=weaponById("lmg_hv");
+    const stats=computeEffectiveStats(weapon,atts);
+    expect(stats.fireRate).toBeGreaterThan(weapon.stats.fireRate);
+    const heat=effectiveHeatConfig(weapon,atts);
+    expect(heat).not.toBeNull();
+    expect(heat!.heatPerShot).toBeGreaterThan(0);
+    expect(heat!.overheatAt).toBeGreaterThan(heat!.resumeAt);
+    expect(heat!.ventSeconds).toBeGreaterThan(0);
+    expect(effectiveHeatConfig(weapon,{...atts,grip:null})).toBeNull();
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
