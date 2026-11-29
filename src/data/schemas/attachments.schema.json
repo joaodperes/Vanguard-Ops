@@ -142,6 +142,9 @@
           "spread": {
             "type": "number"
           },
+          "coverPenetration": {
+            "type": "number"
+          },
           "adsSpread": {
             "type": "number"
           },
@@ -161,9 +164,6 @@
             "type": "number"
           },
           "range": {
-            "type": "number"
-          },
-          "coverPenetration": {
             "type": "number"
           }
         },
@@ -189,6 +189,9 @@
             "spread": {
               "type": "number"
             },
+            "coverPenetration": {
+              "type": "number"
+            },
             "adsSpread": {
               "type": "number"
             },
@@ -208,9 +211,6 @@
               "type": "number"
             },
             "range": {
-              "type": "number"
-            },
-            "coverPenetration": {
               "type": "number"
             }
           },
@@ -234,6 +234,9 @@
             "spread": {
               "type": "number"
             },
+            "coverPenetration": {
+              "type": "number"
+            },
             "adsSpread": {
               "type": "number"
             },
@@ -253,9 +256,6 @@
               "type": "number"
             },
             "range": {
-              "type": "number"
-            },
-            "coverPenetration": {
               "type": "number"
             }
           },
