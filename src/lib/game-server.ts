@@ -5523,18 +5523,15 @@ async function handle(socket: any, msg: C2S) {
       if (usesWonderCharges(weaponById(player.weaponId)) || isThrowingKnife(player.weaponId)) return; // Never manually reload knives or Wonders.
       if(player.weaponId==="crossbow_reclaimer"&&magazine==="mag_bolt_heavy")
         return; // heavy bolts are never replenished by standard reload
-      const special = weaponById(player.weaponId).special;
-      if (special?.kind === "heat") {
+      const reloadAtts = loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments;
+      const heatConfig = effectiveHeatConfig(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
+      if (heatConfig) {
         const now = Date.now();
         const old = room.specialHeat.get(socket.id) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
         if (old.ventUntil > now) return;
         if (old.heat <= 0) return;
-        const equippedAtts = loadout?.secondaryWeaponId === player.weaponId
-          ? loadout.secondaryAttachments : loadout?.attachments;
-        const effective = effectiveHeatConfig(weaponById(player.weaponId),equippedAtts ?? {sight:null,barrel:null,grip:null,magazine:null}) ?? special;
-        room.specialHeat.set(socket.id, { ...old, ventUntil: now + effective.ventSeconds * (loadout?.perkId === "quickdraw" ? 0.8 : 1) * 1000 });
+        room.specialHeat.set(socket.id, { ...old, ventUntil: now + heatConfig.ventSeconds * (loadout?.perkId === "quickdraw" ? 0.8 : 1) * 1000 });
       }
-      const reloadAtts = loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments;
       const reloadStats = computeEffectiveStats(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
       const reloadMs=weaponReloadDurationMs(reloadStats.reloadTime, {
         frontier: room.mode === "frontier",
