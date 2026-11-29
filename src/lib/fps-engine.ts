@@ -10111,10 +10111,10 @@ export class FPSEngine {
       this.tryMeleeAttack(w, now);
       return;
     }
-    const special = w.special;
-    if (special?.kind === "heat") {
+    const heatConfig = effectiveHeatConfig(w,this.getCurrentAttachments());
+    if (heatConfig) {
       const state = this.heatStates.get(w.id) ?? freshHeat();
-      const next = addHeat(state, effectiveHeatConfig(w,this.getCurrentAttachments()) ?? special, now);
+      const next = addHeat(state, heatConfig, now);
       if (!next) return; // locked by overheat; no bullets or energy consumed
       this.heatStates.set(w.id, next);
     }
@@ -11696,15 +11696,15 @@ export class FPSEngine {
   private startReload() {
     if (this.equipmentAction) return;
     if (usesWonderCharges(weaponById(this.weaponId))) return;
-    const special = weaponById(this.weaponId).special;
-    if (special?.kind === "heat") {
+    const heatConfig = effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments());
+    if (heatConfig) {
       const heat = this.heatStates.get(this.weaponId)?.heat ?? 0;
       if (this.reloading || !this.alive || heat <= 0) return;
       if (this.sprinting && this.activePerkId !== "field_loader") return;
       this.reloading = true;
       this.fpReloadRecoveryUntil=0;
       this.reloadStartedAt = performance.now();
-      this.reloadDurationMs = (effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ?? special).ventSeconds * 1000 * reloadDurationMultiplier(this.activePerkId);
+      this.reloadDurationMs = heatConfig.ventSeconds * 1000 * reloadDurationMultiplier(this.activePerkId);
       this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
       this.sound.play("reload", { volume: 0.55 });
       this.socket?.emit("message", { t: "reload" });
@@ -12147,7 +12147,7 @@ export class FPSEngine {
       }
     } else if (this.reloading && performance.now() >= this.reloadEndsAt) {
       this.reloading = false;
-      if (weaponById(this.weaponId).special?.kind === "heat") this.heatStates.set(this.weaponId, freshHeat());
+      if (effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments())) this.heatStates.set(this.weaponId, freshHeat());
       else if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
         const reserve=Math.max(0,this.frontierAmmoRemaining-this.ammoInMag);
         this.ammoInMag=Math.min(this.eff.magSize,this.ammoInMag+reserve);
@@ -14653,7 +14653,7 @@ export class FPSEngine {
       akimboLeftAmmo:this.isAkimboActive()?this.akimboAmmo.left:undefined,
       akimboRightAmmo:this.isAkimboActive()?this.akimboAmmo.right:undefined,
       akimboHandMagSize:this.isAkimboActive()?akimboHandCapacity(this.eff.magSize):undefined,
-      heat: weaponById(this.weaponId).special?.kind === "heat" ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
+      heat: effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
       overheated: this.heatStates.get(this.weaponId)?.locked ?? false,
       boltCharges: this.weaponId === "crossbow_reclaimer" ? this.boltCharges : undefined,
       knifeRechargeMs: isThrowingKnife(this.weaponId)?throwingKnifeRemainingMs(this.throwingKnifeState,now,this.opts.mode==="gungame"):undefined,
