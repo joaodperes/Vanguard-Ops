@@ -92,7 +92,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -288,6 +288,7 @@ interface Room {
   materialCoverDestroyed: Set<string>;
   environmentCooldown: Map<string, number>;
   specialHeat: Map<string, HeatState & { updatedAt: number; ventUntil: number }>;
+  cdpHits: Map<string, number>;
   wonderCharges: Map<string, WonderChargeState>;
   chronoAnchors:Map<string,{pos:Vec3;expiresAt:number}>;
   phantomDecoys:Map<string,{id:string;ownerId:string;pos:Vec3;spawnPos:Vec3;yaw:number;createdAt:number;expiresAt:number;count:number}>;
@@ -768,7 +769,7 @@ function createLobbyRoom(
     environmentWalls: new Map((map.environment ?? []).filter(o => o.type === "destructible_wall").map(o => [o.id, o.type === "destructible_wall" ? o.hp : 0])),
     materialCoverHp: new Map(), materialCoverDestroyed: new Set(),
     environmentCooldown: new Map(),
-    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
+    specialHeat: new Map(), cdpHits: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
     burstState: new Map(),
   };
   room.map = {...room.map, cover:[...room.map.cover]}; // isolate per-room barricades from map catalog
@@ -2415,6 +2416,7 @@ function scheduleRespawn(room: Room, p: PlayerNet) {
   room.poison.delete(p.id);
   room.burning.delete(p.id);
   room.specialHeat.delete(p.id);
+  room.cdpHits.delete(p.id);
   room.boltReadyAt.delete(p.id);
   room.boltCharges.delete(p.id);
   // Search & Destroy is elimination-only: players return when the next round starts.
@@ -3985,6 +3987,23 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             const railHeadshot=weapon.wonder?.kind==="rail"&&hit.head&&!hit.shield&&
               hit.victim.alive&&(!hit.victim.spawnProtectedUntil||hit.victim.spawnProtectedUntil<=now);
             applyDamage(room, p.id, hit.victim, dmg, hit.head, msg.weaponId,hit.shield);
+            if(attsForShot?.barrel==="barrel_cdp" && !hit.shield &&
+              !(hit.victim.spawnProtectedUntil&&hit.victim.spawnProtectedUntil>now)){
+              const progress=advanceCdpHitCount(room.cdpHits.get(p.id)??0);
+              room.cdpHits.set(p.id,progress.hits);
+              if(progress.pulse){
+                const until=now+CDP_FLASH_MS;
+                for(const target of allCombatants(room)){
+                  if(!target.alive||target.id===p.id||room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===p.team)continue;
+                  const distance=Math.hypot(target.pos[0]-hit.victim.pos[0],target.pos[1]-hit.victim.pos[1],target.pos[2]-hit.victim.pos[2]);
+                  if(distance>CDP_PULSE_RADIUS||!hasLineOfSight(room,[hit.victim.pos[0],hit.victim.pos[1]+1.1,hit.victim.pos[2]],[target.pos[0],target.pos[1]+1.1,target.pos[2]]))continue;
+                  const visualMs=CDP_FLASH_MS;
+                  if(target.isBot)room.equipmentFlashUntil.set(target.id,Math.max(room.equipmentFlashUntil.get(target.id)??0,until));
+                  io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"flash",victimId:target.id,durationMs:visualMs} as S2C);
+                  if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"flash",durationMs:visualMs,visualDurationMs:visualMs} as S2C);
+                }
+              }
+            }
             if(weapon.special?.kind==="arc" && attsForShot?.grip==="grip_feedback_loop" && !hit.shield &&
               hit.victim.alive && !(hit.victim.spawnProtectedUntil&&hit.victim.spawnProtectedUntil>now)){
               const until=now+FEEDBACK_LOOP_TASER_MS;
