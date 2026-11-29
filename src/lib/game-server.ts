@@ -9,7 +9,7 @@ import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor
 import { survivalPauseActive, survivalFirstChoiceDeadline, remainingSurvivalUpgradeSeconds } from "./survival-pause";
 import { blastCanDamage, blastDistance, blastExposureDistance, blastUnobstructed } from "./explosion-damage-rules";
 import { coverPanels, coverPlacement, coverIdForBox, coverNextHp, coverExplosionDamage, coverBlastContact, DEPLOY_COVER_HP, DEPLOY_COVER_LIFETIME_MS, DEPLOY_COVER_PREFIX, type DeployedCover } from "./deployable-cover";
-import { rechargeTactical, spendTactical, reloadDurationMultiplier, recoilMultiplier, scavengerAmmoAmount, type TacticalStock } from "./perks";
+import { rechargeTactical, spendTactical, reloadDurationMultiplier, recoilMultiplier, scavengerAmmoAmount, sprintDrainMultiplier, type TacticalStock } from "./perks";
 import { botPerkForMode, botPrimaryForMode, botWonderForMode, botSecondaryPrimary, botMovementPerkMultiplier, botAwarenessPerkMultiplier, botAttachmentsForMode, botActiveAttachments, botMagazineCapacity, emptyBotAttachments } from "./bot-loadouts";
 import {reactorObjective,objectiveDistance} from "./map-objectives";
 import {chooseSpawn,spawnClear} from "./spawn-selection";
@@ -82,7 +82,7 @@ import {ActorSpatialIndex} from "./actor-spatial-index";
 import {PerformanceSamples} from "./performance-samples";
 import {cityHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "./city-high-ground";
 import { turretCanTrack, turretCanAttack, turretDeployPosition, TURRET_DAMAGE, TURRET_INTERVAL_MS, TURRET_LIFETIME_MS, TURRET_MUZZLE_HEIGHT, TURRET_HP } from "./turret-rules";
-import { MOVEMENT, sprintRecoverySpreadMultiplier } from "./movement-rules";
+import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, sprintRecoverySpreadMultiplier } from "./movement-rules";
 import { createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, flagAtHome, otherFlag, CTF_SPEED_MULTIPLIER, ctfCarrierWeaponSpeed, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import { gravityTravelMs, gravityPullOffset, gravityBlastDamage, gravityImpact, gravityTargetDistance, GRAVITY_WELL_DURATION_MS } from "./gravity-well";
 import { accumulateDamageContribution, countEligibleAssists, type Contribution } from "./combat-assists";
@@ -324,6 +324,7 @@ interface Room {
   suppressionUntil: Map<string, number>;
   smokeClouds: Map<string, { pos: Vec3; radius: number; expiresAt: number; ownerId: string }>;
   bayonetChargeAt: Map<string, number>;
+  bayonetCharges: Map<string,{weaponId:string;dir:Vec3;yaw:number;from:Vec3;startedAt:number;expiresAt:number}>;
   equipmentAdsBlockedUntil: Map<string,number>; // Taser: ADS-only restriction
   quickMeleeAt: Map<string, number>;
   throwingKnives: Map<string, ThrowingKnifeCharges>;
@@ -766,7 +767,7 @@ function createLobbyRoom(
     environmentWalls: new Map((map.environment ?? []).filter(o => o.type === "destructible_wall").map(o => [o.id, o.type === "destructible_wall" ? o.hp : 0])),
     materialCoverHp: new Map(), materialCoverDestroyed: new Set(),
     environmentCooldown: new Map(),
-    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
+    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
     burstState: new Map(),
   };
   room.map = {...room.map, cover:[...room.map.cover]}; // isolate per-room barricades from map catalog
@@ -869,7 +870,7 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
   room.tagDenials.clear();
   room.clusterVolleys.clear();
   room.wonderCharges.clear(); // Fresh match: Wonders start empty and must earn their first charge.
-  room.sprintState.clear(); room.sprintLastAt.clear();
+  room.sprintState.clear(); room.sprintLastAt.clear(); room.bayonetCharges.clear(); room.bayonetChargeAt.clear();
   room.adsStartedAt.clear(); room.equipmentFlashUntil.clear(); room.equipmentAdsBlockedUntil.clear(); room.lastMotionAt.clear(); room.autoBloom.clear(); room.shotPosture.clear(); room.stormMines.clear(); room.stormMineCooldown.clear(); room.smartTags.clear(); room.hellfireUntil.clear(); room.wonderFields.clear();
   room.downed.clear();
   room.survivalObjective=undefined;
@@ -1645,7 +1646,7 @@ function tickThrowingKnifeRecovery(room:Room,now:number){
 /** Identical authoritative melee selection for equipped slot-3 swings and F.
  * Throwing knives use a dedicated limited-ammunition projectile, not this arc.
  */
-function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:number,weaponLabel?:string,damageOverride?:number){
+function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:number,weaponLabel?:string,damageOverride?:number):boolean{
   const weapon=weaponById(weaponId),attack=weaponId===RIOT_SHIELD_ID
     ? riotBashProfile() : quickMeleeProfile(weapon.stats,weaponId);
   destroyTurretsHitByMelee(room,attacker,attack.reach);
@@ -1698,6 +1699,15 @@ function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:numbe
     io.to(room.id).emit("message",{t:"orbitalPulse",playerId:attacker.id,
       pos:[...attacker.pos] as Vec3} as S2C);
   }
+  return !!victim;
+}
+function finishServerBayonetCharge(room:Room,playerId:string,phase:"end"|"hit"){
+  const charge=room.bayonetCharges.get(playerId),player=room.players.get(playerId);
+  if(!charge||!player)return;
+  room.bayonetCharges.delete(playerId);room.bayonetChargeAt.set(playerId,Date.now());
+  room.sprintState.set(playerId,false);
+  io.to(room.id).emit("message",{t:"bayonetChargeFx",phase,playerId,from:charge.from,to:[...player.pos] as Vec3,
+    yaw:charge.yaw,weaponId:charge.weaponId,attachmentId:"grip_bayonet_charge"} as S2C);
 }
 
 /** Plant a genuine world entity. Also used by the legacy "shot" path. */
@@ -2426,7 +2436,7 @@ function scheduleRespawn(room: Room, p: PlayerNet) {
     room.lastDamagedAt.delete(p.id);
     room.equipmentFlashUntil.delete(p.id);
     room.equipmentAdsBlockedUntil.delete(p.id);
-    room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); room.bayonetChargeAt.delete(p.id);
+    room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); room.bayonetChargeAt.delete(p.id); room.bayonetCharges.delete(p.id);
     for(const key of room.specialAmmo.keys())if(key.startsWith(p.id+":"))room.specialAmmo.delete(key);
     applyQueuedLoadout(room, p);
     refillPlayerWonderAmmo(room, p);
@@ -5138,6 +5148,8 @@ async function handle(socket: any, msg: C2S) {
       const p = room.players.get(socket.id);
       if (!p || !p.alive) return;
       const moveNow=Date.now();
+      const bayonetCharge=room.bayonetCharges.get(socket.id);
+      if(bayonetCharge)p.yaw=clampBayonetChargeYaw(bayonetCharge.yaw,msg.yaw,BAYONET_CHARGE_TURN_LIMIT);
       if(!room.downed.has(socket.id)){
        let next=clampToArena(room,msg.pos);
        const activeMech=room.playerMechs.get(socket.id);
@@ -5160,6 +5172,12 @@ async function handle(socket: any, msg: C2S) {
         const dx=next[0]-p.pos[0],dz=next[2]-p.pos[2],distance=Math.hypot(dx,dz);
         if(distance>maxTravel){const t=maxTravel/distance;next=[p.pos[0]+dx*t,next[1],p.pos[2]+dz*t];}
        }
+       if(bayonetCharge){
+         const elapsed=Math.max(16,moveNow-(room.lastMotionAt.get(socket.id)??moveNow-50));
+         const dx=next[0]-p.pos[0],dz=next[2]-p.pos[2],projection=dx*bayonetCharge.dir[0]+dz*bayonetCharge.dir[2];
+         const maxStep=elapsed*.017+0.08,step=Math.max(0,Math.min(maxStep,projection));
+         next=[p.pos[0]+bayonetCharge.dir[0]*step,p.pos[1],p.pos[2]+bayonetCharge.dir[2]*step];
+       }
        const moved=Math.hypot(next[0]-p.pos[0],next[2]-p.pos[2]);
        const movementElapsed=Math.max(16,moveNow-(room.lastMotionAt.get(socket.id)??moveNow-50));
        room.shotPosture.set(socket.id,{
@@ -5168,6 +5186,11 @@ async function handle(socket: any, msg: C2S) {
          at:moveNow,
        });
        p.pos=next;
+       if(bayonetCharge){
+         const hit=applyMeleeStrike(room,p,bayonetCharge.weaponId,moveNow,weaponById(bayonetCharge.weaponId).name+" · Bayonet Charge",100);
+         if(hit)finishServerBayonetCharge(room,p.id,"hit");
+         else if(moveNow>=bayonetCharge.expiresAt)finishServerBayonetCharge(room,p.id,"end");
+       }
 
        if (!room.ended && room.preMatchCountdown <= 0 && lavaAt(room.map.environment, next)) {
          applyDamage(room, "world", p, p.health, false, LAVA_DEATH_SOURCE);
@@ -5192,11 +5215,11 @@ async function handle(socket: any, msg: C2S) {
         !(room.mode!=="gungame" && isFanHammer(p.weaponId,aimGrip));
       if(aiming){if(!room.adsStartedAt.has(socket.id))room.adsStartedAt.set(socket.id,moveNow);}else room.adsStartedAt.delete(socket.id);
       tickFlashBreacher(room,p,moveNow);
-      const activeSprint=!room.playerMechs.has(socket.id) && !room.downed.has(socket.id) && !!msg.sprinting;
+      const activeSprint=!room.playerMechs.has(socket.id) && !room.downed.has(socket.id) && (room.bayonetCharges.has(socket.id)||!!msg.sprinting);
       room.sprintState.set(socket.id,activeSprint);
       if(activeSprint)room.sprintLastAt.set(socket.id,moveNow);
       p.riotShieldRaised=p.weaponId===RIOT_SHIELD_ID && aiming && !msg.reloading && !msg.sprinting && (p.riotShieldHp??RIOT_SHIELD_HP)>0 && moveNow-(room.quickMeleeAt.get(socket.id)??0)>=riotBashProfile().swingMs;
-      p.yaw = msg.yaw;
+      p.yaw = room.bayonetCharges.has(socket.id)?clampBayonetChargeYaw(room.bayonetCharges.get(socket.id)!.yaw,msg.yaw,BAYONET_CHARGE_TURN_LIMIT):msg.yaw;
       p.pitch = msg.pitch;
       // Server-owned Deadlock tags: ADS continuously acquires up to three
       // exposed opponents; markers survive releasing ADS for 4.5 seconds.
@@ -5428,17 +5451,22 @@ async function handle(socket: any, msg: C2S) {
     }
     case "bayonetCharge": {
       const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
-      if(!room||!p||!p.alive||room.state!=="playing"||!(room.sprintState.get(p.id)||(Date.now()-(room.sprintLastAt.get(p.id)??0)<350))||p.weaponId!==msg.weaponId||room.mode==="gungame")return;
+      if(!room||!p||!p.alive||room.state!=="playing"||!(room.sprintState.get(p.id)||(Date.now()-(room.sprintLastAt.get(p.id)??0)<350))||p.weaponId!==msg.weaponId||room.mode==="gungame"||room.bayonetCharges.has(p.id))return;
       if(![...msg.origin,...msg.dir].every(Number.isFinite)||Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
-      const chargeDir=normalize(msg.dir),expectedDir=[Math.sin(p.yaw),0,Math.cos(p.yaw)];if(chargeDir[0]*expectedDir[0]+chargeDir[2]*expectedDir[2]<.966)return;
-      const weapon=weaponById(p.weaponId),atts=attachmentForActiveWeapon(room,p,p.weaponId);
-      if(weapon.category!=="assault"||atts?.grip!=="grip_bayonet_charge"||Date.now()-(room.bayonetChargeAt.get(p.id)??0)<6000)return;
-      const now=Date.now(),from=[...p.pos] as Vec3,forward:Vec3=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
-      room.bayonetChargeAt.set(p.id,now);room.sprintState.set(p.id,false);
-      const target=[p.pos[0]+forward[0]*2.2,p.pos[1],p.pos[2]+forward[2]*2.2] as Vec3;
-      p.pos=blocksBotMotion(room.map.cover,p.pos,target,p.pos[1])?[...p.pos] as Vec3:clampToArena(room,target);room.actorIndex?.update(p);
-      applyMeleeStrike(room,p,weapon.id,now,weapon.name+" · Bayonet Charge",100);
-      io.to(room.id).emit("message",{t:"bayonetChargeFx",playerId:p.id,from,to:p.pos,weaponId:weapon.id,attachmentId:"grip_bayonet_charge"} as S2C);
+      const chargeDir=normalize(msg.dir),expectedDir=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
+      if(chargeDir[0]*expectedDir[0]+chargeDir[2]*expectedDir[2]<Math.cos(BAYONET_CHARGE_TURN_LIMIT))return;
+      const weapon=weaponById(p.weaponId),atts=attachmentForActiveWeapon(room,p,p.weaponId),now=Date.now();
+      if(weapon.category!=="assault"||atts?.grip!=="grip_bayonet_charge"||now-(room.bayonetChargeAt.get(p.id)??0)<BAYONET_CHARGE_COOLDOWN_MS)return;
+      const perk=room.loadouts.get(p.id)?.perkId,maxDuration=SPRINT_STAMINA.maximum/SPRINT_STAMINA.drainPerSecond/sprintDrainMultiplier(perk)*1000;
+      const charge={weaponId:weapon.id,dir:chargeDir as Vec3,yaw:p.yaw,from:[...p.pos] as Vec3,startedAt:now,expiresAt:now+maxDuration};
+      room.bayonetCharges.set(p.id,charge);room.sprintState.set(p.id,true);p.yaw=charge.yaw;
+      io.to(room.id).emit("message",{t:"bayonetChargeFx",phase:"start",playerId:p.id,from:charge.from,yaw:charge.yaw,weaponId:weapon.id,attachmentId:"grip_bayonet_charge"} as S2C);
+      break;
+    }
+    case "bayonetChargeEnd": {
+      const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
+      if(!room||!p||!room.bayonetCharges.has(p.id)||p.weaponId!==msg.weaponId)return;
+      finishServerBayonetCharge(room,p.id,"end");
       break;
     }
     case "shot": {
