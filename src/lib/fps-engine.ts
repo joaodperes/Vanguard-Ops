@@ -6297,7 +6297,7 @@ export class FPSEngine {
   specialActionLabel():string|null{
     const id=this.currentSpecialActionAttachment();
     if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher")return "Alt Fire";
-    if(id==="grip_bayonet_charge")return "Bayonet";
+    if(id==="grip_bayonet_charge")return "Bayonet Charge";
     return null;
   }
   private specialHudLabel():string|null{
