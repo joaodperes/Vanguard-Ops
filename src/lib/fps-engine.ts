@@ -304,7 +304,8 @@ export interface HudState {
   spectatorTargetName?: string;
   spectatorTargetHealth?: number;
   spectatorTargetMaxHealth?: number;
-  spectatorTargetWeaponId?: string;\n  spectatorTargetAmmo?: number;
+  spectatorTargetWeaponId?: string;
+  spectatorTargetAmmo?: number;
   spectatorTargetIndex?: number;
   spectatorTargetCount?: number;
   lastElimination?: { at: number; victim: string; headshot: boolean };
@@ -14454,7 +14455,8 @@ export class FPSEngine {
       spectatorTargetName:spectatorIndex>=0?spectatorTargets[spectatorIndex].name:undefined,
       spectatorTargetHealth:spectatorIndex>=0?spectatorTargets[spectatorIndex].health:undefined,
       spectatorTargetMaxHealth:spectatorIndex>=0?MAX_HEALTH:undefined,
-      spectatorTargetWeaponId:spectatorIndex>=0?spectatorTargets[spectatorIndex].weaponId:undefined,\n      spectatorTargetAmmo:spectatorIndex>=0?spectatorTargets[spectatorIndex].ai?.ammoInMag:undefined,
+      spectatorTargetWeaponId:spectatorIndex>=0?spectatorTargets[spectatorIndex].weaponId:undefined,
+      spectatorTargetAmmo:spectatorIndex>=0?spectatorTargets[spectatorIndex].ai?.ammoInMag:undefined,
       spectatorTargetIndex:spectatorIndex>=0?spectatorIndex+1:undefined,
       spectatorTargetCount:spectatorTargets.length,
       lastElimination: this.lastElimination,
