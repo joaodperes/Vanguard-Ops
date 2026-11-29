@@ -1318,16 +1318,13 @@
     "unlockCost": 730,
     "description": "Dual wield guns.  Left-click fires left, right-click fires right; press both for simultaneous shots. No ADS.",
     "weaponCategories": [
-      "pistol",
-      "shotgun"
+      "pistol"
     ],
     "exclusiveWeaponIds": [
       "pistol_side",
       "pistol_ghost",
       "pistol_magnum",
-      "pistol_bastion",
-      "shotgun_br",
-      "shotgun_combat"
+      "pistol_bastion"
     ],
     "effects": {
       "fireRate": 75,
@@ -1511,7 +1508,7 @@
     "slot": "grip",
     "unlockLevel": 26,
     "unlockCost": 850,
-    "description": "Press V while sprinting to charge forward with a bayonet. A successful hit deals 100 damage; a miss commits you to the lunge and 6-second cooldown.",
+    "description": "Press V while sprinting to charge forward with a bayonet. Steering is restricted to a tight 15° angle from the initial direction. A successful hit deals 100 damage; a miss commits you to the lunge and 6-second cooldown.",
     "weaponCategories": [
       "assault"
     ],
