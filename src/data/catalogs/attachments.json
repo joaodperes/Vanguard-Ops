@@ -1612,7 +1612,13 @@
       "fireRate": 35,
       "recoil": 18
     },
-    "specialTag": "Special"
+    "specialTag": "Special",
+    "heatEffects": {
+      "heatPerShot": 0,
+      "coolPerSecond": 0,
+      "coolDelayMs": 0,
+      "ventSeconds": 0
+    }
   },
   {
     "id": "grip_precision_charge",
