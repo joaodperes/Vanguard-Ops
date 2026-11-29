@@ -1592,7 +1592,11 @@
     "weaponCategories": [
       "dmr"
     ],
-    "effects": {},
+    "effects": {
+      "magSize": -75,
+      "damage": 10,
+      "coverPenetration": 1.6
+    },
     "specialTag": "Special"
   },
   {
