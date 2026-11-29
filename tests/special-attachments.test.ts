@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,computeEffectiveStats,weaponById} from "../src/lib/game-data";
-import {burstShotIntervalMs,AKIMBO_WEAPON_IDS} from "../src/lib/weapon-mechanics";
+import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -56,6 +56,13 @@ describe("Special attachment compatibility",()=>{
     expect(heat!.overheatAt).toBeGreaterThan(heat!.resumeAt);
     expect(heat!.ventSeconds).toBeGreaterThan(0);
     expect(effectiveHeatConfig(weapon,{...atts,grip:null})).toBeNull();
+  });
+  test("Feedback Loop returns a no-damage arc and uses a half-second taser duration",()=>{
+    const a=ATTACHMENTS.find(x=>x.id==="grip_feedback_loop")!;
+    expect(a.exclusiveWeaponIds).toEqual(["pistol_arc"]);
+    expect(a.effects).toEqual({});
+    expect(FEEDBACK_LOOP_TASER_MS).toBe(500);
+    expect(compatibleAttachments("pistol_arc","grip")).toContain("grip_feedback_loop");
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
