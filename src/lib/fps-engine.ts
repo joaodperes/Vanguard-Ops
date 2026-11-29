@@ -5290,7 +5290,7 @@ export class FPSEngine {
     if(edge(0))this.touchJump();if(edge(2))this.touchReload();if(edge(3))this.swapWeapon(quickSwapTarget(this.currentSlot,this.lastSlot));
     if(this.opts.mode==="searchdestroy")this.setModeInteractHeld(!!buttons[1]);
     else if(edge(1)){if(this.opts.mode==="frontier")this.tryPickupNearbyWeapon();else this.touchInteract();}
-    if(edge(11))this.touchQuickMelee();if(edge(5))this.touchUseEquipment();
+    if(edge(11))this.touchQuickMelee();if(edge(5))this.touchUseEquipment();if(edge(15))this.touchSpecialAction();
     if(edge(4))this.touchSwap("wonder");if(edge(12))this.touchSwap("primary");if(edge(13))this.touchSwap("secondary");if(edge(14))this.touchSwap("melee");
   }
 
