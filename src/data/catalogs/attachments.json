@@ -1334,16 +1334,6 @@
       "reloadTime": 25,
       "moveSpeed": -5
     },
-    "categoryEffects": {
-      "shotgun": {
-        "fireRate": 35,
-        "spread": 40,
-        "recoil": 95,
-        "magSize": 100,
-        "reloadTime": 60,
-        "moveSpeed": -10
-      }
-    },
     "weaponEffects": {
       "pistol_magnum": {
         "spread": 160,
