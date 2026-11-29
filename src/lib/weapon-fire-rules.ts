@@ -23,3 +23,8 @@ export function weaponShotReady(
   const safeTolerance = Number.isFinite(tolerance) && tolerance >= 0 ? tolerance : 1;
   return now - lastShotAt >= intervalMs * safeTolerance;
 }
+
+/** Subsonic rounds suppress both acoustic noise and gunfire radar reveals. */
+export function isStealthBarrel(barrel: string | null | undefined): boolean {
+  return barrel === "barrel_suppressor" || barrel === "barrel_subsonic";
+}
