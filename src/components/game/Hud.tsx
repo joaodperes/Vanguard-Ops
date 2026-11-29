@@ -693,7 +693,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
           ); })()}
           <CrosshairIcon className="w-3 h-3 text-amber-400" />
           {hud.weaponName}
-          {hud.specialAttachmentName && <div className="mt-1 text-[10px] font-semibold tracking-wider text-fuchsia-300">{hud.specialMode ? "ALT FIRE ACTIVE" : hud.specialActionLabel ? `V · ${hud.specialActionLabel}` : "PASSIVE SPECIAL"} · {hud.specialAttachmentName}{hud.specialAmmo !== undefined ? ` · ${hud.specialAmmo} LEFT` : ""}</div>}
+          {hud.specialAttachmentName && <div className="mt-1 text-[10px] font-semibold tracking-wider text-fuchsia-300">{hud.specialMode ? "ALT FIRE ACTIVE" : (hud.specialHudLabel ?? "SPECIAL")} · {hud.specialAttachmentName}{hud.specialAmmo !== undefined ? ` · ${hud.specialAmmo} LEFT` : ""}</div>}
         </div>
         {hud.heat !== undefined ? (
           <div className="mt-1">
