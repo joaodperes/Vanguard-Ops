@@ -140,7 +140,7 @@ export function nextArcTarget(
  *
  * fireRate measures inter-burst recovery / nominal shots per second.
  */
-export function burstShotIntervalMs(fireRate: number, category: string): number {
-  const intraBurstMultiplier = category === "dmr" ? 1.25 : 1.65;
+export function burstShotIntervalMs(fireRate: number, category: string, hyperburst = false): number {
+  const intraBurstMultiplier = category === "dmr" ? 1.25 : hyperburst ? 2.4 : 1.65;
   return 1000 / Math.max(0.1, fireRate * intraBurstMultiplier);
 }
