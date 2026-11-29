@@ -1511,7 +1511,7 @@
     "slot": "grip",
     "unlockLevel": 26,
     "unlockCost": 850,
-    "description": "Press V while sprinting to charge forward with a bayonet. A successful hit is lethal; a miss leaves you exposed. 6-second recovery.",
+    "description": "Press V while sprinting to charge forward with a bayonet. A successful hit deals 100 damage; a miss commits you to the lunge and 6-second cooldown.",
     "weaponCategories": [
       "assault"
     ],
