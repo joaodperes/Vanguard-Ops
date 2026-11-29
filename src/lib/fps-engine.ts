@@ -6412,6 +6412,9 @@ export class FPSEngine {
     const mode=attachmentId==="barrel_mgl_falcon"?"grenade":"smoke",key=this.specialAmmoKey(w.id,attachmentId);
     if(this.specialAmmoFor(w.id,attachmentId)<=0){this.sound.play("empty_click",{volume:.35});return;}
     const now=performance.now(),origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
+    this.lastShotAt=now;this.triggerMuzzleFlash();
+    const launcherId="launcher_rocket";this.weaponAudio.play(this.weaponSoundCategory(launcherId),{weaponId:launcherId,aiming:this.aiming,environment:weaponAcousticSpace(this.map.id),suppressed:false,volume:.72});
+    if(!this.opts.online)this.publishBotNoise({sourceId:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z],at:now,kind:"gunshot",suppressed:false});
     this.specialAmmoRemaining.set(key,this.specialAmmoFor(w.id,attachmentId)-1);this.specialFireMode=false;
     if(this.opts.online){
       this.socket?.emit("message",{t:"shot",origin,dir,weaponId:w.id,skinId:this.getCurrentSkinId(),aiming:this.aiming,specialMode:mode,specialAttachmentId:attachmentId} as C2S);
@@ -8386,10 +8389,12 @@ export class FPSEngine {
           const shooter = this.combatants.get(msg.attackerId);
           if (shooter) shooter.lastFireRecoil = performance.now();
           // Enemy fire sound: distance-attenuated + muffled if suppressed.
-          if(!isThrowingKnife(msg.weaponId))this.playEnemyFireSound(msg.origin, msg.weaponId, !!msg.suppressed);
+          if(!isThrowingKnife(msg.weaponId))this.playEnemyFireSound(msg.origin, msg.specialAttachmentId?"launcher_rocket":msg.weaponId, !!msg.suppressed);
         } else {
           // Self-fired shots were already given immediate audio/muzzle flash.
-          // Draw only their authoritative trajectory; do not replay the sound.
+          // Special launcher trajectories were created from the authoritative impact above.
+          if(msg.specialAttachmentId&&msg.specialImpact){ /* special projectile handled above */ }
+          else {
           const confirmed = weaponById(msg.weaponId);
           if (!!confirmed.explosive || ["singularity", "corrosion"].includes(confirmed.wonder?.kind ?? "")) {
             this.spawnRocketProjectile(msg.origin, msg.dir, msg.skinId, 0, false, msg.weaponId);
@@ -8398,6 +8403,7 @@ export class FPSEngine {
               "smart", "decoy", "turret", "mech", "chrono", "drone"].includes(confirmed.wonder?.kind ?? "")) {
             this.spawnTracer(msg.origin,msg.dir,msg.skinId,
               msg.coverPower??confirmed.stats.coverPenetration??0,confirmed.stats.range,msg.traceStop,msg.weaponId);
+          }
           }
         }
         break;
