@@ -703,7 +703,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
             <div className="ml-auto h-2 w-44 overflow-hidden rounded-full bg-white/15">
               <div className={`h-full transition-all duration-100 ${hud.overheated ? "bg-rose-500" : "bg-cyan-400"}`} style={{ width: `${hud.heat}%` }} />
             </div>
-            <div className="text-[10px] text-white/50 mt-1">Unlimited energy · R to vent</div>
+            <div className="text-[10px] text-white/50 mt-1">{hud.weaponId === "lmg_hv" ? "Overdrive · R reloads" : "Unlimited energy · R to vent"}</div>
           </div>
         ) : hud.weaponId === "wonder_turret" ? (
           <div className="flex flex-col items-end">
