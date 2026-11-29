@@ -304,7 +304,7 @@ export interface HudState {
   spectatorTargetName?: string;
   spectatorTargetHealth?: number;
   spectatorTargetMaxHealth?: number;
-  spectatorTargetWeaponId?: string;
+  spectatorTargetWeaponId?: string;\n  spectatorTargetAmmo?: number;
   spectatorTargetIndex?: number;
   spectatorTargetCount?: number;
   lastElimination?: { at: number; victim: string; headshot: boolean };
@@ -11780,7 +11780,7 @@ export class FPSEngine {
         this.spectatorTargetId=spectatorTarget.id;
       }else if(!spectatorTargets.length)this.spectatorTargetId=undefined;
       if(spectatorTarget){
-        this.camera.position.set(spectatorTarget.pos[0]-Math.sin(spectatorTarget.yaw??0)*0.85,spectatorTarget.pos[1]+EYE_HEIGHT+0.65,spectatorTarget.pos[2]-Math.cos(spectatorTarget.yaw??0)*0.85);
+        this.camera.position.set(spectatorTarget.pos[0],spectatorTarget.pos[1]+EYE_HEIGHT,spectatorTarget.pos[2]);
         this.camera.rotation.set(spectatorTarget.pitch??0,(spectatorTarget.yaw??0)+Math.PI,0,"YXZ");
       }else{
         this.camera.position.set(this.pos.x,this.pos.y+EYE_HEIGHT,this.pos.z);
@@ -14454,7 +14454,7 @@ export class FPSEngine {
       spectatorTargetName:spectatorIndex>=0?spectatorTargets[spectatorIndex].name:undefined,
       spectatorTargetHealth:spectatorIndex>=0?spectatorTargets[spectatorIndex].health:undefined,
       spectatorTargetMaxHealth:spectatorIndex>=0?MAX_HEALTH:undefined,
-      spectatorTargetWeaponId:spectatorIndex>=0?spectatorTargets[spectatorIndex].weaponId:undefined,
+      spectatorTargetWeaponId:spectatorIndex>=0?spectatorTargets[spectatorIndex].weaponId:undefined,\n      spectatorTargetAmmo:spectatorIndex>=0?spectatorTargets[spectatorIndex].ai?.ammoInMag:undefined,
       spectatorTargetIndex:spectatorIndex>=0?spectatorIndex+1:undefined,
       spectatorTargetCount:spectatorTargets.length,
       lastElimination: this.lastElimination,
