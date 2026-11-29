@@ -232,6 +232,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
           opacity:Math.max(0,1-shieldAge/320),
         }} />
       )}
+      {hud.alive && (hud.suppressionRemainingMs??0)>0 && <div className="absolute inset-0 pointer-events-none" style={{background:"radial-gradient(ellipse at center, transparent 55%, rgba(196,120,45,.18) 100%)"}}><div className="absolute top-[30%] left-1/2 -translate-x-1/2 rounded border border-amber-400/40 bg-black/65 px-3 py-1 text-[10px] font-black tracking-[.22em] text-amber-300">SUPPRESSED</div></div>}
       {/* Flashbang: blurry, desaturated afterimage instead of painful full-screen white. */}
       {hud.alive && (hud.flashRemainingMs??0)>0 && (
         <>
@@ -578,6 +579,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
             <span className={teamColor(k.killerTeam)}>{k.weapon === LAVA_DEATH_SOURCE ? "Lava" : k.killer}</span>
             <span className="text-white/40">{k.headshot ? "⊚" : "›"}</span>
             <span className={teamColor(k.victimTeam)}>{k.victim}</span>
+            {k.weaponLabel && <span className="ml-auto max-w-[42%] truncate text-white/45 text-[9px]">{k.weaponLabel}</span>}
           </div>
         ))}
       </div>
@@ -691,6 +693,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
           ); })()}
           <CrosshairIcon className="w-3 h-3 text-amber-400" />
           {hud.weaponName}
+          {hud.specialAttachmentName && <div className="mt-1 text-[10px] font-semibold tracking-wider text-fuchsia-300">{hud.specialMode ? "ALT FIRE ACTIVE" : "V · SPECIAL"} · {hud.specialAttachmentName}{hud.specialAmmo !== undefined ? ` · ${hud.specialAmmo} LEFT` : ""}</div>}
         </div>
         {hud.heat !== undefined ? (
           <div className="mt-1">
