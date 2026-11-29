@@ -1645,7 +1645,7 @@ function tickThrowingKnifeRecovery(room:Room,now:number){
 /** Identical authoritative melee selection for equipped slot-3 swings and F.
  * Throwing knives use a dedicated limited-ammunition projectile, not this arc.
  */
-function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:number){
+function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:number,weaponLabel?:string,damageOverride?:number){
   const weapon=weaponById(weaponId),attack=weaponId===RIOT_SHIELD_ID
     ? riotBashProfile() : quickMeleeProfile(weapon.stats,weaponId);
   destroyTurretsHitByMelee(room,attacker,attack.reach);
@@ -1664,7 +1664,7 @@ function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:numbe
   const hitIds:string[]=[];
   if(victim){
     hitIds.push(victim.id);
-    applyDamage(room,attacker.id,victim,attack.damage,false,weaponId,false,false,weaponLabel);
+    applyDamage(room,attacker.id,victim,damageOverride??attack.damage,false,weaponId,false,false,weaponLabel);
     if(weaponId===RIOT_SHIELD_ID && victim.alive && victim.id!==OPERATION_ESCORT_TARGET_ID){
       const dx=victim.pos[0]-attacker.pos[0],dz=victim.pos[2]-attacker.pos[2];
       const dist=Math.hypot(dx,dz)||1;
@@ -3376,24 +3376,31 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           if(hit&&hit.t>=0&&hit.t<impactT)impactT=hit.t;
         }
         const impact:Vec3=[msg.origin[0]+dir[0]*impactT,msg.origin[1]+dir[1]*impactT,msg.origin[2]+dir[2]*impactT];
+        const flightMs=Math.round(420+impactT*8);
         if(msg.specialMode==="grenade"){
-          const radius=3.35;
-          destroyTurretsNear(room,impact,radius);
-          for(const target of allCombatantsWithEscort(room)){
-            if(!target.alive||!blastCanDamage(p.id,p.team,target.id,target.team,room.mode))continue;
-            const distance=Math.hypot(target.pos[0]-impact[0],target.pos[1]+PLAYER_HEIGHT/2-impact[1],target.pos[2]-impact[2]);
-            if(distance>radius||!hasLineOfSight(room,impact,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
-            const direct=target.id!==p.id&&distance<.85;
-            const damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/radius,1.35)));
-            applyDamage(room,p.id,target,damage,false,weapon.id,false,false,weapon.name+" · MGL-1 Compact Launcher");
-          }
-          blastMaterialCover(room,impact,radius,52,"mgl_special");
+          setTimeout(()=>{
+            if(room.ended||rooms.get(room.id)!==room)return;
+            const radius=3.35;
+            destroyTurretsNear(room,impact,radius);
+            for(const target of allCombatantsWithEscort(room)){
+              if(!target.alive||!blastCanDamage(p.id,p.team,target.id,target.team,room.mode))continue;
+              const distance=Math.hypot(target.pos[0]-impact[0],target.pos[1]+PLAYER_HEIGHT/2-impact[1],target.pos[2]-impact[2]);
+              if(distance>radius||!hasLineOfSight(room,impact,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
+              const direct=target.id!==p.id&&distance<.85;
+              const damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/radius,1.35)));
+              applyDamage(room,p.id,target,damage,false,weapon.id,false,false,weapon.name+" · MGL-1 Compact Launcher");
+            }
+            blastMaterialCover(room,impact,radius,52,"mgl_special");
+          },flightMs);
         }else{
-          for(const id of room.smokeClouds.keys())if(room.smokeClouds.get(id)!.expiresAt<=now)room.smokeClouds.delete(id);
-          while(room.smokeClouds.size>=6)room.smokeClouds.delete(room.smokeClouds.keys().next().value!);
-          const id=genId("smoke"),data={id,pos:impact,radius:5.25,expiresAt:now+6500,ownerId:p.id};
-          room.smokeClouds.set(id,{pos:impact,radius:data.radius,expiresAt:data.expiresAt,ownerId:p.id});
-          io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
+          setTimeout(()=>{
+            if(room.ended||rooms.get(room.id)!==room)return;
+            for(const id of room.smokeClouds.keys())if(room.smokeClouds.get(id)!.expiresAt<=Date.now())room.smokeClouds.delete(id);
+            while(room.smokeClouds.size>=6)room.smokeClouds.delete(room.smokeClouds.keys().next().value!);
+            const id=genId("smoke"),smokeNow=Date.now(),data={id,pos:impact,radius:5.25,expiresAt:smokeNow+6500,ownerId:p.id};
+            room.smokeClouds.set(id,{pos:impact,radius:data.radius,expiresAt:data.expiresAt,ownerId:p.id});
+            io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
+          },flightMs);
         }
         io.to(room.id).emit("message",{t:"shotFx",origin:msg.origin,dir,weaponId:weapon.id,attackerId:p.id,skinId:msg.skinId,suppressed:false,specialAttachmentId:expected,specialImpact:impact} as S2C);
         return;
@@ -5429,8 +5436,8 @@ async function handle(socket: any, msg: C2S) {
       const now=Date.now(),from=[...p.pos] as Vec3,forward:Vec3=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
       room.bayonetChargeAt.set(p.id,now);room.sprintState.set(p.id,false);
       const target=[p.pos[0]+forward[0]*2.2,p.pos[1],p.pos[2]+forward[2]*2.2] as Vec3;
-      p.pos=clampToArena(room,target);room.actorIndex?.update(p);
-      applyMeleeStrike(room,p,weapon.id,now,weapon.name+" · Bayonet Charge");
+      p.pos=blocksBotMotion(room.map.cover,p.pos,target,p.pos[1])?[...p.pos] as Vec3:clampToArena(room,target);room.actorIndex?.update(p);
+      applyMeleeStrike(room,p,weapon.id,now,weapon.name+" · Bayonet Charge",100);
       io.to(room.id).emit("message",{t:"bayonetChargeFx",playerId:p.id,from,to:p.pos,weaponId:weapon.id,attachmentId:"grip_bayonet_charge"} as S2C);
       break;
     }
