@@ -10112,6 +10112,7 @@ export class FPSEngine {
       return;
     }
     const special = w.special;
+    const special = w.special;
     const heatConfig = effectiveHeatConfig(w,this.getCurrentAttachments());
     if (heatConfig) {
       const state = this.heatStates.get(w.id) ?? freshHeat();
@@ -11697,6 +11698,7 @@ export class FPSEngine {
   private startReload() {
     if (this.equipmentAction) return;
     if (usesWonderCharges(weaponById(this.weaponId))) return;
+    const special = weaponById(this.weaponId).special;
     const special = weaponById(this.weaponId).special;
     const heatConfig = effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments());
     if (heatConfig) {
