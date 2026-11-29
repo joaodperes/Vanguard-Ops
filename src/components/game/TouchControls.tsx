@@ -214,6 +214,9 @@ export function TouchControls({ engine, mode, akimbo = false }: Props) {
             : <ActionBtn label="Tactical" icon={<Bomb className="w-5 h-5" />}
                 onDown={() => engine?.touchUseEquipment()}
                 color="border-cyan-500/50 bg-cyan-600/20 text-cyan-200" />}
+          {engine?.specialActionLabel() && <ActionBtn label={engine.specialActionLabel()!} icon={<Bomb className="w-5 h-5"/>}
+            onDown={() => engine?.touchSpecialAction()}
+            color="border-fuchsia-500/50 bg-fuchsia-600/20 text-fuchsia-200" />}
           <ActionBtn label="Melee" icon={<PocketKnife className="w-5 h-5" />}
             onDown={() => engine?.touchQuickMelee()}
             color="border-amber-500/60 bg-amber-600/25 text-amber-100" />
