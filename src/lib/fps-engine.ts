@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, drillchargeSplashDamage, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { equipmentById, type EquipmentId } from "@/lib/equipment";
@@ -10363,6 +10363,15 @@ export class FPSEngine {
           ? shotgunPelletDirection(dir, {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery}, this.aiming, undefined, i)
           : pellets > 1 ? this.normalize(this.add(dir, this.randSpread(spread))) : dir;
         const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false);
+        if(victim && this.getCurrentAttachments().magazine==="mag_drillcharge"){
+          const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
+          for(const target of this.combatants.values()){
+            if(!target.alive||target.id===victim.id||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+            const distance=blastExposureDistance(blastCenter,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
+            if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
+          }
+        }
         if(victim && this.getCurrentAttachments().barrel==="barrel_cdp" && victim.alive){
           const progress=advanceCdpHitCount(this.offlineCdpHits);this.offlineCdpHits=progress.hits;
           if(progress.pulse){
