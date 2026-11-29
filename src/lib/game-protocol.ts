@@ -1479,7 +1479,7 @@ export interface PlayerNet {
 export type C2S =
   | { t: "leaveMatch" }
   | { t: "state"; pos: Vec3; yaw: number; pitch: number; aiming: boolean; firing: boolean; reloading: boolean; alive: boolean; sprinting?: boolean }
-  | { t: "shot"; origin: Vec3; dir: Vec3; weaponId: string; skinId: string; aiming?: boolean; akimboHand?: "left" | "right"; fanHammerShot?: boolean }   // server-side raycast; shotgun ADS is sampled at fire-time
+  | { t: "shot"; origin: Vec3; dir: Vec3; weaponId: string; skinId: string; aiming?: boolean; akimboHand?: "left" | "right"; fanHammerShot?: boolean; specialMode?: "grenade" | "smoke"; specialAttachmentId?: string }   // server-side raycast; shotgun ADS is sampled at fire-time
   | { t: "reload"; frontierAkimboReloadCount?: 1 | 2 }
   | { t: "harbingerDesignate" } // ADS requests a new visible priority target for the deployed drone
   | { t: "deployTurret" } // a placed device, not a bullet ray / ordinary shot
@@ -1489,6 +1489,7 @@ export type C2S =
   | { t: "recoverBolt"; boltId: string }
   | { t: "pickupWeapon"; dropId: string }
   | { t: "quickMelee" }
+  | { t: "bayonetCharge"; origin: Vec3; dir: Vec3; weaponId: string }
   | { t: "collectScavenger"; id: string }
   | { t: "useEquipment" } // intent only; server validates the item, aim and stock
   | { t: "modeInteract"; action: "plant" | "defuse" | "pickup" | "drop" | "cancel"; siteId?: "A" | "B" }
@@ -1543,6 +1544,8 @@ export interface KillFeedEntry {
   killer: string; victim: string; weapon: string; headshot: boolean; killerTeam: string; victimTeam: string;
   botDifficulty?: KillDifficulty;
   attachments?: string[];
+  /** Human-readable weapon + special-attachment label while weapon remains the base weapon ID. */
+  weaponLabel?: string;
 }
 
 export interface SnapshotPlayer {
@@ -1622,6 +1625,10 @@ export type S2C =
   | { t: "scavengerCollected"; id: string }
   | { t: "equipmentFx"; equipmentId: import("./equipment").EquipmentId; position: Vec3; ownerId: string; mineId?: string; mineState?: "placed" | "triggered"; path?: Vec3[]; pathTimesMs?: number[]; flightMs?: number }
   | { t: "equipmentStatus"; effect: "flash" | "taser" | "cryo"; durationMs: number; visualDurationMs?: number }
+  | { t: "suppressionStatus"; durationMs: number }
+  | { t: "specialAmmo"; weaponId: string; attachmentId: string; remaining: number }
+  | { t: "smokeFx"; id: string; pos: Vec3; radius: number; expiresAt: number; ownerId: string }
+  | { t: "bayonetChargeFx"; playerId: string; from: Vec3; to: Vec3; weaponId: string; attachmentId: string }
   | { t: "equipmentStatusFx"; effect: "flash" | "taser" | "cryo"; victimId: string; durationMs: number }
   | { t: "equipmentState"; remaining: number; nextRechargeMs?: number }
   | { t: "equipmentRejected"; reason: string }
@@ -1647,7 +1654,7 @@ export type S2C =
   | { t: "protectionEnded"; playerId: string }
   | { t: "knifeAmmo"; charges: number; rechargeMs: number }
   | { t: "burnFx"; victimId: string; durationMs: number } // Immediate Dragon's Breath visuals; snapshots remain authoritative
-  | { t: "shotFx"; origin: Vec3; dir: Vec3; weaponId: string; attackerId: string; skinId: string; suppressed: boolean; coverPower?: number; traceStop?: number }
+  | { t: "shotFx"; origin: Vec3; dir: Vec3; weaponId: string; attackerId: string; skinId: string; suppressed: boolean; coverPower?: number; traceStop?: number; specialAttachmentId?: string; specialImpact?: Vec3 }
   | { t: "matchEnd"; standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[]; winnerTeam: string | null; teamScores?: { red: number; blue: number }; modeStats?: { searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number; plants?:number; defuses?:number }; hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number } } }
   | { t: "chat"; name: string; text: string; team: string }
   | { t: "error"; message: string }
