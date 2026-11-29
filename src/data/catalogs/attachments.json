@@ -12,7 +12,8 @@
     "weaponCategories": [
       "dmr"
     ],
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "sight_red_dot",
@@ -893,7 +894,8 @@
     },
     "exclusiveWeaponIds": [
       "crossbow_reclaimer"
-    ]
+    ],
+    "specialTag": "Special"
   },
   {
     "id": "mag_bolt_heavy",
@@ -915,7 +917,8 @@
     },
     "exclusiveWeaponIds": [
       "crossbow_reclaimer"
-    ]
+    ],
+    "specialTag": "Special"
   },
   {
     "id": "sight_compact_reflex",
@@ -1452,9 +1455,7 @@
       "shotgun"
     ],
     "exclusiveWeaponIds": [
-      "shotgun_br",
-      "shotgun_auto",
-      "shotgun_combat"
+      "shotgun_auto"
     ],
     "effects": {},
     "specialTag": "Special"
@@ -1486,7 +1487,6 @@
       "assault"
     ],
     "exclusiveWeaponIds": [
-      "rifle_burst",
       "rifle_hydra"
     ],
     "effects": {},
@@ -1503,8 +1503,7 @@
       "assault"
     ],
     "exclusiveWeaponIds": [
-      "rifle_ar",
-      "rifle_heavy"
+      "rifle_ar"
     ],
     "effects": {},
     "specialTag": "Special"
@@ -1520,9 +1519,146 @@
       "lmg"
     ],
     "exclusiveWeaponIds": [
-      "lmg_hv",
       "lmg_light",
       "lmg_heavy"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_cdp",
+    "name": "Combat Disruption Pulse",
+    "slot": "barrel",
+    "unlockLevel": 24,
+    "unlockCost": 820,
+    "description": "Builds charge from enemy hits; every fourth hit triggers a short electronic HUD interference pulse on the target and nearby enemies. No damage or movement penalty.",
+    "exclusiveWeaponIds": [
+      "rifle_heavy"
+    ],
+    "weaponCategories": [
+      "assault"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_hyperburst",
+    "name": "Hyperburst",
+    "slot": "barrel",
+    "unlockLevel": 23,
+    "unlockCost": 780,
+    "description": "Replaces the Reaver BR's smoke launcher with a faster, tightly grouped hyperburst firing pattern.",
+    "exclusiveWeaponIds": [
+      "rifle_burst"
+    ],
+    "weaponCategories": [
+      "assault"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_subsonic",
+    "name": "Subsonic",
+    "slot": "barrel",
+    "unlockLevel": 20,
+    "unlockCost": 700,
+    "description": "Quieter shots with reduced directional sound feedback, trading damage and effective range for stealth.",
+    "exclusiveWeaponIds": [
+      "smg_vector"
+    ],
+    "weaponCategories": [
+      "smg"
+    ],
+    "effects": {
+      "damage": -10,
+      "range": -15
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "mag_drillcharge",
+    "name": "Drillcharge",
+    "slot": "magazine",
+    "unlockLevel": 26,
+    "unlockCost": 850,
+    "description": "Limited drill rounds penetrate designated thin cover and detonate after passing through.",
+    "exclusiveWeaponIds": [
+      "dmr_heavy"
+    ],
+    "weaponCategories": [
+      "dmr"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_overdrive",
+    "name": "Overdrive",
+    "slot": "grip",
+    "unlockLevel": 27,
+    "unlockCost": 880,
+    "description": "Raises Hailstorm fire rate substantially; sustained use heats the weapon and forces a cooling lockout when overheated.",
+    "exclusiveWeaponIds": [
+      "lmg_hv"
+    ],
+    "weaponCategories": [
+      "lmg"
+    ],
+    "effects": {
+      "fireRate": 35,
+      "recoil": 18
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_precision_charge",
+    "name": "Precision Charge",
+    "slot": "grip",
+    "unlockLevel": 28,
+    "unlockCost": 900,
+    "description": "Electron Rifle conversion: semi-auto precision shots charge while aiming; higher charge increases damage and heat, with maximum charge capable of a lethal hit but causing overheat.",
+    "exclusiveWeaponIds": [
+      "rifle_electron"
+    ],
+    "weaponCategories": [
+      "assault"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_explosive_payload",
+    "name": "Explosive Payload",
+    "slot": "barrel",
+    "unlockLevel": 29,
+    "unlockCost": 920,
+    "description": "Longshot rounds gain explosive impact and a small blast radius, trading slower reloads and aim-down-sight handling.",
+    "exclusiveWeaponIds": [
+      "sniper_lr"
+    ],
+    "weaponCategories": [
+      "sniper"
+    ],
+    "effects": {
+      "damage": 15,
+      "reloadTime": 20,
+      "adsTime": 12
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_feedback_loop",
+    "name": "Feedback Loop",
+    "slot": "grip",
+    "unlockLevel": 25,
+    "unlockCost": 840,
+    "description": "Arc Pistol energy returns to the same target after each shot, applying a brief 0.5-second taser effect. No chaining to other players; returning arc deals no damage.",
+    "exclusiveWeaponIds": [
+      "pistol_arc"
+    ],
+    "weaponCategories": [
+      "pistol"
     ],
     "effects": {},
     "specialTag": "Special"
