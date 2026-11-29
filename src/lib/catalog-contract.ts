@@ -102,6 +102,7 @@ export const attachment = z.strictObject({
   weaponCategories: z.array(category).optional(), recommendedFor: z.array(category).optional(),
   sightType: z.enum(SIGHT_TYPES).optional(),
   shotgunAmmo: z.enum(["slug","pellets","dragons_breath","beanbag"]).optional(),
+  specialTag: z.literal("Special").optional(),
   bodyPenetration: z.object({
     maxTargets: pos.int().min(2).max(3),
     damageRetention: unit.refine(v => v > 0, "Retention must be positive"),
