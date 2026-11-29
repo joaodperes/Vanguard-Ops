@@ -6368,7 +6368,7 @@ export class FPSEngine {
       if(flight.attachmentId==="barrel_smoke_launcher"){
         if(flight.offline)this.addSpecialSmoke("offline_smoke_"+(++this.localWonderSequence),flight.to,5.25,now+6500);
       }else{
-        this.spawnExplosion(new THREE.Vector3(...flight.to),flight.weaponId,3.35);
+        this.spawnExplosion(new THREE.Vector3(...flight.to),undefined,3.35,flight.weaponId);
         if(flight.offline){
           this.damageDeployCoverBlast(flight.to,3.35,52);
           for(const target of this.combatants.values()){
