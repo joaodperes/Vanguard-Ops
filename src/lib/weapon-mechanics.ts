@@ -4,7 +4,6 @@
 export const AKIMBO_GRIP_ID = "grip_akimbo";
 export const AKIMBO_WEAPON_IDS = [
   "pistol_side", "pistol_ghost", "pistol_magnum", "pistol_bastion",
-  "shotgun_br", "shotgun_combat",
 ] as const;
 export const AKIMBO_CYLINDER_CAPACITY = 6; // Bastion and Magnum base revolvers
 export type AkimboHand = "left" | "right";
