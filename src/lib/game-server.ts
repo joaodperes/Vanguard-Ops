@@ -5215,7 +5215,7 @@ async function handle(socket: any, msg: C2S) {
         !(room.mode!=="gungame" && isFanHammer(p.weaponId,aimGrip));
       if(aiming){if(!room.adsStartedAt.has(socket.id))room.adsStartedAt.set(socket.id,moveNow);}else room.adsStartedAt.delete(socket.id);
       tickFlashBreacher(room,p,moveNow);
-      const activeSprint=!room.playerMechs.has(socket.id) && !room.downed.has(socket.id) && (room.bayonetCharges.has(socket.id)||!!msg.sprinting);
+      const activeSprint=!room.playerMechs.has(socket.id) && !room.downed.has(socket.id) && (room.bayonetCharges.has(socket.id)||(!bayonetCharge&&!!msg.sprinting));
       room.sprintState.set(socket.id,activeSprint);
       if(activeSprint)room.sprintLastAt.set(socket.id,moveNow);
       p.riotShieldRaised=p.weaponId===RIOT_SHIELD_ID && aiming && !msg.reloading && !msg.sprinting && (p.riotShieldHp??RIOT_SHIELD_HP)>0 && moveNow-(room.quickMeleeAt.get(socket.id)??0)>=riotBashProfile().swingMs;
