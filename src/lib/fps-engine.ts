@@ -129,7 +129,7 @@ import { botCombatDecision, botPatrolSprint, botShotSpread } from "./bot-combat-
 import { scoreBotTarget } from "./bot-target-selection";
 import { botRememberSighting, botInvestigation, botCanHearNoise, botRememberNoise, botRememberHit, botAlertInvestigation, type BotNoise, type BotAlert, type BotSighting } from "./bot-awareness";
 import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, FRONTIER_BOT_PRESET_BY_ARCHETYPE, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
-import { MOVEMENT, SPRINT_STAMINA, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
+import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
 import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPETS,
   FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, forestLogCoverId } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
@@ -1260,6 +1260,12 @@ export class FPSEngine {
   private botSuppressionUntil = new Map<string,number>();
   private localSpecialFlashAt = -10000;
   private localBayonetReadyAt = 0;
+  private bayonetChargeActive = false;
+  private bayonetChargeYaw = 0;
+  private bayonetChargeDir = new THREE.Vector3();
+  private bayonetChargeStartedAt = 0;
+  private bayonetTunnelGroup:THREE.Group|null=null;
+  private bayonetChargeBlade:THREE.Group|null=null;
   private specialSmokeVisuals = new Map<string,{group:THREE.Group;born:number;expiresAt:number;radius:number}>();
   private specialGrenadeFlights:Array<{mesh:THREE.Mesh;from:Vec3;to:Vec3;born:number;life:number;weaponId:string;attachmentId:string;offline:boolean}> = [];
   private equipmentPreviewLine: THREE.Line | null = null;
@@ -4454,7 +4460,7 @@ export class FPSEngine {
     // Pull resized long guns closer in hipfire without altering mesh scale.
     // The shared vmOffset keeps the offhand, reload, recoil and muzzle in sync.
     const hipPull = firstPersonHipPull(this.vmScale);
-    const hipTarget=this.viewmodelAkimbo?{x:0,y:-.23,z:-.51+hipPull}
+    const hipTarget=this.bayonetChargeActive?{x:.08,y:-.10,z:-.72}:this.viewmodelAkimbo?{x:0,y:-.23,z:-.51+hipPull}
       :this.touchMode?{x:.22,y:-.20,z:-.50+hipPull}
       :{x:.30,y:-.18,z:-.48+hipPull};
     // The HUD reticle and ballistic aim stay at the exact camera centre.
@@ -4487,7 +4493,7 @@ export class FPSEngine {
       : { x: 0, y: adsBodyY, z: -.43 };
     // Rigid ADS: the optic has a real mount, not a screen-space sight lift.
     // Sprint pose: weapon lowered + tilted inward (tucked run stance).
-    const sprintTarget = this.viewmodelAkimbo ? {x:0,y:-.38,z:-.40} : { x: 0.32, y: -0.32, z: -0.40 };
+    const sprintTarget = this.bayonetChargeActive ? {x:.08,y:-.10,z:-.72} : this.viewmodelAkimbo ? {x:0,y:-.38,z:-.40} : { x: 0.32, y: -0.32, z: -0.40 };
     // Melee is a one-handed upright hold on the right, not a rifle held below
     // the camera. This also exposes the hammer/axe head during idle movement.
     const meleePose = this.touchMode ? { x: 0.25, y: -0.11, z: -0.47 } : { x: 0.35, y: -0.085, z: -0.49 };
@@ -4507,7 +4513,7 @@ export class FPSEngine {
       const sway2 = this.controls.reducedMotion?0:Math.sin(this.sprintPhase + Math.PI);
       sprintSwayX = sway * 0.05 * swayMultiplier(this.activePerkId);        // 5cm side-to-side
       sprintSwayY = Math.abs(sway2) * 0.04 * swayMultiplier(this.activePerkId);  // vertical bob (always positive — weapon pumps)
-      sprintPitch = -0.25;              // muzzle tips down (running stance)
+      sprintPitch = this.bayonetChargeActive ? 0.06 : -0.25; // thrust forward during charge
       sprintRoll = sway * 0.10 * swayMultiplier(this.activePerkId);         // weapon cants with the sway
     }
     // ---- Holster outgoing weapon, then draw incoming (cosmetic 450ms) ----
@@ -6431,22 +6437,54 @@ export class FPSEngine {
     this.spawnSpecialGrenadeFlight(origin,impact,w.id,attachmentId,true,Math.round(420+impactT*8));
   }
   private performBayonetCharge(){
-    const id=this.currentSpecialActionAttachment();if(id!=="grip_bayonet_charge"||!this.alive||!this.sprinting||performance.now()-this.localBayonetReadyAt<6000)return;
-    const now=performance.now(),from:Vec3=[this.pos.x,this.pos.y,this.pos.z],dir:Vec3=[Math.sin(this.yaw),0,Math.cos(this.yaw)];
-    this.localBayonetReadyAt=now;this.sprinting=false;
-    const next:Vec3=[from[0]+dir[0]*2.2,from[1],from[2]+dir[2]*2.2];
-    if(!this.botMoveBlocked(from,next,next[1]))this.pos.set(...next);
-    if(this.opts.online){this.socket?.emit("message",{t:"bayonetCharge",origin:from,dir,weaponId:this.weaponId} as C2S);return;}
-    let best:Combatant|null=null,bestDist=4.2;
-    for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
-      const dist=Math.hypot(c.pos[0]-this.pos.x,c.pos[2]-this.pos.z);
-      const facing=Math.atan2(c.pos[0]-this.pos.x,c.pos[2]-this.pos.z),delta=Math.abs(Math.atan2(Math.sin(facing-this.yaw),Math.cos(facing-this.yaw)));
-      if(dist<bestDist&&delta<Math.PI*.42&&this.hasLineOfSight([this.pos.x,this.pos.y+1.1,this.pos.z],[c.pos[0],c.pos[1]+1,c.pos[2]])){best=c;bestDist=dist;}
-    }
-    if(best)this.applyDamageLocal(best,100,false,this.weaponId);
-  }
-  private toggleSpecialFireMode(){
+     const id=this.currentSpecialActionAttachment();
+     if(id!=="grip_bayonet_charge"||!this.alive||!this.sprinting||this.bayonetChargeActive||performance.now()<this.localBayonetReadyAt)return;
+     const from:Vec3=[this.pos.x,this.pos.y,this.pos.z],dir:Vec3=[Math.sin(this.yaw),0,Math.cos(this.yaw)];
+     this.bayonetChargeActive=true;this.bayonetChargeYaw=this.yaw;this.bayonetChargeDir.set(...dir);
+     this.bayonetChargeStartedAt=performance.now();this.sprinting=true;this.aiming=false;this.reloading=false;
+     this.vel.set(dir[0]*MOVEMENT.walk*MOVEMENT.sprintMultiplier,0,dir[2]*MOVEMENT.walk*MOVEMENT.sprintMultiplier);
+     this.startBayonetChargeVisuals();
+     if(this.opts.online)this.socket?.emit("message",{t:"bayonetCharge",origin:from,dir,weaponId:this.weaponId} as C2S);
+   }
+   private finishBayonetCharge(reason:"hit"|"exhausted"|"blocked",notifyServer=true){
+     if(!this.bayonetChargeActive)return;
+     this.bayonetChargeActive=false;this.sprinting=false;this.aiming=false;
+     this.localBayonetReadyAt=performance.now()+BAYONET_CHARGE_COOLDOWN_MS;
+     this.endBayonetChargeVisuals();
+     if(this.opts.online&&notifyServer)this.socket?.emit("message",{t:"bayonetChargeEnd",weaponId:this.weaponId,reason} as C2S);
+   }
+   private startBayonetChargeVisuals(){
+     this.endBayonetChargeVisuals();
+     const tunnel=new THREE.Group();
+     for(let i=0;i<6;i++){
+       const ring=new THREE.Mesh(new THREE.TorusGeometry(.48+i*.13,.035,8,36),
+         new THREE.MeshBasicMaterial({color:i%2?0x9ac4d8:0xe6f4ff,transparent:true,opacity:.22,depthWrite:false,blending:THREE.AdditiveBlending}));
+       ring.position.set(0,0,-.85-i*.58);ring.rotation.z=i*.32;ring.userData.spin=(i%2?1:-1)*(.5+i*.12);tunnel.add(ring);
+     }
+     const swirl=new THREE.Mesh(new THREE.CylinderGeometry(.8,1.45,3.8,24,1,true),
+       new THREE.MeshBasicMaterial({color:0x9bb7cc,transparent:true,opacity:.055,side:THREE.BackSide,depthWrite:false}));
+     swirl.rotation.x=Math.PI/2;swirl.position.z=-2.2;tunnel.add(swirl);
+     this.camera.add(tunnel);this.bayonetTunnelGroup=tunnel;
+     const blade=new THREE.Group();
+     const steel=new THREE.Mesh(new THREE.ConeGeometry(.035,.46,4),
+       new THREE.MeshStandardMaterial({color:0xc9d9e8,metalness:.8,roughness:.25}));
+     steel.rotation.x=-Math.PI/2;steel.position.set(.10,-.08,-.78);blade.add(steel);
+     const guard=new THREE.Mesh(new THREE.BoxGeometry(.20,.025,.04),
+       new THREE.MeshStandardMaterial({color:0x5c6470,metalness:.7,roughness:.35}));
+     guard.position.set(.10,-.08,-.56);blade.add(guard);
+     this.camera.add(blade);this.bayonetChargeBlade=blade;
+     this.renderer.domElement.style.filter="blur(1px)";
+   }
+   private endBayonetChargeVisuals(){
+     if(this.bayonetTunnelGroup){this.camera.remove(this.bayonetTunnelGroup);this.bayonetTunnelGroup.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});this.bayonetTunnelGroup=null;}
+     if(this.bayonetChargeBlade){this.camera.remove(this.bayonetChargeBlade);this.bayonetChargeBlade.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();(o.material as THREE.Material).dispose();}});this.bayonetChargeBlade=null;}
+     if(this.renderer?.domElement)this.renderer.domElement.style.filter="";
+   }
+   private updateBayonetChargeVisuals(dt:number){
+     if(!this.bayonetChargeActive||!this.bayonetTunnelGroup)return;
+     this.bayonetTunnelGroup.children.forEach((ring,i)=>{ring.rotation.z+=(ring.userData.spin??.7)*dt;ring.position.z=-.85-i*.58+Math.sin(performance.now()*.004+i)*.08;});
+   }
+   private toggleSpecialFireMode(){
     const id=this.currentSpecialActionAttachment();
     if(id!=="barrel_mgl_falcon"&&id!=="barrel_smoke_launcher")return;
     this.specialFireMode=!this.specialFireMode;this.sound.play("swap",{volume:.28});
@@ -8260,9 +8298,13 @@ export class FPSEngine {
         this.addSpecialSmoke(msg.id,msg.pos,msg.radius,performance.now()+Math.max(0,msg.expiresAt-Date.now()));
         break;
       case "bayonetChargeFx":
-        if(msg.playerId===this.selfId){this.pos.set(...msg.to);}
-        else {const target=this.combatants.get(msg.playerId);if(target){target.pos=msg.to;this.actorIndex?.update(target);}}
-        {const delta=[msg.to[0]-msg.from[0],msg.to[1]-msg.from[1],msg.to[2]-msg.from[2]],len=Math.hypot(...delta)||1;this.spawnTracer(msg.from,[delta[0]/len,delta[1]/len,delta[2]/len],"default",0,len,undefined,msg.weaponId);}
+        if(msg.playerId===this.selfId){
+          if(msg.phase==="end"||msg.phase==="hit")this.finishBayonetCharge(msg.phase==="hit"?"hit":"exhausted",false);
+        }else{
+          const target=this.combatants.get(msg.playerId);
+          if(target&&(msg.phase==="end"||msg.phase==="hit"))target.sprinting=false;
+          if(target&&msg.phase==="start")target.sprinting=true;
+        }
         break;
       case "equipmentStatus":
         if(msg.effect==="cryo"){
@@ -12294,6 +12336,7 @@ export class FPSEngine {
     syncFirstPersonCameraFov(this.camera, this.baseFov, this.sightDef,
       this.adsProgress, this.weaponId === RIOT_SHIELD_ID);
     this.positionViewmodel();
+    this.updateBayonetChargeVisuals(dt);
     // An equipment throw can pose the left arm above the camera. Akimbo hides
     // the offhand once that throw is done; the sleeve must stay hidden too.
     syncFirstPersonSupportArmVisibility(this.fpSupportArm?.root ?? null,this.fpActionHand,!!this.mechActive);
@@ -12914,13 +12957,14 @@ export class FPSEngine {
   private updateMovement(dt: number) {
     // Maintain mobile sprint hysteresis so small joystick fluctuations do not
     // repeatedly cancel sprint. The touch overlay uses the same shared rule.
+    if(this.bayonetChargeActive)this.yaw=clampBayonetChargeYaw(this.bayonetChargeYaw,this.yaw,BAYONET_CHARGE_TURN_LIMIT);
     const touchAutoSprint = this.touchMode && shouldTouchAutoSprint(
       Math.hypot(this.touchMoveX, this.touchMoveY),
       -this.touchMoveY,
       this.touchAutoSprintActive,
     );
     this.touchAutoSprintActive = touchAutoSprint;
-    const isSprintKey = this.keys["ShiftLeft"] || this.keys["ShiftRight"] || this.touchSprint || touchAutoSprint;
+    const isSprintKey = this.bayonetChargeActive || this.keys["ShiftLeft"] || this.keys["ShiftRight"] || this.touchSprint || touchAutoSprint;
     // Sprint only when moving forward AND not ADS AND weapon allows it (melee always sprints).
     const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     // right = forward × up (right-handed) — this is the player's actual right side,
@@ -12940,6 +12984,7 @@ export class FPSEngine {
       if (this.keys["KeyD"]) move.add(right);
       if (this.keys["KeyA"]) move.sub(right);
     }
+    if(this.bayonetChargeActive){move.copy(fwd);forwardAmt=1;}
     const movingForward = forwardAmt > 0.3;
     // Sprint engaged: shift held + moving forward + not ADS + not firing + alive.
     // Can't sprint with a sniper/sniper-equivalent out at full ADS — must release.
@@ -12950,9 +12995,9 @@ export class FPSEngine {
     const wasSprinting = this.sprinting;
     // Sprint ADS has been removed: all weapons must lower their sights during
     // sprint and stop sprinting before firing, on mouse and touch alike.
-    const firingInput=this.mouseDown||this.touchFiring||this.akimboRightDown||this.touchAkimboRight;
-    this.sprinting = !this.mechActive && isSprintKey && movingForward && !this.aiming &&
-      !firingInput && this.alive && this.onGround && staminaAllowsSprint;
+    const firingInput=!this.bayonetChargeActive&&(this.mouseDown||this.touchFiring||this.akimboRightDown||this.touchAkimboRight);
+    this.sprinting = this.bayonetChargeActive || (!this.mechActive && isSprintKey && movingForward && !this.aiming &&
+      !firingInput && this.alive && this.onGround && staminaAllowsSprint);
     if (this.sprinting && this.reloading && this.activePerkId !== "field_loader") {
       this.reloading = false; // interrupted; keep partial mag
     }
@@ -12969,6 +13014,7 @@ export class FPSEngine {
       if (this.stamina <= 0) {
         // Exhausted — force-stop the sprint (will resume only after regen above threshold).
         this.sprinting = false;
+        if(this.bayonetChargeActive)this.finishBayonetCharge("exhausted");
       }
     } else {
       const sinceSprint = performance.now() - this.lastSprintAt;
@@ -13049,6 +13095,7 @@ export class FPSEngine {
     this.vel.y -= MOVEMENT.gravity * orbitalGravity(this.map,
       reaperMovement?this.weaponId:undefined) * dt;
 
+    const oldPos=this.pos.clone();
     const next = this.pos.clone();
     next.x += this.vel.x * dt;
     next.z += this.vel.z * dt + water.pushZ * dt;
@@ -13120,6 +13167,21 @@ export class FPSEngine {
     // also keep arena floor as minimum
     if (next.y < 0) { next.y = 0; this.vel.y = 0; this.onGround = true; }
     this.pos.copy(next);
+    if(this.bayonetChargeActive&&!this.opts.online){
+      const chargeLen=Math.hypot(next.x-oldPos.x,next.z-oldPos.z);
+      if(chargeLen>.001){
+        const origin:Vec3=[oldPos.x,oldPos.y+1.05,oldPos.z],dir:Vec3=[this.bayonetChargeDir.x,0,this.bayonetChargeDir.z];
+        let hit:Combatant|null=null,bestT=chargeLen+1.15;
+        for(const target of this.combatants.values()){
+          if(!target.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)||
+            (target.spawnProtectedUntil&&target.spawnProtectedUntil>Date.now()))continue;
+          const ray=rayCombatantHit(origin,dir,target.pos);
+          if(!ray||ray.t<0||ray.t>bestT||!this.hasLineOfSight(origin,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
+          bestT=ray.t;hit=target;
+        }
+        if(hit){this.applyDamageLocal(hit,100,false,this.weaponId);this.finishBayonetCharge("hit");}
+      }
+    }
 
     // ---- Dynamic spread factor (drives HUD crosshair size) ----
     // 0 = perfectly accurate (still + ADS). 1 = max bloom (sprinting + jumping + firing).
