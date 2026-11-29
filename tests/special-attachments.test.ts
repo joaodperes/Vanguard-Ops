@@ -1,5 +1,6 @@
 import {describe,expect,test} from "bun:test";
-import {ATTACHMENTS,compatibleAttachments} from "../src/lib/game-data";\nimport {burstShotIntervalMs} from "../src/lib/weapon-mechanics";
+import {ATTACHMENTS,compatibleAttachments} from "../src/lib/game-data";
+import {burstShotIntervalMs} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
