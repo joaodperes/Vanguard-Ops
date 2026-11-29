@@ -184,8 +184,13 @@ export function attachmentEffectsForWeapon(att: AttachmentDef, weapon: WeaponDef
 /** Heat upgrades are defined by mechanic rather than weapon ID, so subsequent
  * heat weapons inherit the same cooling hardware and authoritative handling. */
 export function effectiveHeatConfig(weapon: WeaponDef, atts: Partial<Record<AttachmentSlot,string|null>>): HeatConfig | null {
-  const special = weapon.special;
-  if (special?.kind !== "heat") return null;
+  const attachmentHeat = weapon.id === "lmg_hv" && atts.grip === "grip_overdrive" &&
+    compatibleAttachments(weapon.id,"grip").includes("grip_overdrive");
+  const special: HeatConfig | null = weapon.special?.kind === "heat" ? weapon.special : attachmentHeat ? {
+    kind: "heat", heatPerShot: 4.8, coolPerSecond: 32, coolDelayMs: 550,
+    overheatAt: 100, resumeAt: 42, ventSeconds: 1.45,
+  } : null;
+  if (!special) return null;
   const mods: Record<string, number> = {};
   for (const slot of ALL_ATTACHMENT_SLOTS) {
     const id = atts[slot];
