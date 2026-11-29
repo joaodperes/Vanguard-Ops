@@ -30,7 +30,8 @@
       "grip_vertical",
       "grip_precision",
       "grip_runner_ads",
-      "grip_angled"
+      "grip_angled",
+      "grip_precision_charge"
     ],
     "barrel": [
       "barrel_heat_sink",
