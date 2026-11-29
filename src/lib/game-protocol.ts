@@ -1490,6 +1490,7 @@ export type C2S =
   | { t: "pickupWeapon"; dropId: string }
   | { t: "quickMelee" }
   | { t: "bayonetCharge"; origin: Vec3; dir: Vec3; weaponId: string }
+  | { t: "bayonetChargeEnd"; weaponId: string; reason: "hit" | "exhausted" | "blocked" }
   | { t: "collectScavenger"; id: string }
   | { t: "useEquipment" } // intent only; server validates the item, aim and stock
   | { t: "modeInteract"; action: "plant" | "defuse" | "pickup" | "drop" | "cancel"; siteId?: "A" | "B" }
@@ -1628,7 +1629,7 @@ export type S2C =
   | { t: "suppressionStatus"; durationMs: number }
   | { t: "specialAmmo"; weaponId: string; attachmentId: string; remaining: number }
   | { t: "smokeFx"; id: string; pos: Vec3; radius: number; expiresAt: number; ownerId: string }
-  | { t: "bayonetChargeFx"; playerId: string; from: Vec3; to: Vec3; weaponId: string; attachmentId: string }
+  | { t: "bayonetChargeFx"; phase: "start" | "end" | "hit"; playerId: string; from: Vec3; to?: Vec3; yaw: number; weaponId: string; attachmentId: string }
   | { t: "equipmentStatusFx"; effect: "flash" | "taser" | "cryo"; victimId: string; durationMs: number }
   | { t: "equipmentState"; remaining: number; nextRechargeMs?: number }
   | { t: "equipmentRejected"; reason: string }
