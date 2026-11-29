@@ -1554,7 +1554,10 @@
     "weaponCategories": [
       "assault"
     ],
-    "effects": {},
+    "effects": {
+      "spread": -18,
+      "recoil": -8
+    },
     "specialTag": "Special"
   },
   {
