@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,computeEffectiveStats,weaponById} from "../src/lib/game-data";
-import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage} from "../src/lib/weapon-mechanics";
+import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -94,6 +94,17 @@ describe("Special attachment compatibility",()=>{
     expect(EXPLOSIVE_PAYLOAD_BLAST_RADIUS).toBeLessThan(3);
     expect(explosivePayloadSplashDamage(0)).toBe(EXPLOSIVE_PAYLOAD_BLAST_DAMAGE);
     expect(explosivePayloadSplashDamage(EXPLOSIVE_PAYLOAD_BLAST_RADIUS)).toBe(0);
+  });
+  test("Precision Charge converts Electron to semi-auto, ramps damage and heat to lethal maximum",()=>{
+    const atts={sight:null,barrel:null,grip:"grip_precision_charge",magazine:null};
+    const stats=computeEffectiveStats(weaponById("rifle_electron"),atts);
+    expect(stats.auto).toBe(false);
+    expect(precisionChargeProgress(0)).toBe(0);
+    expect(precisionChargeProgress(PRECISION_CHARGE_FULL_MS)).toBe(1);
+    expect(precisionChargeMultiplier(0)).toBe(1);
+    expect(precisionChargeMultiplier(PRECISION_CHARGE_FULL_MS)).toBe(PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER);
+    expect(27*precisionChargeMultiplier(PRECISION_CHARGE_FULL_MS)).toBeGreaterThan(100);
+    expect(precisionChargeHeatBonus(PRECISION_CHARGE_FULL_MS)).toBe(15);
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");
