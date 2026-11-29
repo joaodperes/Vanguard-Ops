@@ -92,7 +92,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, PRECISION_CHARGE_FULL_MS, precisionChargeMultiplier, precisionChargeHeatBonus, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -1351,13 +1351,13 @@ function victimKillDifficulty(victim: PlayerNet): KillDifficulty {
 }
 
 // ---- Special weapons: shared authoritative server state ----
-function allowHeatShot(room: Room, playerId: string, special: Extract<NonNullable<ReturnType<typeof weaponById>["special"]>, {kind:"heat"}>, now: number): boolean {
+function allowHeatShot(room: Room, playerId: string, special: Extract<NonNullable<ReturnType<typeof weaponById>["special"]>, {kind:"heat"}>, now: number, extraHeat=0): boolean {
   const key = playerId;
   const old = room.specialHeat.get(key) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
   if (old.ventUntil > now) return false;
   if (old.ventUntil && old.ventUntil <= now) { old.heat = 0; old.locked = false; old.ventUntil = 0; }
   const state = coolHeat(old, special, (now - old.updatedAt) / 1000, now);
-  const shot = addHeat(state, special, now);
+  const shot = addHeat(state, special, now, extraHeat);
   room.specialHeat.set(key, { ...(shot ?? state), updatedAt: now, ventUntil: 0 });
   return shot !== null;
 }
@@ -3538,10 +3538,14 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       }
       const heatAtts = equippedLoadout?.secondaryWeaponId === p.weaponId
         ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments;
+      const precisionChargeActive=weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
+      const precisionHeldMs=precisionChargeActive?Math.max(0,now-(room.adsStartedAt.get(p.id)??now)):0;
+      const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeldMs):1;
+      const precisionHeatBonus=precisionChargeActive?precisionChargeHeatBonus(precisionHeldMs):0;
       const heat = effectiveHeatConfig(weapon,room.mode==="gungame"
         ? {sight:null,barrel:null,grip:null,magazine:null}
         : (heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null}));
-      if (heat && !allowHeatShot(room, p.id, heat, now)) return;
+      if (heat && !allowHeatShot(room, p.id, heat, now, precisionHeatBonus)) return;
       if(isThrowingKnife(weapon.id)){
         // Don't enter the infinite-ammo melee arc or the firearm reload path.
         throwKnifeFrom(room,p,msg.origin,msg.dir,now,room.mode==="gungame"?"default":msg.skinId);
@@ -3982,7 +3986,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             continue;
           }
           for (const hit of hits) {
-            const baseDmg = eff.damage * (hit.head ? weapon.stats.headshotMult : 1);
+            const baseDmg = eff.damage * precisionMultiplier * (hit.head ? weapon.stats.headshotMult : 1);
             const dmg = damageAtRange(baseDmg, hit.t, eff.range, eff) * hit.damageScale;
             const railHeadshot=weapon.wonder?.kind==="rail"&&hit.head&&!hit.shield&&
               hit.victim.alive&&(!hit.victim.spawnProtectedUntil||hit.victim.spawnProtectedUntil<=now);
