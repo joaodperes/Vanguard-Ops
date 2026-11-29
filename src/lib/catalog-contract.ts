@@ -92,7 +92,7 @@ export const weapon = z.strictObject({
   }).optional(),
 });
 export const statEffect = z.strictObject({
-  damage: num.optional(), recoil: num.optional(), spread: num.optional(),
+  damage: num.optional(), recoil: num.optional(), spread: num.optional(), coverPenetration: num.optional(),
   adsSpread: num.optional(), adsTime: num.optional(), magSize: num.optional(), fireRate: num.optional(),
   reloadTime: num.optional(), moveSpeed: num.optional(), range: num.optional(),
 });
