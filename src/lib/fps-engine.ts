@@ -4984,7 +4984,7 @@ export class FPSEngine {
         e.preventDefault();if(!e.repeat)this.cycleSpectatorTarget(e.code==="ArrowRight"?1:-1);return;
       }
       if (this.inputSuspended || (!this.pointerLocked&&!(this.touchMode||this.controllerActive)&&!this.controllerActive)) return;
-      if(e.code==="KeyV"){e.preventDefault();if(!e.repeat)this.touchSpecialAction();return;}
+      if(e.code==="KeyV"){e.preventDefault();if(!e.repeat)this.touchSpecialAction();return;}\n      if(this.bayonetChargeActive){e.preventDefault();return;}
       const code=canonicalKey(this.controls.keyBindings,e.code);if(!code)return;
       // Record the edge in the browser event itself. Even a fast tap that starts
       // and ends between render frames must be eligible for jump buffering.
@@ -5341,7 +5341,7 @@ export class FPSEngine {
   isTouchMode() { return this.touchMode; }
 
   // One-button quick melee; never changes the equipped slot or reloads a weapon.
-  private quickMelee() {
+  private quickMelee() {\n    if(this.bayonetChargeActive)return;
     if (!this.alive || this.matchEnded || this.lobbyActive || this.preMatchCountdown > 0) return;
     if (this.opts.mode === "gungame") {
       // Gun Game forbids loadout quick-melee on firearm tiers, but F must still
@@ -6166,7 +6166,7 @@ export class FPSEngine {
   // eff/sightDef/ammo for the new slot, and notifies the server (online) so
   // other players see the weapon change. Gun Game ignores this (weapon is
   // driven by progression).
-  swapWeapon(slot: WeaponSlot) {
+  swapWeapon(slot: WeaponSlot) {\n    if(this.bayonetChargeActive)return;
     this.specialFireMode=false;
     if (this.equipmentAction || this.survivalDowned) return;
     if (this.opts.mode === "gungame") return;  // gungame auto-advances; no manual swap
@@ -12015,7 +12015,7 @@ export class FPSEngine {
     // move, shoot, or play weapon animations. This prevents the jarring
     // effect of the gun continuing to sway/recoil while the player is dead.
     if (!this.alive && !this.matchEnded) {
-      this.updateRiotModels(); // hide the local panel and continue remote stance updates
+      if(this.bayonetChargeActive)this.finishBayonetCharge("blocked",false);\n      this.updateRiotModels(); // hide the local panel and continue remote stance updates
       // Follow the selected living teammate in S&D. The dead-player branch
       // returns before the normal camera update below, so it must do this here.
       const spectatorTargets=this.opts.mode==="searchdestroy"
