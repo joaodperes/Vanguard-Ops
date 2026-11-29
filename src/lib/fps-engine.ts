@@ -8306,10 +8306,8 @@ export class FPSEngine {
           if(msg.phase==="end"||msg.phase==="hit")this.finishBayonetCharge(msg.phase==="hit"?"hit":"exhausted",false);
         }else{
           const target=this.combatants.get(msg.playerId);
-          if(target&&msg.phase==="start"){target.sprinting=true;target.pos=[...msg.from];this.actorIndex?.update(target);}
-          if(target&&(msg.phase==="end"||msg.phase==="hit")){
-            target.sprinting=false;if(msg.to){target.pos=[...msg.to];this.actorIndex?.update(target);}
-          }
+          if(target&&msg.phase==="start"){target.pos=[...msg.from];this.actorIndex?.update(target);}
+          if(target&&(msg.phase==="end"||msg.phase==="hit")&&msg.to){target.pos=[...msg.to];this.actorIndex?.update(target);}
         }
         break;
       case "equipmentStatus":
