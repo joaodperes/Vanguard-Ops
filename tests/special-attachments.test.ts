@@ -12,7 +12,7 @@ describe("Special attachment compatibility",()=>{
   test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_akimbo");
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_fan_hammer");
-    expect(compatibleAttachments("pistol_side","grip")).toContain("grip_akimbo");
+    expect(compatibleAttachments("pistol_side","grip")).toContain("grip_akimbo");\n    const akimbo=ATTACHMENTS.find(a=>a.id==="grip_akimbo")!;\n    expect(akimbo.weaponCategories).toEqual(["pistol"]);\n    expect(akimbo.exclusiveWeaponIds).toEqual(["pistol_side","pistol_ghost","pistol_magnum","pistol_bastion"]);
     for(const id of ["shotgun_br","shotgun_auto","shotgun_combat"])
       expect(compatibleAttachments(id,"grip")).not.toContain("grip_akimbo");
   });
