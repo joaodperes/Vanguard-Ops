@@ -3461,7 +3461,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         !weaponShotReady(now,room.quickMeleeAt.get(p.id)??0,interval)) return;
       const burstSize = weapon.stats.burst ?? 1;
       if (burstSize > 1) {
-        const burstCadenceMs = burstShotIntervalMs(cadenceEff.fireRate, weapon.category, attsForShot?.barrel === "barrel_hyperburst");
+        const burstCadenceMs = burstShotIntervalMs(cadenceEff.fireRate, weapon.category, cadenceAtts?.barrel === "barrel_hyperburst");
         const previous = room.burstState.get(p.id);
         if (previous?.weaponId === weapon.id && previous.shotsRemaining > 0 && now <= previous.until) {
           // Accept modest network jitter, but enforce the shared weapon-specific
