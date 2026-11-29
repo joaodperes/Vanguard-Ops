@@ -319,7 +319,6 @@ interface Room {
   deployedCovers: Map<string, DeployedCover>;
   equipmentFlashUntil: Map<string, number>; // AI sensory blindness only; player controls unaffected
   specialAmmo: Map<string, number>;
-  specialFireAt: Map<string, number>;
   specialFlashAt: Map<string, number>;
   suppressionProgress: Map<string, { value: number; lastAt: number }>;
   suppressionUntil: Map<string, number>;
@@ -767,7 +766,7 @@ function createLobbyRoom(
     environmentWalls: new Map((map.environment ?? []).filter(o => o.type === "destructible_wall").map(o => [o.id, o.type === "destructible_wall" ? o.hp : 0])),
     materialCoverHp: new Map(), materialCoverDestroyed: new Set(),
     environmentCooldown: new Map(),
-    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFireAt: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
+    specialHeat: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
     burstState: new Map(),
   };
   room.map = {...room.map, cover:[...room.map.cover]}; // isolate per-room barricades from map catalog
@@ -3361,11 +3360,11 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const expected=msg.specialMode==="grenade"?"barrel_mgl_falcon":"barrel_smoke_launcher";
         const compatible=msg.specialMode==="grenade"?weapon.id==="rifle_falcon":
           (weapon.id==="rifle_burst"||weapon.id==="rifle_hydra");
-        if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame")return;
+        if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame"||weapon.disabled||weapon.id!==p.weaponId||(room.downed.has(p.id)&&msg.weaponId!==(room.loadouts.get(p.id)?.secondaryWeaponId??"pistol_side")))return;
         if(Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
         const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??1;
         if(remaining<=0)return;
-        room.specialAmmo.set(key,remaining-1);room.specialFireAt.set(p.id,now);p.lastShotAt=now;clearSpawnProtection(room,p);
+        room.specialAmmo.set(key,remaining-1);p.lastShotAt=now;clearSpawnProtection(room,p);
         io.to(p.id).emit("message",{t:"specialAmmo",weaponId:weapon.id,attachmentId:expected,remaining:remaining-1} as S2C);
         const dir=normalize(msg.dir),range=msg.specialMode==="grenade"?28:24;
         let impactT=range;
@@ -5422,8 +5421,9 @@ async function handle(socket: any, msg: C2S) {
     }
     case "bayonetCharge": {
       const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
-      if(!room||!p||!p.alive||room.state!=="playing"||!room.sprintState.get(p.id)||p.weaponId!==msg.weaponId||room.mode==="gungame")return;
+      if(!room||!p||!p.alive||room.state!=="playing"||!(room.sprintState.get(p.id)||(Date.now()-(room.sprintLastAt.get(p.id)??0)<350))||p.weaponId!==msg.weaponId||room.mode==="gungame")return;
       if(![...msg.origin,...msg.dir].every(Number.isFinite)||Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
+      const chargeDir=normalize(msg.dir),expectedDir=[Math.sin(p.yaw),0,Math.cos(p.yaw)];if(chargeDir[0]*expectedDir[0]+chargeDir[2]*expectedDir[2]<.85)return;
       const weapon=weaponById(p.weaponId),atts=attachmentForActiveWeapon(room,p,p.weaponId);
       if(weapon.category!=="assault"||atts?.grip!=="grip_bayonet_charge"||Date.now()-(room.bayonetChargeAt.get(p.id)??0)<6000)return;
       const now=Date.now(),from=[...p.pos] as Vec3,forward:Vec3=[Math.sin(p.yaw),0,Math.cos(p.yaw)];
