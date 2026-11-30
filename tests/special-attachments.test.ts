@@ -22,6 +22,12 @@ describe("Special attachment compatibility",()=>{
   test("Akimbo mechanic allowlist is pistol-only",()=>{
     expect(AKIMBO_WEAPON_IDS).toEqual(["pistol_side","pistol_ghost","pistol_magnum","pistol_bastion"]);
   });
+  test("Fan the Hammer is a V-triggered magazine-emptying burst with precision ADS fire",()=>{
+    const fan=ATTACHMENTS.find(a=>a.id==="grip_fan_hammer")!;
+    expect(fan.description).toContain("Press V to fan the hammer");
+    expect(fan.description).toContain("every remaining round in the magazine");
+    expect(fan.exclusiveWeaponIds).toEqual(["pistol_bastion"]);
+  });
   test("Akimbo includes the Bastion revolver and Fan the Hammer remains revolver-specific",()=>{
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_akimbo");
     expect(compatibleAttachments("pistol_bastion","grip")).toContain("grip_fan_hammer");
