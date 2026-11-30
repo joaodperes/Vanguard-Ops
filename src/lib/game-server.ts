@@ -115,14 +115,34 @@ import {
   botGroundHeight, botMoveBlocked as blocksBotMotion,
   resolveBotOverlap, botNextFeetY,
 } from "./bot-physics";
+import { createOnlineMatchToken, resolveSocketPlayerKey } from "./auth";
+import { SlidingWindowLimiter } from "./rate-limit";
+import {
+  MAX_ACTIVE_ROOMS,
+  clampPlayerMovementStep,
+  isAllowedSocketOrigin,
+  isReloadLocked,
+  sanitizeArenaPosition,
+  validateShotRay,
+} from "./server-authority";
 
 const httpServer: HttpServer = createServer();
 const io = new Server(httpServer, {
   path: "/",
-  cors: { origin: "*", methods: ["GET", "POST"] },
+  cors: {
+    origin: (origin, callback) => {
+      callback(null, isAllowedSocketOrigin(origin));
+    },
+    methods: ["GET", "POST"],
+    credentials: true,
+  },
   pingTimeout: 60000,
   pingInterval: 25000,
 });
+
+const socketMsgLimiter = new SlidingWindowLimiter(140, 1000);
+const socketChatLimiter = new SlidingWindowLimiter(5, 5000);
+const socketRoomCreateLimiter = new SlidingWindowLimiter(6, 60_000);
 
 // ---- Room / match state -----------------------------------------------------
 interface BotAI {
@@ -2632,8 +2652,34 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
       ...(sharedModeStats.hardpoint?{hardpoint:{...sharedModeStats.hardpoint,
         playerObjectiveSeconds:Math.floor((room.hardpointPlayerObjectiveMs.get(socketId)??0)/1000)}}:{}),
     };
+    const playerKey = room.playerKeys.get(socketId);
+    const meStanding = standings.find((s) => s.id === socketId);
+    const placement = Math.max(1, standings.findIndex((s) => s.id === socketId) + 1);
+    const isFfaStyle = room.mode === "ffa" || room.mode === "gungame";
+    const playerWon = room.operation
+      ? winnerTeam === "blue"
+      : room.mode === "survival"
+        ? room.config.survivalTier === "default" && winnerTeam === "blue"
+        : isFfaStyle
+          ? standings[0]?.id === socketId
+          : winnerTeam !== null && winnerTeam === player?.team;
+    const onlineMatchToken = playerKey
+      ? createOnlineMatchToken({
+          nonce: `${room.id}:${room.roundNumber ?? 1}:${socketId}:${Date.now()}`,
+          playerKey,
+          mode: room.mode,
+          kills: meStanding?.kills ?? player?.kills ?? 0,
+          deaths: meStanding?.deaths ?? player?.deaths ?? 0,
+          assists: meStanding?.assists ?? room.assists.get(socketId) ?? 0,
+          score: meStanding?.score ?? 0,
+          won: playerWon,
+          placement,
+          participants: standings.length,
+          survivalWaves: room.mode === "survival" ? survivalWavesCleared(room.wave, room.waveActive) : 0,
+        })
+      : undefined;
     io.to(socketId).emit("message",{t:"matchEnd",standings,winnerTeam,
-      teamScores:{...room.teamScores},modeStats:playerModeStats} as S2C);
+      teamScores:{...room.teamScores},onlineMatchToken,modeStats:playerModeStats} as S2C);
   }
   room.resultsReady = new Set();
   room.mapVotes = {};
@@ -3391,7 +3437,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const compatible=msg.specialMode==="grenade"?weapon.id==="rifle_falcon":
           (weapon.id==="rifle_burst"||weapon.id==="rifle_hydra");
         if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame"||weapon.disabled||weapon.id!==p.weaponId||(room.downed.has(p.id)&&msg.weaponId!==(room.loadouts.get(p.id)?.secondaryWeaponId??"pistol_side")))return;
-        if(Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
+        if(!validateShotRay(msg.origin,msg.dir,p.pos))return;
         const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??1;
         if(remaining<=0)return;
         room.specialAmmo.set(key,remaining-1);p.lastShotAt=now;clearSpawnProtection(room,p);
@@ -3436,14 +3482,25 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         io.to(room.id).emit("message",{t:"shotFx",origin:msg.origin,dir,weaponId:weapon.id,attackerId:p.id,skinId:msg.skinId,suppressed:false,specialAttachmentId:expected,specialImpact:impact,specialFlightMs:flightMs} as S2C);
         return;
       }
-      // Reject malformed rays before spending ammo/charges or creating FX.
-      // All accepted clients send normalized, finite camera aim vectors.
-      if (![...msg.origin,...msg.dir].every(Number.isFinite)) return;
-      const shotVectorLength=Math.hypot(...msg.dir);
-      if (shotVectorLength<0.8||shotVectorLength>1.2)return;
+      // Reject malformed or spoofed shot rays on ALL weapons (normal, special,
+      // and wonder) before spending ammo/charges or creating FX.
+      if (!validateShotRay(msg.origin, msg.dir, p.pos)) return;
       if (weapon.disabled || (weapon.id===ORBITAL_REAPER_ID&&!room.orbitalHolders.has(p.id)) || weapon.id !== p.weaponId || (room.downed.has(p.id) && msg.weaponId !== (room.loadouts.get(p.id)?.secondaryWeaponId ?? "pistol_side"))) return;
       // Melee collision is resolved by the shared server-owned frontal arc.
       const now = Date.now();
+      // Enforce authoritative reload lockout for magazine-fed weapons.
+      // Incremental-reload weapons (shotguns/revolvers with reloadPerRound) can
+      // legitimately interrupt a shell-by-shell reload by firing.
+      if (weapon.stats.reloadPerRound) {
+        room.reloadingPlayers.delete(p.id);
+      } else if (
+        weapon.category !== "melee" &&
+        !usesWonderCharges(weapon) &&
+        !isThrowingKnife(weapon.id) &&
+        isReloadLocked(room.reloadingPlayers.get(p.id), now)
+      ) {
+        return;
+      }
       // Quiver mode truly fires automatically; server honours its faster
       // cadence rather than retaining the single-bolt recovery interval.
       const equippedLoadout=room.loadouts.get(p.id);
@@ -3508,12 +3565,6 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         // reclaiming one should not hit a second hidden fire-rate throttle.
         !(weapon.special?.kind === "bolt" && crossbowReloadControlsCadence(cadenceEff.magSize)) &&
         !weaponShotReady(now,p.lastShotAt,interval,weapon.category === "melee" ? 1 : .8)) return;
-      // Validate the muzzle origin for new special weapons before doing any effects.
-      if (weapon.special || weapon.wonder) {
-        if (![...msg.origin, ...msg.dir].every(Number.isFinite)) return;
-        if (Math.hypot(msg.origin[0] - p.pos[0], msg.origin[1] - p.pos[1], msg.origin[2] - p.pos[2]) > 3) return;
-        if (Math.abs(Math.hypot(...msg.dir) - 1) > 0.2) return;
-      }
       if (shieldBlocksFire(p.weaponId,!!p.riotShieldRaised,p.riotShieldHp??RIOT_SHIELD_HP)) return;
       // A deployed Chrono Anchor is recalled without spending a second charge.
       if(weapon.wonder?.kind==="chrono"){
@@ -4959,9 +5010,8 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   ai.lastPosZ = bot.pos[2];
 }
 
-function clampToArena(room: Room, pos: Vec3): Vec3 {
-  const lim = room.map.size - 1;
-  return [Math.max(-lim, Math.min(lim, pos[0])), Math.max(0, pos[1]), Math.max(-lim, Math.min(lim, pos[2]))];
+function clampToArena(room: Room, pos: Vec3, fallback: Vec3 = [0, 0, 0]): Vec3 {
+  return sanitizeArenaPosition(pos, fallback, room.map.size);
 }
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = b - a;
@@ -5122,9 +5172,145 @@ function smokeBlocksSight(room:Room,from:Vec3,to:Vec3,now=Date.now()){
   return false;
 }
 
+function purgePlayerStateFromRoom(room: Room, playerId: string): void {
+  const pendingRespawn = room.respawnTimers.get(playerId);
+  if (pendingRespawn !== undefined) {
+    clearTimeout(pendingRespawn as unknown as ReturnType<typeof setTimeout>);
+    room.respawnTimers.delete(playerId);
+  }
+  room.players.delete(playerId);
+  room.sockets.delete(playerId);
+  room.scores.delete(playerId);
+  room.assists.delete(playerId);
+  room.damageContributions.delete(playerId);
+  for (const contributors of room.damageContributions.values()) {
+    contributors.delete(playerId);
+  }
+  room.tagConfirmations.delete(playerId);
+  room.tagDenials.delete(playerId);
+  room.loadouts.delete(playerId);
+  room.pendingLoadouts.delete(playerId);
+  room.playerKeys.delete(playerId);
+  room.orbitalHolders.delete(playerId);
+  room.downed.delete(playerId);
+  room.survivalRanks.delete(playerId);
+  room.survivalOffers.delete(playerId);
+  room.survivalSelfReviveUntil.delete(playerId);
+  room.survivalSelfReviveUsedWave.delete(playerId);
+  room.survivalRerolls.delete(playerId);
+  room.survivalLastKillAt.delete(playerId);
+  room.survivalLastHeadshotKillAt.delete(playerId);
+  room.gungameProgress.delete(playerId);
+  room.sprintState.delete(playerId);
+  room.sprintLastAt.delete(playerId);
+  room.environmentCooldown.delete(playerId);
+  room.specialHeat.delete(playerId);
+  room.cdpHits.delete(playerId);
+  room.chronoAnchors.delete(playerId);
+  room.cryoSlowUntil.delete(playerId);
+  room.playerMechs.delete(playerId);
+  room.adsStartedAt.delete(playerId);
+  room.lastMotionAt.delete(playerId);
+  room.smartTags.delete(playerId);
+  room.hellfireUntil.delete(playerId);
+  room.boltReadyAt.delete(playerId);
+  room.boltCharges.delete(playerId);
+  room.poison.delete(playerId);
+  room.burning.delete(playerId);
+  room.equipmentCharges.delete(playerId);
+  room.equipmentLastAt.delete(playerId);
+  room.equipmentRechargeAt.delete(playerId);
+  room.equipmentFlashUntil.delete(playerId);
+  room.specialFlashAt.delete(playerId);
+  room.suppressionProgress.delete(playerId);
+  room.suppressionUntil.delete(playerId);
+  room.bayonetChargeAt.delete(playerId);
+  room.bayonetCharges.delete(playerId);
+  room.equipmentAdsBlockedUntil.delete(playerId);
+  room.quickMeleeAt.delete(playerId);
+  room.throwingKnives.delete(playerId);
+  room.reloadingPlayers.delete(playerId);
+  room.autoBloom.delete(playerId);
+  room.shotPosture.delete(playerId);
+  room.lastDamagedAt.delete(playerId);
+  room.burstState.delete(playerId);
+  room.hardpointPlayerObjectiveMs.delete(playerId);
+  room.searchDestroyPlayerActions.delete(playerId);
+  room.frontierAmmoRemaining?.delete(playerId);
+  playerStepByRoom.get(room)?.delete(playerId);
+  const keyPrefix = playerId + ":";
+  for (const key of [...room.wonderCharges.keys()]) {
+    if (key.startsWith(keyPrefix)) room.wonderCharges.delete(key);
+  }
+  for (const key of [...room.akimboLastHandShot.keys()]) {
+    if (key.startsWith(keyPrefix)) room.akimboLastHandShot.delete(key);
+  }
+  for (const key of [...room.specialAmmo.keys()]) {
+    if (key.startsWith(keyPrefix)) room.specialAmmo.delete(key);
+  }
+  delete room.mapVotes?.[playerId];
+  room.resultsReady?.delete(playerId);
+}
+
+/**
+ * Unified room-departure cleanup used by `disconnect`, `leaveRoom`,
+ * `leaveMatch`, and cross-room transitions (`createRoom`/`joinRoom`).
+ * Ensures CTF flags, S&D bombs, bayonet charges, mines, timers, and all
+ * per-player state maps are always released consistently.
+ */
+function removePlayerFromRoom(socket: any): void {
+  const roomId = socketToRoom.get(socket.id);
+  if (!roomId) return;
+  socketToRoom.delete(socket.id);
+
+  const room = rooms.get(roomId);
+  if (!room) {
+    socket.leave?.(roomId);
+    return;
+  }
+  if (room.hostSocketId === socket.id) {
+    disbandRoom(room, "The host left the room. Returning to the server browser.");
+    return;
+  }
+
+  const departingPos = [...(room.players.get(socket.id)?.pos ?? [0, 0, 0])] as Vec3;
+  if (room.mode === "ctf") dropCarriedFlag(room, socket.id, departingPos);
+  if (room.mode === "searchdestroy" && room.searchDestroyState) {
+    releaseSearchDestroyPlayer(room.searchDestroyState, socket.id, departingPos);
+  }
+  if (room.bayonetCharges.has(socket.id)) finishServerBayonetCharge(room, socket.id, "end");
+  removeMinesOwnedBy(room, socket.id);
+  purgePlayerStateFromRoom(room, socket.id);
+  if (room.survivalOffers.size === 0) room.survivalUpgradeDeadline = null;
+  if (room.players.size === 0) room.survivalMenuPaused = false;
+
+  socket.leave?.(roomId);
+  scheduleEmptyRoomCleanup(room);
+  broadcastRoomStatus(room);
+  if (room.state === "lobby") {
+    if (room.players.size === 0) {
+      endMatch(room);
+    } else {
+      broadcastLobbySnapshot(room);
+    }
+  } else if (room.state === "playing") {
+    if (room.fillWithBots && !room.ended && room.mode !== "survival") {
+      spawnBots(room);
+    }
+    if (room.players.size === 0 && !room.ended) {
+      endMatch(room);
+    }
+  }
+}
+
 // ---- Connection handling ----------------------------------------------------
 io.on("connection", (socket) => {
+  socket.on("ping", (timestamp?: number) => {
+    socket.emit("pong", typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : Date.now());
+  });
   socket.on("message", async (msg: C2S) => {
+    if (!msg || typeof msg !== "object" || typeof (msg as { t?: unknown }).t !== "string") return;
+    if (!socketMsgLimiter.consume(socket.id).allowed) return;
     try {
       await handle(socket, msg);
     } catch (e) {
@@ -5132,60 +5318,7 @@ io.on("connection", (socket) => {
     }
   });
   socket.on("disconnect", () => {
-    const roomId = socketToRoom.get(socket.id);
-    if (!roomId) return;
-    const room = rooms.get(roomId);
-    if (room && room.hostSocketId === socket.id) {
-      disbandRoom(room, "The host left the room. Returning to the server browser.");
-      socketToRoom.delete(socket.id);
-      return;
-    }
-    if (room) {
-      if (room.mode === "ctf") dropCarriedFlag(room, socket.id, [...(room.players.get(socket.id)?.pos ?? [0,0,0])] as Vec3);
-      if(room.mode==="searchdestroy"&&room.searchDestroyState){
-        const departing=room.players.get(socket.id);
-        releaseSearchDestroyPlayer(room.searchDestroyState,socket.id,[...(departing?.pos??[0,0,0])] as Vec3);
-      }
-      if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
-        room.survivalOffers.delete(socket.id);
-        if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
-        if(room.players.size===0)room.survivalMenuPaused=false;
-       room.orbitalHolders.delete(socket.id);
-      room.downed.delete(socket.id);
-      room.survivalSelfReviveUntil.delete(socket.id);
-      room.survivalSelfReviveUsedWave.delete(socket.id);
-      room.sockets.delete(socket.id);
-      room.scores.delete(socket.id);
-      room.loadouts.delete(socket.id);
-        room.pendingLoadouts.delete(socket.id);
-        room.playerKeys.delete(socket.id);
-      delete room.mapVotes?.[socket.id]; room.resultsReady?.delete(socket.id);
-      scheduleEmptyRoomCleanup(room);
-      socket.leave(roomId);
-      broadcastRoomStatus(room);
-      if (room.state === "lobby") {
-        // In lobby: refresh the player list for the remaining players. If the
-        // room is now empty, clean it up. No bot top-up in lobby (bots haven't
-        // spawned yet).
-        if (room.players.size === 0) {
-          endMatch(room);
-        } else {
-          broadcastLobbySnapshot(room);
-        }
-      } else if (room.state === "playing") {
-        // Bot-filled rooms: top the bots back up so the match stays populated.
-        if (room.fillWithBots && !room.ended && room.mode !== "survival") {
-          spawnBots(room);
-        }
-        if (room.players.size === 0 && !room.ended) {
-          // end room when empty
-          endMatch(room);
-        }
-      }
-    }
-    socketToRoom.delete(socket.id);
+    removePlayerFromRoom(socket);
   });
 });
 
@@ -5241,31 +5374,7 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "leaveMatch": {
-      const roomId = socketToRoom.get(socket.id);
-      if (!roomId) return;
-      const room = rooms.get(roomId);
-      if (room && room.hostSocketId === socket.id) {
-        disbandRoom(room, "The host left the room. Returning to the server browser.");
-        socketToRoom.delete(socket.id);
-        break;
-      }
-      if (room) {
-        if (room.mode === "ctf") dropCarriedFlag(room, socket.id, [...(room.players.get(socket.id)?.pos ?? [0,0,0])] as Vec3);
-        if(room.mode==="searchdestroy"&&room.searchDestroyState){
-          const departing=room.players.get(socket.id);
-          releaseSearchDestroyPlayer(room.searchDestroyState,socket.id,[...(departing?.pos??[0,0,0])] as Vec3);
-        }
-        if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
-        room.survivalOffers.delete(socket.id);
-        if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
-        if(room.players.size===0)room.survivalMenuPaused=false;
-       room.orbitalHolders.delete(socket.id);
-        room.scores.delete(socket.id);
-        socket.leave(roomId);
-        if (room.players.size === 0 && !room.ended) endMatch(room);
-      }
-      socketToRoom.delete(socket.id);
+      removePlayerFromRoom(socket);
       break;
     }
     case "state": {
@@ -5275,11 +5384,14 @@ async function handle(socket: any, msg: C2S) {
       if (room.state !== "playing") return;
       const p = room.players.get(socket.id);
       if (!p || !p.alive) return;
+      if (typeof msg.yaw !== "number" || !Number.isFinite(msg.yaw) || typeof msg.pitch !== "number" || !Number.isFinite(msg.pitch)) return;
       const moveNow=Date.now();
       const bayonetCharge=room.bayonetCharges.get(socket.id);
       if(bayonetCharge)p.yaw=clampBayonetChargeYaw(bayonetCharge.yaw,msg.yaw,BAYONET_CHARGE_TURN_LIMIT);
       if(!room.downed.has(socket.id)){
-       let next=clampToArena(room,msg.pos);
+       const rawElapsed = Math.max(16, moveNow - (room.lastMotionAt.get(socket.id) ?? moveNow - 50));
+       let next = clampToArena(room, msg.pos, p.pos);
+       next = clampPlayerMovementStep(p.pos, next, rawElapsed);
        const activeMech=room.playerMechs.get(socket.id);
        if(activeMech){
          const tuning=mechTuning(activeMech.moduleId);
@@ -5826,6 +5938,7 @@ async function handle(socket: any, msg: C2S) {
       if(room.mode==="frontier"&&msg.slot==="melee"&&w.category!=="melee")return;
       p.weaponId = newWeaponId;
       p.riotShieldRaised=false;
+      room.reloadingPlayers.delete(socket.id);
       room.smartTags.delete(socket.id);
       room.hellfireUntil.delete(socket.id);
       // No broadcast here — the next snapshot (20Hz) carries the new weaponId.
@@ -5836,7 +5949,9 @@ async function handle(socket: any, msg: C2S) {
       if (!room) return;
       const p = room.players.get(socket.id);
       if (!p) return;
-      const text = (msg.text || "").slice(0, 120);
+      if (!socketChatLimiter.consume(socket.id).allowed) return;
+      const text = String(msg.text || "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 120);
+      if (!text) return;
       io.to(room.id).emit("message", { t: "chat", name: p.name, text, team: p.team } as S2C);
       break;
     }
@@ -5856,7 +5971,22 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "createRoom": {
-      const loadout = await validatedMatchLoadout(msg.playerKey, msg.loadout);
+      if (!socketRoomCreateLimiter.consume(socket.id).allowed) {
+        socket.emit("message", { t: "roomError", message: "Too many rooms created recently. Please wait a moment." } as S2C);
+        break;
+      }
+      if (rooms.size >= MAX_ACTIVE_ROOMS) {
+        socket.emit("message", { t: "roomError", message: "Server room limit reached. Join an existing room or try again shortly." } as S2C);
+        break;
+      }
+      const auth = await resolveSocketPlayerKey(socket.handshake?.headers?.cookie, msg.playerKey);
+      if (socket.connected === false) return;
+      if (auth.authRequired || !auth.playerKey) {
+        socket.emit("message", { t: "roomError", message: "Sign in to host a room with this account." } as S2C);
+        break;
+      }
+      const verifiedPlayerKey = auth.playerKey;
+      const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const cfg = msg.config;
       if(cfg.operationId!==undefined&&!operationConfigValid(cfg)){
@@ -5882,7 +6012,7 @@ async function handle(socket: any, msg: C2S) {
         const tier=normalizeSurvivalTier(cfg.survivalTier);
         if (tier !== "default") {
           try {
-            const progress=await getSurvivalProgress(msg.playerKey);
+            const progress=await getSurvivalProgress(verifiedPlayerKey);
             if (!survivalUnlocked(tier,progress)) {
               socket.emit("message",{t:"roomError",message:"Clear the preceding Survival milestone to unlock this tier."} as S2C);
               break;
@@ -5893,8 +6023,10 @@ async function handle(socket: any, msg: C2S) {
           }
         }
       }
+      // Leave any existing room first so a socket can never belong to two rooms.
+      if (socketToRoom.has(socket.id)) removePlayerFromRoom(socket);
       const room = createLobbyRoom(socket.id, msg.name, loadout, cfg);
-      room.playerKeys.set(socket.id, msg.playerKey);
+      room.playerKeys.set(socket.id, verifiedPlayerKey);
       socketToRoom.set(socket.id, room.id);
       socket.join(room.id);
       const host = room.players.get(socket.id)!;
@@ -5911,14 +6043,21 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "joinRoom": {
-      const loadout = await validatedMatchLoadout(msg.playerKey, msg.loadout);
+      const auth = await resolveSocketPlayerKey(socket.handshake?.headers?.cookie, msg.playerKey);
+      if (socket.connected === false) return;
+      if (auth.authRequired || !auth.playerKey) {
+        socket.emit("message", { t: "roomError", message: "Sign in to join a room with this account." } as S2C);
+        break;
+      }
+      const verifiedPlayerKey = auth.playerKey;
+      const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const targetRoom=rooms.get(msg.roomId);
       if (targetRoom?.mode==="survival") {
         const tier=normalizeSurvivalTier(targetRoom.config.survivalTier);
         if(tier!=="default") {
           try {
-            if(!survivalUnlocked(tier,await getSurvivalProgress(msg.playerKey))) {
+            if(!survivalUnlocked(tier,await getSurvivalProgress(verifiedPlayerKey))) {
               socket.emit("message",{t:"roomError",message:"Unlock this Survival tier before joining this room."} as S2C);
               break;
             }
@@ -5928,12 +6067,16 @@ async function handle(socket: any, msg: C2S) {
           }
         }
       }
+      // Leave any DIFFERENT room before joining the new target room; keep same-room
+      // rejoin intact (joinLobbyRoom handles idempotent reconnects).
+      const prevRoomId = socketToRoom.get(socket.id);
+      if (prevRoomId && prevRoomId !== msg.roomId) removePlayerFromRoom(socket);
       const { room, error } = joinLobbyRoom(socket.id, msg.name, loadout, msg.roomId, msg.password ?? null, msg.team);
       if (!room || error) {
         socket.emit("message", { t: "roomError", message: error ?? "Could not join room." } as S2C);
         return;
       }
-      room.playerKeys.set(socket.id, msg.playerKey);
+      room.playerKeys.set(socket.id, verifiedPlayerKey);
       socketToRoom.set(socket.id, room.id);
       socket.join(room.id);
       const me = room.players.get(socket.id)!;
@@ -5975,40 +6118,7 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "leaveRoom": {
-      const roomId = socketToRoom.get(socket.id);
-      if (!roomId) return;
-      const room = rooms.get(roomId);
-      if (room && room.hostSocketId === socket.id) {
-        disbandRoom(room, "The host left the room. Returning to the server browser.");
-        socketToRoom.delete(socket.id);
-        break;
-      }
-      if (room) {
-        if (room.mode === "ctf") dropCarriedFlag(room, socket.id, [...(room.players.get(socket.id)?.pos ?? [0,0,0])] as Vec3);
-        if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
-        room.survivalOffers.delete(socket.id);
-        if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
-        if(room.players.size===0)room.survivalMenuPaused=false;
-       room.orbitalHolders.delete(socket.id);
-        room.sockets.delete(socket.id);
-        room.scores.delete(socket.id);
-        room.loadouts.delete(socket.id);
-        room.pendingLoadouts.delete(socket.id);
-        room.playerKeys.delete(socket.id);
-        socket.leave(roomId);
-        delete room.mapVotes?.[socket.id]; room.resultsReady?.delete(socket.id);
-        scheduleEmptyRoomCleanup(room);
-        broadcastRoomStatus(room);
-        if (room.state === "lobby") {
-          if (room.players.size === 0) endMatch(room);
-          else broadcastLobbySnapshot(room);
-        } else if (room.state === "playing") {
-          if (room.fillWithBots && !room.ended && room.mode !== "survival") spawnBots(room);
-          if (room.players.size === 0 && !room.ended) endMatch(room);
-        }
-      }
-      socketToRoom.delete(socket.id);
+      removePlayerFromRoom(socket);
       break;
     }
   }
@@ -6042,20 +6152,31 @@ export async function startGameServer(port = 3003) {
   globalAny.__vanguardGameServerStarted = true;
   globalAny.__vanguardGameServerInstance = {
     owner: startGameServer,
-    shutdown: () => new Promise<void>((resolve) => io.close(() => resolve())),
+    shutdown: () =>
+      new Promise<void>((resolve) => {
+        for (const room of rooms.values()) {
+          if (room.tick) clearInterval(room.tick);
+          room.tick = null;
+          if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
+          room.cleanupTimer = undefined;
+          for (const timer of room.respawnTimers.values()) {
+            clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
+          }
+          room.respawnTimers.clear();
+          room.ended = true;
+        }
+        rooms.clear();
+        socketToRoom.clear();
+        io.close(() => resolve());
+      }),
   };
 
-  // Install global safety nets so that NO single unexpected async error can
-  // take down the whole Next.js process. These MUST be inside this function
-  // (which is only called at runtime, not during build) so the Edge Runtime
-  // static analyzer never sees `process.on` and flags the build.
+  // Log unhandled rejections cleanly without masking fatal synchronous
+  // uncaughtException errors that indicate corrupted process state.
   if (!globalAny.__vanguardGameServerErrorHooksInstalled) {
     try {
-      process.on("uncaughtException", (err) => {
-        console.error("[VANGUARD] Uncaught exception (suppressed to keep server alive):", err);
-      });
       process.on("unhandledRejection", (reason) => {
-        console.error("[VANGUARD] Unhandled rejection (suppressed to keep server alive):", reason);
+        console.error("[VANGUARD] Unhandled promise rejection:", reason);
       });
       globalAny.__vanguardGameServerErrorHooksInstalled = true;
     } catch {

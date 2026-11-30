@@ -20,7 +20,7 @@ export function roomSend(message: C2S) { socket?.emit("message", message); }
 export function acquireRoomSocket(): Socket {
   if (socket) return socket;
   const { socketUrl, socketPath } = resolveGameServerConnection(window.location);
-  socket = io(socketUrl, { path: socketPath, transports: ["polling", "websocket"],
+  socket = io(socketUrl, { path: socketPath, transports: ["polling", "websocket"], withCredentials: true,
     reconnection: true, reconnectionAttempts: 8, reconnectionDelay: 1000, timeout: 10000 });
   socket.on("message", (message: S2C) => {
     if (message.t === "roomError" && useGame.getState().screen === "results") toast.error(message.message);

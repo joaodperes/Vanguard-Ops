@@ -69,6 +69,7 @@ function useLobby(active: boolean) {
     const sock = ioClient(socketUrl, {
       path: socketPath,
       transports: ["polling", "websocket"],
+      withCredentials: true,
       reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1200, timeout: 8000,
     });
     socketRef.current = sock;
