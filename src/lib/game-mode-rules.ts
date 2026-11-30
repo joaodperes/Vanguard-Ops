@@ -59,13 +59,17 @@ export interface SearchDestroyState {
   lastRoundReason: "detonation" | "elimination" | "timeout" | "defuse" | null;
 }
 export interface SearchDestroySite { id: "A" | "B"; pos: ModeVec3; radius: number }
-/** Search & Destroy objective sites. Dustwater retains its authored sites; Verdant Ruins (compound) and Ridgefall (skybridge) use map-relative site locations. */
+/** Search & Destroy objective sites. Authored sites are tucked beside map cover rather than open shared lanes. */
 export function searchDestroySitesForMap(mapId: string, mapSize: number): SearchDestroySite[] {
   // Site locations are deliberately tucked beside authored cover/buildings,
   // rather than on exposed open-ground points that can be watched together.
   if (mapId === "dustwater") return [{id:"A",pos:[-12,0,-15],radius:8},{id:"B",pos:[15,0,25],radius:8}];
   if (mapId === "compound") return [{id:"A",pos:[-78,0,50],radius:8},{id:"B",pos:[108,0,50],radius:8}];
   if (mapId === "skybridge") return [{id:"A",pos:[-110,0,15],radius:8},{id:"B",pos:[100,0,30],radius:8}];
+  if (mapId === "bunker") return [{id:"A",pos:[-12,0,-24],radius:7},{id:"B",pos:[10,0,24],radius:7}];
+  if (mapId === "shipyard") return [{id:"A",pos:[-18,0,-34],radius:8},{id:"B",pos:[24,0,36],radius:8}];
+  if (mapId === "whiteout_depot") return [{id:"A",pos:[-34,0,-38],radius:8},{id:"B",pos:[38,0,38],radius:8}];
+  if (mapId === "emberhold") return [{id:"A",pos:[-32,5,-16],radius:8},{id:"B",pos:[32,5,16],radius:8}];
   const extent=Math.max(24,Math.min(62,mapSize*0.43));
   const depth=Math.max(12,Math.min(42,mapSize*0.30));
   return [{id:"A",pos:[-extent,0,-depth],radius:8},{id:"B",pos:[extent,0,-depth],radius:8}];
@@ -227,6 +231,10 @@ export function hardpointZonesForMap(mapId: string): HardpointZone[] {
     dustwater: [[-36,0,-28],[36,0,-28],[0,0,0],[-36,0,28],[36,0,28]],
     floodgate: [[-100,0,-20],[-50,0,20],[0,0,-20],[50,0,20],[100,0,-20]],
     whiteout_depot: [[-85,0,-25],[-85,0,25],[0,0,-45],[85,0,-25],[85,0,25]],
+    compound: [[16,0,0],[-74,0,46],[96,0,18],[-22,0,-88],[22,0,48]],
+    skybridge: [[0,0,2],[-88,0,-22],[86,0,22],[-3,0,-89],[0,0,82]],
+    shipyard: [[0,0,0],[-42,0,0],[40,0,18],[-1,0,51],[24,0,-50]],
+    emberhold: [[0,5,-32],[0,5,-76],[0,5,76],[-89,5,-20],[89,5,20]],
     bunker: [[-25,0,-25],[25,0,-25],[0,0,0],[-25,0,25],[25,0,25]],
   };
   const positions = layouts[mapId] ?? layouts.dustwater;

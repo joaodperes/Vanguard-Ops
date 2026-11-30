@@ -181,6 +181,7 @@
     },
     "modes": [
       "ffa",
+      "tdm",
       "survival",
       "gungame",
       "killconfirmed"

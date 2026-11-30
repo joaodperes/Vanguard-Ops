@@ -14,8 +14,8 @@ export type WeaponAcousticSpace = "outdoor" | "urban" | "indoor";
 
 /** Cheap map-level acoustic proxy. Position-specific interiors can be added later. */
 export function weaponAcousticSpace(mapId: string): WeaponAcousticSpace {
-  if (mapId === "bunker") return "indoor";
-  if (["compound", "terminal", "arena_neon", "floodgate", "shipyard"].includes(mapId)) return "urban";
+  if (mapId === "bunker" || mapId === "skybridge" || mapId === "orbital_nexus") return "indoor";
+  if (["terminal", "arena_neon", "floodgate", "shipyard", "emberhold"].includes(mapId)) return "urban";
   return "outdoor";
 }
 

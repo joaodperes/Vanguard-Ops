@@ -1,0 +1,137 @@
+{
+  "biome": "western",
+  "label": "Dustwater frontier boomtown",
+  "palette": {
+    "floor": "#b89a6b",
+    "wall": "#8a6847",
+    "cover": "#9b7952",
+    "accent": "#d79a42",
+    "platform": "#6f5941",
+    "stair": "#b88a55",
+    "sky": "#e6b879",
+    "fog": "#c99d68",
+    "grid": "#9c805e"
+  },
+  "ambient": 1.35,
+  "vegetation": 0.05,
+  "props": [
+    {
+      "kind": "building",
+      "x": -12,
+      "z": -15,
+      "w": 22,
+      "d": 20,
+      "h": 7,
+      "use": "diner",
+      "facade": "timber",
+      "roofAccess": true,
+      "text": "DINER"
+    },
+    {
+      "kind": "building",
+      "x": 14,
+      "z": -15,
+      "w": 18,
+      "d": 20,
+      "h": 6.2,
+      "use": "church",
+      "facade": "brick",
+      "roofAccess": true,
+      "text": "LIBRARY"
+    },
+    {
+      "kind": "building",
+      "x": -14,
+      "z": 25,
+      "w": 18,
+      "d": 20,
+      "h": 7,
+      "use": "office",
+      "facade": "brick",
+      "roofAccess": true,
+      "turns": 2,
+      "text": "OFFICE"
+    },
+    {
+      "kind": "building",
+      "x": 15,
+      "z": 25,
+      "w": 20,
+      "d": 14,
+      "h": 7,
+      "use": "workshop",
+      "facade": "industrial",
+      "roofAccess": true,
+      "turns": 2,
+      "text": "WORKSHOP"
+    },
+    {
+      "kind": "lamp",
+      "x": -34,
+      "z": -8
+    },
+    {
+      "kind": "lamp",
+      "x": 34,
+      "z": 8
+    },
+    {
+      "kind": "tree",
+      "x": -48,
+      "z": 34
+    },
+    {
+      "kind": "tree",
+      "x": 48,
+      "z": -34
+    },
+    {
+      "kind": "antenna",
+      "x": 0,
+      "z": -37
+    },
+    {
+      "kind": "dynamite",
+      "x": -42,
+      "z": -40,
+      "w": 2.8,
+      "d": 1.6,
+      "h": 1.2
+    },
+    {
+      "kind": "dynamite",
+      "x": 42,
+      "z": -40,
+      "w": 2.8,
+      "d": 1.6,
+      "h": 1.2
+    }
+  ],
+  "surfaces": {
+    "floor": {
+      "pattern": "asphalt",
+      "tileSize": 8,
+      "roughness": 0.98
+    },
+    "wall": {
+      "pattern": "planks",
+      "tileSize": 4,
+      "roughness": 0.9
+    },
+    "cover": {
+      "pattern": "planks",
+      "tileSize": 3,
+      "roughness": 0.9
+    },
+    "stair": {
+      "pattern": "planks",
+      "tileSize": 2,
+      "roughness": 0.85
+    },
+    "platform": {
+      "pattern": "planks",
+      "tileSize": 4,
+      "roughness": 0.82
+    }
+  }
+}

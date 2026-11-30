@@ -80,8 +80,11 @@ describe("Forest Warfare and Breakwater route-design PoCs",()=>{
   });
 });
 
-import {searchDestroySitesForMap} from "../src/lib/game-mode-rules";
+import {searchDestroySitesForMap,hardpointZonesForMap} from "../src/lib/game-mode-rules";
 import {botNextWaypoint,botTraversableEdge} from "../src/lib/bot-routing";
+import {mapAllowedForMode} from "../src/lib/game-protocol";
+import {weaponAcousticSpace} from "../src/lib/weapon-audio";
+import {CTF_LAYOUTS} from "../src/lib/ctf-layouts";
 
 describe("Search & Destroy objective locations",()=>{
   test("sites are distributed into covered map areas rather than a shared open lane",()=>{
@@ -102,6 +105,38 @@ describe("Search & Destroy objective locations",()=>{
       )));
     for(const [sites,map] of [[dustwater,MAPS.dustwater],[verdant,MAPS.compound],[ridgefall,MAPS.skybridge]] as const)
       for(const site of sites)expect(covered(site,map)).toBeLessThanOrEqual(25);
+
+    // Expanded S&D, Hardpoint, Frontier, CTF, and mode-parity maps all have clear, walkable objective sites & spawns.
+    for(const mapId of ["dustwater","compound","skybridge","bunker","shipyard","whiteout_depot","emberhold"] as const){
+      expect(mapAllowedForMode("searchdestroy",mapId)).toBe(true);
+      const sites=searchDestroySitesForMap(mapId,MAPS[mapId].size);
+      expect(sites.length).toBe(2);
+      expect(Math.hypot(sites[0].pos[0]-sites[1].pos[0],sites[0].pos[2]-sites[1].pos[2])).toBeGreaterThanOrEqual(45);
+      for(const site of sites)expect(covered(site,MAPS[mapId])).toBeLessThanOrEqual(25);
+    }
+    for(const mapId of ["dustwater","whiteout_depot","floodgate","compound","skybridge","shipyard","emberhold"] as const){
+      expect(mapAllowedForMode("hardpoint",mapId)).toBe(true);
+      const zones=hardpointZonesForMap(mapId);
+      expect(zones.length).toBe(5);
+      for(const zone of zones)expect(covered(zone,MAPS[mapId])).toBeLessThanOrEqual(25);
+    }
+    for(const mapId of ["dustwater","whiteout_depot","emberhold","compound","shipyard","skybridge"] as const)
+      expect(mapAllowedForMode("frontier",mapId)).toBe(true);
+
+    // Dustwater & Afterlight City mode parity, Emberhold team separation, CTF layouts, and acoustics.
+    expect(mapAllowedForMode("ffa","dustwater")).toBe(true);
+    expect(mapAllowedForMode("tdm","dustwater")).toBe(true);
+    expect(mapAllowedForMode("ffa","terminal")).toBe(true);
+    expect(mapAllowedForMode("tdm","arena_neon")).toBe(true);
+    expect(mapAllowedForMode("tdm","emberhold")).toBe(true);
+    expect(MAPS.emberhold.spawns.red.every(p=>p[1]===5&&p[2]<0)).toBe(true);
+    expect(MAPS.emberhold.spawns.blue.every(p=>p[1]===5&&p[2]>0)).toBe(true);
+    expect(CTF_LAYOUTS.orbital_nexus?.spawns.red.length).toBeGreaterThanOrEqual(6);
+    expect(CTF_LAYOUTS.floodgate?.spawns.red.length).toBeGreaterThanOrEqual(12);
+    expect(weaponAcousticSpace("skybridge")).toBe("indoor");
+    expect(weaponAcousticSpace("orbital_nexus")).toBe("indoor");
+    expect(weaponAcousticSpace("compound")).toBe("outdoor");
+    expect(weaponAcousticSpace("emberhold")).toBe("urban");
   });
 });
 

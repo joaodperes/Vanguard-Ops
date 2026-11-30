@@ -31,9 +31,10 @@ export function isAfterlightCityMap(mapId: MapId | string): boolean {
 }
 export function teamSizesForMap(mapId: MapId | string, mode: GameMode = "tdm"): readonly TeamSize[] {
   if (mode === "searchdestroy" || mode === "hardpoint") return [3,4,5];
+  if (mapId === "dustwater") return [3,4,5];
   // Frontier has no fixed objective geometry, so reuse the validated TDM
-  // capacity for each map. Dustwater's dedicated Frontier pool has five points.
-  if (mode === "frontier") return mapId === "dustwater" ? [3,4,5] : teamSizesForMap(mapId,"tdm");
+  // capacity for each map.
+  if (mode === "frontier") return teamSizesForMap(mapId,"tdm");
   if (mapId === "bunker") return mode === "ffa" || mode === "gungame" ? [3,4] : [3,5];
   if (isAfterlightCityMap(mapId)) return [5,7,9,16];
   // Castle is dense at 32 operatives: cap every supported mode at 12 per side / 24 total.
@@ -1334,23 +1335,27 @@ export const CTF_MAP_IDS: readonly MapId[] = MAP_LIST.filter(m=>supportsMapMode(
   const rank=(id:string)=>{const i=priority.indexOf(id);return i<0?priority.length:i;};
   return rank(a)-rank(b);
 });
+const SEARCH_DESTROY_MAPS = new Set<string>(["dustwater", "compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold"]);
+const HARDPOINT_MAPS = new Set<string>(["dustwater", "whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
+const FRONTIER_MAPS = new Set<string>(["dustwater", "whiteout_depot", "emberhold", "compound", "shipyard", "skybridge"]);
+
 export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean => {
   const map = MAPS[id];
   if (!map) return false;
-  // S&D supports Dustwater (dedicated spawns) plus Verdant Ruins and Ridgefall
-  // using their regular team spawn pools and map-relative bomb sites.
   if (mode === "searchdestroy") {
-    if (id === "dustwater") { const pools=map.modeSpawns?.searchdestroy; return !!pools && pools.red.length>=3 && pools.blue.length>=3; }
-    return (id === "compound" || id === "skybridge") && map.spawns.red.length>=3 && map.spawns.blue.length>=3;
+    if (!SEARCH_DESTROY_MAPS.has(id)) return false;
+    const pools = map.modeSpawns?.searchdestroy ?? map.spawns;
+    return pools.red.length >= 3 && pools.blue.length >= 3;
   }
-  if (mode === "hardpoint") return id === "dustwater" || id === "whiteout_depot" || id === "floodgate";
-  // Frontier is intentionally limited to its three authored arenas.
+  if (mode === "hardpoint") {
+    if (!HARDPOINT_MAPS.has(id)) return false;
+    const pools = map.modeSpawns?.hardpoint ?? map.spawns;
+    return pools.red.length >= 3 && pools.blue.length >= 3;
+  }
   if (mode === "frontier") {
-    if (id === "dustwater") {
-      const pools = map.modeSpawns?.frontier;
-      return !!pools && pools.red.length >= 3 && pools.blue.length >= 3;
-    }
-    return (id === "whiteout_depot" || id === "emberhold") && map.spawns.red.length >= 3 && map.spawns.blue.length >= 3;
+    if (!FRONTIER_MAPS.has(id)) return false;
+    const pools = map.modeSpawns?.frontier ?? map.spawns;
+    return pools.red.length >= 3 && pools.blue.length >= 3;
   }
   return supportsMapMode(map,mode);
 };
