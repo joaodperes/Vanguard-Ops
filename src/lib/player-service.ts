@@ -1444,8 +1444,12 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
   const byId = new Map(rows.map((r) => [r.challengeId, r]));
   // Lifetime stats — computed from the player + match record aggregates (same
   // pattern as getAchievementsView).
-  const headshotAgg = await db.matchRecord.aggregate({ where: { playerId: player.id }, _sum: { headshots: true } });
+  const [headshotAgg, ctfAgg] = await Promise.all([
+    db.matchRecord.aggregate({ where: { playerId: player.id }, _sum: { headshots: true } }),
+    db.matchRecord.aggregate({ where: { playerId: player.id, mode: "ctf" }, _sum: { score: true } }),
+  ]);
   const lifetimeHeadshots = headshotAgg._sum.headshots ?? 0;
+  const lifetimeCtfCaptures = ctfAgg._sum.score ?? 0;
   const level = levelForXp(player.xp);
   const statFor = (metric: ChallengeMetric): number => {
     switch (metric) {
@@ -1455,6 +1459,7 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
       case "matches": return player.matchesPlayed;
       case "level": return level;
       case "survival_waves": return player.survivalBestWave;
+      case "ctf_captures": return lifetimeCtfCaptures;
       default: return 0;
     }
   };

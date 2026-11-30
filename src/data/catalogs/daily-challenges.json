@@ -500,5 +500,57 @@
     "focus": "operations",
     "mapId": "dustwater",
     "eliteGoal": 25
+  },
+  {
+    "id": "ch_map_compound_12",
+    "metric": "kills",
+    "goal": 12,
+    "rewardXp": 450,
+    "rewardCredits": 150,
+    "title": "Jungle Sweep",
+    "description": "Get 12 kills on Verdant Ruins",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "compound",
+    "eliteGoal": 26
+  },
+  {
+    "id": "ch_map_shipyard_12",
+    "metric": "kills",
+    "goal": 12,
+    "rewardXp": 450,
+    "rewardCredits": 150,
+    "title": "Dockside Assault",
+    "description": "Get 12 kills on Breakwater",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "shipyard",
+    "eliteGoal": 26
+  },
+  {
+    "id": "ch_map_dustwater_12",
+    "metric": "kills",
+    "goal": 12,
+    "rewardXp": 450,
+    "rewardCredits": 150,
+    "title": "Canyon Skirmish",
+    "description": "Get 12 kills on Dustwater",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "dustwater",
+    "eliteGoal": 26
+  },
+  {
+    "id": "ch_map_terminal_12",
+    "metric": "kills",
+    "goal": 12,
+    "rewardXp": 450,
+    "rewardCredits": 150,
+    "title": "Daylight Strike",
+    "description": "Get 12 kills on Afterlight City (Day)",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "terminal",
+    "eliteGoal": 26
   }
 ]

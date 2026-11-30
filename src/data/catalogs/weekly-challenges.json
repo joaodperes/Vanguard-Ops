@@ -469,5 +469,61 @@
     "focus": "operations",
     "category": "weekly",
     "eliteEligible": false
+  },
+  {
+    "id": "wk_map_compound_60",
+    "metric": "kills",
+    "goal": 60,
+    "rewardXp": 1800,
+    "rewardCredits": 600,
+    "title": "Ruins Campaign",
+    "description": "Get 60 kills on Verdant Ruins this week",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "compound",
+    "eliteGoal": 110,
+    "category": "weekly"
+  },
+  {
+    "id": "wk_map_shipyard_60",
+    "metric": "kills",
+    "goal": 60,
+    "rewardXp": 1800,
+    "rewardCredits": 600,
+    "title": "Harbor Control",
+    "description": "Get 60 kills on Breakwater this week",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "shipyard",
+    "eliteGoal": 110,
+    "category": "weekly"
+  },
+  {
+    "id": "wk_map_dustwater_60",
+    "metric": "kills",
+    "goal": 60,
+    "rewardXp": 1800,
+    "rewardCredits": 600,
+    "title": "Dustwater Frontier",
+    "description": "Get 60 kills on Dustwater this week",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "dustwater",
+    "eliteGoal": 110,
+    "category": "weekly"
+  },
+  {
+    "id": "wk_map_terminal_60",
+    "metric": "kills",
+    "goal": 60,
+    "rewardXp": 1800,
+    "rewardCredits": 600,
+    "title": "Midday Siege",
+    "description": "Get 60 kills on Afterlight City (Day) this week",
+    "icon": "Shield",
+    "focus": "operations",
+    "mapId": "terminal",
+    "eliteGoal": 110,
+    "category": "weekly"
   }
 ]
