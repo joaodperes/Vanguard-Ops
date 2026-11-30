@@ -10,7 +10,7 @@ import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor
 import { survivalPauseActive, survivalFirstChoiceDeadline, remainingSurvivalUpgradeSeconds } from "./survival-pause";
 import { blastCanDamage, blastDistance, blastExposureDistance, blastUnobstructed } from "./explosion-damage-rules";
 import { coverPanels, coverPlacement, coverIdForBox, coverNextHp, coverExplosionDamage, coverBlastContact, DEPLOY_COVER_HP, DEPLOY_COVER_LIFETIME_MS, DEPLOY_COVER_PREFIX, type DeployedCover } from "./deployable-cover";
-import { rechargeTactical, spendTactical, reloadDurationMultiplier, recoilMultiplier, scavengerAmmoAmount, sprintDrainMultiplier, type TacticalStock } from "./perks";
+import { rechargeTactical, spendTactical, reloadDurationMultiplier, recoilMultiplier, scavengerAmmoAmount, sprintDrainMultiplier, explosiveDamageMultiplier, tacticalDebuffMultiplier, isExplosiveDamageSource, type TacticalStock } from "./perks";
 import { botPerkForMode, botPrimaryForMode, botWonderForMode, botSecondaryPrimary, botMovementPerkMultiplier, botAwarenessPerkMultiplier, botAttachmentsForMode, botActiveAttachments, botMagazineCapacity, emptyBotAttachments } from "./bot-loadouts";
 import {reactorObjective,objectiveDistance} from "./map-objectives";
 import {chooseSpawn,spawnClear} from "./spawn-selection";
@@ -45,7 +45,7 @@ import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineIn
 // alive as long as the dev server (the sandbox reaps detached processes).
 // ============================================================================
 import { canHearGunshot, friendlyOnRadar, radarExpiresAt, radarDurationMs } from "./radar";
-import { equipmentById } from "./equipment";
+import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT } from "./equipment";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, flashFacingExposure, taserMovementJitter, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
 import { botTacticalForArchetype, survivalBotTactical, botTacticalCanUse, planBotTacticalThrow } from "./bot-tactical";
 import { tacticalGrenadePath } from "./tactical-grenades";
@@ -1520,10 +1520,18 @@ function serverUseEquipment(room: Room, playerId: string): number | null {
   room.equipmentCharges.set(playerId,stock.charges);
   room.equipmentRechargeAt.set(playerId,stock.nextAt);
   if(def.type==="cover")return stock.charges;
+  if(def.type==="stim") {
+    player.health = Math.min(MAX_HEALTH, player.health + STIM_HEAL_AMOUNT);
+    room.poison.delete(playerId);
+    room.equipmentFlashUntil.delete(playerId);
+    room.equipmentAdsBlockedUntil.delete(playerId);
+    io.to(room.id).emit("message", { t: "equipmentFx", equipmentId: def.id, position: player.pos, ownerId: playerId } as S2C);
+    return stock.charges;
+  }
   const cp=Math.cos(player.pitch);
   const dir: Vec3=[Math.sin(player.yaw)*cp,Math.sin(player.pitch),Math.cos(player.yaw)*cp];
   const from: Vec3=[player.pos[0],player.pos[1]+EYE_HEIGHT*.86,player.pos[2]];
-  const path: TimedProjectilePath=def.id==="frag" || def.id==="flashbang"
+  const path: TimedProjectilePath=def.id==="frag" || def.id==="flashbang" || def.id==="smoke"
     ? tacticalGrenadePath(from,dir,room.map.cover,room.map.id)
     : calculateThrowPath(from,dir,def.id, (at,vector,distance)=> {
       const collision=closestCoverHit(coverForRay(room,at,vector,distance),at,vector,distance,rayBox);
@@ -1564,20 +1572,30 @@ function serverUseEquipment(room: Room, playerId: string): number | null {
           }
         }
         if(closest){const target:PlayerNet=closest.victim;
+          const victimPerk = room.loadouts.get(target.id)?.perkId;
+          const debuffMul = tacticalDebuffMultiplier(victimPerk);
           applyDamage(room,playerId,target,def.damage,false,`equipment_${def.id}`,false,def.type==="knife");
-          if(target.alive && def.type==="poison")room.poison.set(target.id,{attackerId:playerId,weaponId:`equipment_${def.id}`,expiresAt:Date.now()+4500,tickAt:Date.now()+500});
+          if(target.alive && def.type==="poison")room.poison.set(target.id,{attackerId:playerId,weaponId:`equipment_${def.id}`,expiresAt:Date.now()+Math.round(4500*debuffMul),tickAt:Date.now()+500});
           if(target.alive && def.type==="taser"){
-            const blockedUntil=Date.now()+TASER_ADS_BLOCK_MS;
+            const taserMs = Math.round(TASER_ADS_BLOCK_MS * debuffMul);
+            const blockedUntil=Date.now()+taserMs;
             room.equipmentAdsBlockedUntil.set(target.id,Math.max(room.equipmentAdsBlockedUntil.get(target.id)??0,blockedUntil));
             room.adsStartedAt.delete(target.id); // No stale ADS charge or Deadlock targeting
             if(target.isBot){
               const ai=room.bots.get(target.id)?.ai;
               if(ai)ai.aiming=false;
             }
-            io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"taser",victimId:target.id,durationMs:TASER_ADS_BLOCK_MS} as S2C);
-            if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"taser",durationMs:TASER_ADS_BLOCK_MS} as S2C);
+            io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"taser",victimId:target.id,durationMs:taserMs} as S2C);
+            if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"taser",durationMs:taserMs} as S2C);
           }
         }
+      } else if(def.type==="smoke") {
+        const smokeNow=Date.now();
+        for(const id of room.smokeClouds.keys())if(room.smokeClouds.get(id)!.expiresAt<=smokeNow)room.smokeClouds.delete(id);
+        while(room.smokeClouds.size>=8)room.smokeClouds.delete(room.smokeClouds.keys().next().value!);
+        const id=genId("smoke"),data={id,pos:impact,radius:def.radius,expiresAt:smokeNow+SMOKE_GRENADE_DURATION_MS,ownerId:playerId};
+        room.smokeClouds.set(id,{pos:impact,radius:data.radius,expiresAt:data.expiresAt,ownerId:playerId});
+        io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
       } else {
         if (def.type === "blast") destroyTurretsNear(room, impact, def.radius);
         // Blast occurs at landing, not at release. Flash affects the thrower
@@ -1591,7 +1609,8 @@ function serverUseEquipment(room: Room, playerId: string): number | null {
           if(dst===null)continue;
           if(def.type==="blast")applyDamage(room,playerId,victim,fragDamage(dst),false,`equipment_${def.id}`);
           if(def.type==="flash"){
-            const duration=flashDurationMs(dst);
+            const debuffMul = tacticalDebuffMultiplier(room.loadouts.get(victim.id)?.perkId);
+            const duration=Math.round(flashDurationMs(dst)*debuffMul);
             const visualMs=Math.round(duration*flashFacingExposure(
               [victim.pos[0],victim.pos[1]+1,victim.pos[2]],victim.yaw,impact));
             if(visualMs>0){
@@ -2074,6 +2093,10 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
     return; // shield impact absorbs shot, no health hit event
   }
   let dmg = damage;
+  const victimPerk = room.loadouts.get(victim.id)?.perkId;
+  if (!fellInLava && isExplosiveDamageSource(weaponId, !!weaponById(weaponId).explosive)) {
+    dmg = applyDamageFactors(dmg, explosiveDamageMultiplier(victimPerk));
+  }
   const source=room.players.get(attackerId)??room.bots.get(attackerId);
   if(room.mode==="survival"&&victim.isBot&&!fellInLava&&source)
     dmg=applyDamageFactors(dmg,survivalFrontalArmor(victim.survivalRole,victim.yaw,victim.pos,source.pos,head));

@@ -63,7 +63,7 @@ import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorU
 import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
-import { equipmentById, type EquipmentId } from "@/lib/equipment";
+import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER, type EquipmentId } from "@/lib/equipment";
 import { equipmentSoundFor, equipmentSoundVolume, type EquipmentAudioPhase } from "@/lib/equipment-audio";
 import { tacticalProjectileVisual } from "@/lib/tactical-projectile-visuals";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, taserMovementJitter, flashFacingExposure, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, flashAudioGain, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
@@ -91,7 +91,7 @@ import { selectSmartTarget, selectSmartTargets, SMART_MAX_TAGS, SMART_TAG_MS, HE
 import { botTactics, botDetectionRange, botWantsCombatJump, botCornerScan } from "./bot-difficulty";
 import { botAirStep, botHasJumpClearance } from "./bot-physics";
 import { botMoveMultiplier, botDecisionDelay, botReactionDelay, botTurnLerp, botAimDriftMultiplier } from "./bot-difficulty";
-import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier, recoilMultiplier, swayMultiplier, scavengerAmmoAmount, SCAVENGER_PICKUP_RADIUS, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_ARM_MS } from "@/lib/perks";
+import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier, recoilMultiplier, swayMultiplier, explosiveDamageMultiplier, tacticalDebuffMultiplier, isExplosiveDamageSource, scavengerAmmoAmount, SCAVENGER_PICKUP_RADIUS, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_ARM_MS } from "@/lib/perks";
 import { calculateThrowPath, type ThrowPath } from "@/lib/throw-trajectory";
 import { weaponLaserRay } from "./weapon-laser";
 import { sampleReloadMotion, sampleDeployMotion, sampleWeaponSwapMotion, sampleRiotShieldSwapMotion, WEAPON_SWAP_VISUAL_MS, WEAPON_SWAP_HANDOFF, reloadMotionFor, equipmentMotionFor, deployDurationMs, supportHandRestMode, supportActionWeight, usesCompactSupportArm, supportElbowPosition, animatedSupportArm, calibratedSupportArm, visualReloadRecoveryActive, supportArmFraming, usesLongSupportArm, SUPPORT_LONG_UPPER_ARM_LENGTH, SUPPORT_LONG_FOREARM_LENGTH, SUPPORT_UPPER_ARM_LENGTH, SUPPORT_FOREARM_LENGTH, SUPPORT_SIDEARM_UPPER_LENGTH, SUPPORT_SIDEARM_FOREARM_LENGTH, type DeployMotion, type ReloadMotion, type ActionPose, type ShellReloadSequence } from "@/lib/first-person-animation";
@@ -1103,6 +1103,7 @@ export class FPSEngine {
   private chronoAnchor:{pos:Vec3;expiresAt:number}|null=null;
   private chronoMarker:THREE.Mesh|null=null;
   private localCryoSlowUntil=0;
+  private stimBoostUntil=0;
   private botCryoSlowUntil=new Map<string,number>();
   private frozenUntil=new Map<string,number>();
   private frozenFx=new Map<string,THREE.Group>();
@@ -4535,6 +4536,14 @@ export class FPSEngine {
     } else if (id === "flashbang") {
       add(new THREE.CylinderGeometry(.073,.073,.21,12),steel,[0,0,0]);
       add(new THREE.CylinderGeometry(.081,.081,.02,12),dark,[0,.113,0]);
+    } else if (id === "smoke") {
+      add(new THREE.CylinderGeometry(.075,.075,.22,12),dark,[0,0,0]);
+      add(new THREE.CylinderGeometry(.078,.078,.04,12),steel,[0,.03,0]);
+      add(new THREE.CylinderGeometry(.082,.082,.02,12),cyan,[0,.115,0]);
+    } else if (id === "stim") {
+      add(new THREE.CylinderGeometry(.032,.032,.19,10),steel,[0,0,0]);
+      add(new THREE.CylinderGeometry(.028,.028,.09,10),new THREE.MeshBasicMaterial({color:0x4ade80}),[0,.01,0]);
+      add(new THREE.ConeGeometry(.018,.05,8),steel,[0,.115,0]);
     } else if (id === "knives") {
       add(new THREE.BoxGeometry(.034,.12,.035),dark,[0,-.07,0]);
       add(new THREE.ConeGeometry(.025,.17,4),steel,[0,.07,0]);
@@ -5894,7 +5903,7 @@ export class FPSEngine {
     const cp=Math.cos(this.pitch);
     const dir: Vec3=[Math.sin(this.yaw)*cp,Math.sin(this.pitch),Math.cos(this.yaw)*cp];
     const origin: Vec3=[this.pos.x,this.pos.y+EYE_HEIGHT*.86,this.pos.z];
-    if (id === "frag" || id === "flashbang")
+    if (id === "frag" || id === "flashbang" || id === "smoke")
       return tacticalGrenadePath(origin,dir,this.map.cover,this.map.id);
     return calculateThrowPath(origin,dir,id as "knives"|"poison_dart"|"taser"|"mine",(at,v,d)=>
       closestCoverHit(this.coverForRay(at,v,d),at,v,d,rayBox)?.distance ?? null, this.pos.y+.12);
@@ -5932,6 +5941,17 @@ export class FPSEngine {
       this.socket?.emit("message",{t:"useEquipment"});
       return;
     }
+    if(def.type==="stim") {
+      this.health = Math.min(MAX_HEALTH, this.health + STIM_HEAL_AMOUNT);
+      this.equipmentFlashUntil = 0;
+      this.equipmentFlashAudioUntil = 0;
+      this.equipmentAdsBlockedUntil = 0;
+      this.poisonByVictim.delete(this.selfId);
+      this.stimBoostUntil = Math.max(this.stimBoostUntil, performance.now() + STIM_BOOST_MS);
+      this.playEquipmentCue("stim", "deploy", [this.pos.x, this.pos.y + 1, this.pos.z]);
+      this.spawnEquipmentVisual([this.pos.x, this.pos.y + 1, this.pos.z], 0x4ade80);
+      return;
+    }
     if(def.type==="cover"&&place){
       for(const item of [...this.deployedCovers.values()])
         if(item.cover.ownerId===this.selfId)this.removeDeployCover(item.cover.id);
@@ -5957,6 +5977,11 @@ export class FPSEngine {
       const targets=[...this.combatants.values()].filter(c=>c.alive && c.id!==this.selfId &&
         blastCanDamage(this.selfId,this.opts.team,c.id,c.team,this.opts.mode) &&
         !(c.spawnProtectedUntil && c.spawnProtectedUntil>Date.now()));
+      if(def.type==="smoke"){
+        this.addSpecialSmoke("equip_smoke_"+(++this.localWonderSequence),impact,def.radius,performance.now()+SMOKE_GRENADE_DURATION_MS);
+        this.spawnEquipmentVisual(impact,0xcbd5e1);
+        return;
+      }
       if(def.type==="knife" || def.type==="poison" || def.type==="taser"){
         let first:{c:Combatant;index:number}|null=null;
         for(const c of targets){
@@ -5991,7 +6016,7 @@ export class FPSEngine {
           const d=blastExposureDistance(impact,eye,def.radius,(_from,to)=>
             this.hasLineOfSight([impact[0],impact[1]+.3,impact[2]],to));
           if(d!==null){
-            const duration=flashDurationMs(d),now=performance.now();
+            const duration=Math.round(flashDurationMs(d)*tacticalDebuffMultiplier(this.activePerkId)),now=performance.now();
             this.equipmentFlashAudioUntil=Math.max(this.equipmentFlashAudioUntil,now+duration);
             const visualMs=Math.round(duration*flashFacingExposure(eye,this.yaw,impact));
             if(visualMs>0)this.equipmentFlashUntil=Math.max(this.equipmentFlashUntil,now+visualMs);
@@ -8859,6 +8884,18 @@ export class FPSEngine {
           msg.effect==="taser"||msg.effect==="stun"?"stun":"flash",msg.durationMs);
         break;
       case "equipmentFx": {
+        if(msg.equipmentId==="stim"){
+          if(msg.ownerId===this.selfId){
+            this.health=Math.min(MAX_HEALTH,this.health+STIM_HEAL_AMOUNT);
+            this.equipmentFlashUntil=0;
+            this.equipmentFlashAudioUntil=0;
+            this.equipmentAdsBlockedUntil=0;
+            this.stimBoostUntil=Math.max(this.stimBoostUntil,performance.now()+STIM_BOOST_MS);
+          }
+          this.playEquipmentCue("stim","deploy",msg.position);
+          this.spawnEquipmentVisual(msg.position,0x4ade80);
+          break;
+        }
         if(msg.mineState==="placed" && msg.mineId){
           const existing=this.remoteEquipmentMines.get(msg.mineId);
           if(existing)this.removeMineMarker(existing);
@@ -13692,6 +13729,7 @@ export class FPSEngine {
     if(this.mechActive)speedMul*=mechTuning(this.mechActive.moduleId).movement;
     else if(this.activePerkId === "lightweight") speedMul *= 1.12;
     if(this.localCryoSlowUntil>performance.now())speedMul*=CRYO_SLOW_FACTOR;
+    if(this.stimBoostUntil>performance.now())speedMul*=STIM_SPEED_MULTIPLIER;
     if(this.opts.mode==="survival")speedMul*=survivalMovementMultiplier(this.survivalUpgradeRanks,performance.now()-this.survivalLastKillAt);
     const carryingFlag=this.opts.mode==="ctf" && (this.ctfFlags.red.carrierId===this.selfId||this.ctfFlags.blue.carrierId===this.selfId);
     if(reaperMovement&&!carryingFlag)speedMul*=ORBITAL_REAPER_SPEED_MULTIPLIER;
@@ -15138,6 +15176,9 @@ export class FPSEngine {
     weaponId="rifle_ar",attackerPos?:Vec3,
   ) {
     if (!this.alive || this.survivalDowned || (weaponId !== LAVA_DEATH_SOURCE && this.selfSpawnProtectedUntil > Date.now())) return;
+    if (!this.opts.online && weaponId !== LAVA_DEATH_SOURCE && isExplosiveDamageSource(weaponId, !!weaponById(weaponId).explosive)) {
+      dmg *= explosiveDamageMultiplier(this.activePerkId);
+    }
     if(!this.opts.online&&this.opts.mode==="survival"&&weaponId!==LAVA_DEATH_SOURCE)
       dmg*=survivalIncomingMultiplier(this.survivalUpgradeRanks,{
         healthFraction:this.health/MAX_HEALTH,

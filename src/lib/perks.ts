@@ -7,13 +7,14 @@ export const PERKS = [
   { id: "quickdraw", name: "Quickdraw", description: "Swap weapons 60% faster and reload 20% faster.", icon: "zap", unlockLevel: 10 },
   { id: "lightweight", name: "Lightweight", description: "Move 12% faster and jump slightly higher.", icon: "footprints", unlockLevel: 13 },
   { id: "steady", name: "Steady", description: "25% less recoil and 35% less weapon sway.", icon: "crosshair", unlockLevel: 16 },
+  { id: "flak_vest", name: "Blast Shield", description: "Take 35% less explosive damage from grenades, mines and launchers, and cut flash, taser and poison durations in half.", icon: "shield-check", unlockLevel: 17 },
   { id: "athlete", name: "Athlete", description: "Sprint for twice as long before stamina runs out.", icon: "activity", unlockLevel: 19 },
   { id: "scavenger", name: "Scavenger", description: "Your eliminations drop private ammo packs that only you can see and collect. Fully reloads the magazine of your currently held conventional firearm.", icon: "package", unlockLevel: 22 },
   { id: "explonando", name: "Martyrdom", description: "On death, drop a frag grenade that detonates after 2 seconds, damaging nearby enemies.", icon: "bomb", unlockLevel: 25 },
   { id: "well_prepared", name: "Well Prepared", description: "Equip a second distinct primary weapon in your secondary slot instead of a sidearm.", icon: "backpack", unlockLevel: 28 },
   { id: "silent_steps", name: "Silent Steps", description: "Move without making footstep sounds. Gunfire and other actions remain audible.", icon: "volume-x", unlockLevel: 31 },
   { id: "tactician", name: "Tactician", description: "Regenerate one used tactical equipment charge every 18 seconds, up to its normal capacity.", icon: "timer-reset", unlockLevel: 34 },
-  { id: "wonder_weapon", name: "Wonder Weapon", description: "Trade a passive perk for a rechargeable Wonder in slot 4.", icon: "zap", unlockLevel: 40 },
+  { id: "wonder_weapon", name: "Wonder Weapon", description: "Trade a passive perk for a rechargeable Wonder in slot 4. Also unlocks early by completing Operations Act 1 (Cold Trail).", icon: "zap", unlockLevel: 40 },
 ] as const;
 export type PerkId = (typeof PERKS)[number]["id"];
 export const PERK_STORAGE_KEY = "vanguard_perk";
@@ -43,6 +44,15 @@ export const regenDelayMs = (perkId?: string | null) => perkId === "battle_harde
 export const sprintDrainMultiplier = (perkId?: string | null) => perkId === "athlete" ? 0.5 : 1;
 export const recoilMultiplier = (perkId?: string | null) => perkId === "steady" ? 0.75 : 1;
 export const swayMultiplier = (perkId?: string | null) => perkId === "steady" ? 0.65 : 1;
+export const explosiveDamageMultiplier = (perkId?: string | null) => perkId === "flak_vest" ? 0.65 : 1;
+export const tacticalDebuffMultiplier = (perkId?: string | null) => perkId === "flak_vest" ? 0.5 : 1;
+export function isExplosiveDamageSource(weaponId: string | undefined, weaponHasExplosive = false): boolean {
+  if (weaponHasExplosive) return true;
+  if (!weaponId) return false;
+  return weaponId === "equipment_frag" || weaponId === "equipment_mine" ||
+    weaponId === "mgl_special" || weaponId === "drillcharge" ||
+    weaponId === "wonder_cluster" || weaponId.startsWith("launcher_");
+}
 export const scavengerAmmoAmount = (magSize: number) => Math.max(0, magSize);
 export const SCAVENGER_PICKUP_RADIUS = 4.2;
 export const SCAVENGER_DROP_LIFETIME_MS = 20000;

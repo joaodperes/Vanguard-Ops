@@ -23,11 +23,11 @@ export const FRONTIER_LOADOUTS: readonly {
   {
     id: "breacher",
     name: "Breacher",
-    role: "Aggressive close-quarters combat",
+    role: "Aggressive close-quarters combat with tightened buckshot and rapid shell reload",
     primary: "shotgun_br",
     secondary: "pistol_side",
-    primaryAttachments: { sight: null, barrel: null, grip: null, magazine: null },
-    secondaryAttachments: { sight: null, barrel: null, grip: null, magazine: null },
+    primaryAttachments: { sight: null, barrel: "barrel_choke", grip: null, magazine: "mag_shell_carrier" },
+    secondaryAttachments: { sight: "sight_laser", barrel: null, grip: null, magazine: null },
   },
   {
     id: "hunter",
@@ -47,6 +47,15 @@ export const FRONTIER_LOADOUTS: readonly {
     primaryAttachments: { sight: null, barrel: null, grip: null, magazine: null },
     secondaryAttachments: { sight: null, barrel: "barrel_ported", grip: "grip_akimbo", magazine: "mag_rev_speedloader" },
     emptyPrimary: true,
+  },
+  {
+    id: "marshal",
+    name: "Marshal",
+    role: "Precision frontier rifleman backed by a high-caliber revolver",
+    primary: "dmr_scout",
+    secondary: "pistol_magnum",
+    primaryAttachments: { sight: "sight_hunter", barrel: "barrel_match", grip: null, magazine: null },
+    secondaryAttachments: { sight: null, barrel: null, grip: null, magazine: "mag_balanced" },
   },
 ] as const;
 

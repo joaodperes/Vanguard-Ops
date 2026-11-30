@@ -32,7 +32,7 @@ export function SavedLoadoutPicker({ mode, queuedPresetId, onPresetEquipped, onF
     return (
       <section aria-label="Frontier loadout presets" className="space-y-4">
         <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-sm text-amber-100">
-          Choose one of four fixed Frontier kits. Your first kit choice applies immediately; changes after your first kill or death are queued for your next respawn.
+          Choose one of five fixed Frontier kits. Your first kit choice applies immediately; changes after your first kill or death are queued for your next respawn.
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {FRONTIER_LOADOUTS.map(preset => {
@@ -56,8 +56,10 @@ export function SavedLoadoutPicker({ mode, queuedPresetId, onPresetEquipped, onF
                   <p className="text-white/80"><span className="text-white/40">Secondary:</span> {weaponById(preset.secondary).name}</p>
                 </div>
                 {preset.id === "scout" && <p className="mt-2 text-[11px] text-amber-200/70">Hunter Scope · Fan the Hammer</p>}
+                {preset.id === "breacher" && <p className="mt-2 text-[11px] text-amber-200/70">Tight Choke · Shell Carrier · Laser Sidearm</p>}
                 {preset.id === "hunter" && <p className="mt-2 text-[11px] text-amber-200/70">Heavy Arrows</p>}
                 {preset.id === "gunslinger" && <p className="mt-2 text-[11px] text-amber-200/70">Akimbo · Ported Barrel · Speedloader</p>}
+                {preset.id === "marshal" && <p className="mt-2 text-[11px] text-amber-200/70">Hunter 2x · Match Barrel · Magnum .50</p>}
               </button>
             );
           })}
