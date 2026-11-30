@@ -1357,7 +1357,7 @@
     "slot": "grip",
     "unlockLevel": 18,
     "unlockCost": 570,
-    "description": "Left-click to fire precise single shots, and hold right-click to fan the hammer, rapidly firing with extreme spread.",
+    "description": "Left-click fires precise single shots and ADS is available normally. Press V to fan the hammer, rapidly firing every remaining round in the magazine with extreme spread.",
     "weaponCategories": [
       "pistol"
     ],

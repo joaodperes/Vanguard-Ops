@@ -983,6 +983,7 @@ export class FPSEngine {
   // interval. burstEndsAt gates the NEXT allowed burst (between-burst delay).
   private burstShotsLeft = 0;
   private burstNextAt = 0;
+  private fanHammerBurstActive = false;
   private burstEndsAt = 0;
   // Melee swing animation timestamp (set when a melee attack fires; positionViewmodel
   // reads this to drive a sweep animation across the swing duration).
@@ -4972,7 +4973,6 @@ export class FPSEngine {
       if(e.button===2){
         if(this.mechActive){this.mechRightDown=true;this.mechRightPressed=true;}
         else if(this.isAkimboActive()){this.akimboRightDown=true;this.akimboRightPressedThisFrame=true;this.manualAiming=false;}
-        else if(isFanHammer(this.weaponId,this.getCurrentAttachments().grip)){this.fanHammerDown=true;this.manualAiming=false;}
         else this.manualAiming=true;
       }
     });
@@ -5225,7 +5225,7 @@ export class FPSEngine {
   /** In-game menu: suppress controls, even on touch devices, without resetting a match. */
   private clearInput(){
     this.setModeInteractHeld(false);
-    this.keys={};this.mouseDown=false;this.fanHammerDown=false;this.manualAiming=false;this.touchFiring=false;this.touchAkimboRight=false;this.touchAiming=false;this.touchMoveX=0;this.touchMoveY=0;this.touchSprint=false;this.touchJumpQueued=false;this.mousePressedThisFrame=false;this.touchPressedThisFrame=false;this.mechRightDown=false;this.akimboRightDown=false;this.burstShotsLeft=0;this.lastJumpPressedAt=-Infinity;this.controllerNeutral=true;
+    this.keys={};this.mouseDown=false;this.fanHammerDown=false;this.manualAiming=false;this.touchFiring=false;this.touchAkimboRight=false;this.touchAiming=false;this.touchMoveX=0;this.touchMoveY=0;this.touchSprint=false;this.touchJumpQueued=false;this.mousePressedThisFrame=false;this.touchPressedThisFrame=false;this.mechRightDown=false;this.akimboRightDown=false;this.burstShotsLeft=0;this.fanHammerBurstActive=false;this.lastJumpPressedAt=-Infinity;this.controllerNeutral=true;
   }
 
   setInputSuspended(suspended: boolean) {
@@ -6305,10 +6305,11 @@ export class FPSEngine {
   }
   private currentSpecialActionAttachment(){
     const atts=this.getCurrentAttachments();
-    return ["barrel_mgl_falcon","barrel_smoke_launcher","grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
+    return ["grip_fan_hammer","barrel_mgl_falcon","barrel_smoke_launcher","grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
   }
   specialActionLabel():string|null{
     const id=this.currentSpecialActionAttachment();
+    if(id==="grip_fan_hammer")return "Fan the Hammer";
     if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher")return "Alt Fire";
     if(id==="grip_bayonet_charge")return "Bayonet Charge";
     return null;
@@ -6316,6 +6317,7 @@ export class FPSEngine {
   private specialHudLabel():string|null{
     const atts=this.getCurrentAttachments();
     const action=this.currentSpecialActionAttachment();
+    if(action==="grip_fan_hammer")return "V · Fan";
     if(action==="barrel_mgl_falcon"||action==="barrel_smoke_launcher")return "V · Alt Fire";
     if(action==="grip_bayonet_charge")return "V · Bayonet";
     if(atts.barrel==="barrel_flash_breacher")return "ADS · Flash";
@@ -6324,6 +6326,18 @@ export class FPSEngine {
   }
   touchSpecialAction(){
     const id=this.currentSpecialActionAttachment();
+    if(id==="grip_fan_hammer"){
+      if(this.reloading||this.sprinting||!this.alive||this.matchEnded||this.burstShotsLeft>0)return;
+      if(this.ammoInMag<=0){this.sound.play("empty_click",{volume:.36});this.startReload();return;}
+      this.fanHammerBurstActive=true;
+      this.burstShotsLeft=this.ammoInMag;
+      this.burstNextAt=performance.now();
+      this.burstEndsAt=Infinity;
+      this.aiming=false;
+      this.manualAiming=false;
+      this.sound.play("swap",{volume:.18});
+      return;
+    }
     if(id==="grip_bayonet_charge"){this.performBayonetCharge();return;}
     if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"){
       this.specialFireMode=!this.specialFireMode;
@@ -6898,7 +6912,7 @@ export class FPSEngine {
       // both local and server-side firing locks so the next task starts clean.
       this.sprinting = false;
       this.reloading = false;
-      this.burstShotsLeft = 0;
+      this.burstShotsLeft = 0; this.fanHammerBurstActive = false;
       this.burstNextAt = 0;
       this.burstEndsAt = 0;
     }
@@ -8177,7 +8191,7 @@ export class FPSEngine {
           this.survivalDownedUntil=msg.selfReviveUntil??0;
           this.alive = true; this.health = 1; this.respawnAt = 0;
           this.sprinting = false; this.reloading = false;
-          this.burstShotsLeft = 0; this.burstNextAt = 0; this.burstEndsAt = 0;
+          this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
           // Downed status disallows the normal swap action, so activate the
           // sidearm slot directly without sending a rejected swap packet.
           this.currentSlot = "secondary"; this.weaponId = this.secondaryWeaponId;
@@ -8201,7 +8215,7 @@ export class FPSEngine {
           this.pos.set(...msg.pos); this.vel.set(0,0,0);
           this.alive = true; this.health = msg.health; this.respawnAt = 0; this.lastDeath = undefined;
           this.sprinting = false; this.reloading = false;
-          this.burstShotsLeft = 0; this.burstNextAt = 0; this.burstEndsAt = 0;
+          this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
           this.currentSlot = "primary"; this.weaponId = this.primaryWeaponId;
           this.eff = this.primaryEff; this.sightDef = this.primarySight;
           // Survival wave recovery is also a fresh deployment with full ammo.
@@ -11148,7 +11162,7 @@ export class FPSEngine {
     }
     this.mouseDown = false;
     this.touchFiring = false;
-    this.burstShotsLeft = 0;
+    this.burstShotsLeft = 0; this.fanHammerBurstActive = false;
   }
 
   private deliverMatchEnd(result: MatchEndResult) {
@@ -12223,14 +12237,12 @@ export class FPSEngine {
     }
     const akimbo=this.isAkimboActive();
     const fanHammerActive=isFanHammer(this.weaponId,this.getCurrentAttachments().grip);
-    const fanHammerTrigger=fanHammerActive && ((this.fanHammerDown&&this.pointerLocked) || ((this.touchMode||this.controllerActive)&&this.touchAiming));
-    const wantFire = !this.inputSuspended && ((this.mouseDown&&this.pointerLocked) || fanHammerTrigger ||
+    const wantFire = !this.inputSuspended && ((this.mouseDown&&this.pointerLocked) ||
       (akimbo&&!this.mechActive&&this.akimboRightDown&&this.pointerLocked) ||
       ((this.touchMode||this.controllerActive)&&(this.touchFiring||(akimbo&&this.touchAkimboRight))));
     const inputActive = !this.inputSuspended && (this.pointerLocked || this.touchMode || this.controllerActive);
     // Effective aim: manually held ADS (RMB / ADS button) OR auto-ADS-while-firing.
-    const fanHammer=fanHammerActive;
-    const wantsAds = !this.mechActive && !fanHammer && !akimbo && (this.manualAiming || (this.weaponId!==RIOT_SHIELD_ID && this.autoAdsOnFire && wantFire && this.alive));
+    const wantsAds = !this.mechActive && !akimbo && !this.fanHammerBurstActive && (this.manualAiming || (this.weaponId!==RIOT_SHIELD_ID && this.autoAdsOnFire && wantFire && this.alive));
     // Shift / mobile auto-sprint takes priority: ADS cannot silently cancel sprint.
     const aimNow=performance.now(),wasAiming=this.aiming;
     this.aiming = !this.equipmentAction && !this.reloading && wantsAds &&
@@ -12289,16 +12301,9 @@ export class FPSEngine {
          this.akimboRightPressedThisFrame||this.touchAkimboRightPressedThisFrame))this.startReload();
       this.mousePressedThisFrame=false;this.touchPressedThisFrame=false;
       this.akimboRightPressedThisFrame=false;this.touchAkimboRightPressedThisFrame=false;
-    } else if (!this.equipmentAction && (wantFire || this.burstShotsLeft > 0 || fanHammerActive && this.fanHammerDown)) {
+    } else if (!this.equipmentAction && (wantFire || this.burstShotsLeft > 0 || this.fanHammerBurstActive)) {
       const w = weaponById(this.weaponId);
       const now = performance.now();
-      // Fan Hammer uses the right trigger for held rapid-fire; left remains semi-auto.
-      if(fanHammerActive && fanHammerTrigger){
-        const fanGap=weaponFireIntervalMs(FAN_HAMMER_FIRE_RATE);
-        if(this.ammoInMag<=0&&!this.reloading){this.sound.play("empty_click",{volume:.36});this.startReload();}
-        else if(this.ammoInMag>0 && weaponShotReady(now,this.lastShotAt,fanGap,.88) && !this.reloading && !this.sprinting && this.alive && !this.matchEnded)
-          this.fireOneShot(w,undefined,true);
-      }
       // Semi-auto and burst weapons used to skip fireOneShot at zero ammo.
       if(wantFire && (this.mousePressedThisFrame || this.touchPressedThisFrame) &&
          this.ammoInMag<=0 && !this.reloading && !usesWonderCharges(w) &&
@@ -12312,14 +12317,19 @@ export class FPSEngine {
         this.sound.play("wonder_error", { volume: .7, throttleMs: 240 });
       }
       // ---- Burst-fire in progress: continue the burst even after trigger release ----
-      if (this.burstShotsLeft > 0 && now >= this.burstNextAt && this.ammoInMag > 0) {
-        this.fireOneShot(w);
+      if (this.burstShotsLeft > 0 && now >= this.burstNextAt && this.ammoInMag > 0 &&
+          (!this.fanHammerBurstActive || (!this.reloading&&!this.sprinting&&this.alive&&!this.matchEnded))) {
+        const fanHammerShot=this.fanHammerBurstActive;
+        this.fireOneShot(w,undefined,fanHammerShot);
         this.burstShotsLeft -= 1;
         if (this.burstShotsLeft > 0) {
-          // Shared burst cadence is faster than inter-burst recovery, but DMRs
-          // deliberately space precision shots further apart.
-          this.burstNextAt = now + burstShotIntervalMs(this.eff.fireRate, w.category, this.getCurrentAttachments().barrel === "barrel_hyperburst");
+          // Fan the Hammer empties the remaining cylinder at its dedicated cadence.
+          // Ordinary bursts use their weapon-specific burst interval.
+          this.burstNextAt = now + (fanHammerShot
+            ? weaponFireIntervalMs(FAN_HAMMER_FIRE_RATE)
+            : burstShotIntervalMs(this.eff.fireRate, w.category, this.getCurrentAttachments().barrel === "barrel_hyperburst"));
         } else {
+          this.fanHammerBurstActive=false;
           // Burst complete — enforce a longer inter-burst delay (the weapon's stated fireRate).
           this.burstEndsAt = now + weaponFireIntervalMs(this.eff.fireRate);
         }
@@ -12330,7 +12340,8 @@ export class FPSEngine {
         const isBurst = (w.stats.burst ?? 1) > 1;
         const isSemi = !isAuto && !isBurst;
         if(fanHammerActive){
-          // The left trigger stays semiautomatic while the right trigger fans.
+          // The main trigger remains precision/semi-auto; alternate fire starts
+          // a separate magazine-emptying burst.
           if((this.mousePressedThisFrame||this.touchPressedThisFrame)&&this.ammoInMag>0&&weaponShotReady(now,this.lastShotAt,weaponFireIntervalMs(this.eff.fireRate),.9))
             this.fireOneShot(w);
         } else if (isAuto) {
