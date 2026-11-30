@@ -6182,6 +6182,8 @@ export class FPSEngine {
     if (this.currentSlot === slot) return;
     if (slot === "wonder" && !this.wonderWeaponId) return;
     if (!this.alive) return;
+    // Cancel an in-progress burst when switching weapons, including Fan the Hammer.
+    this.burstShotsLeft=0;this.fanHammerBurstActive=false;this.burstNextAt=0;this.burstEndsAt=0;
     // ---- Round 19o: Save current slot's ammo before swapping ----
     // Previously, swapping reset ammo to full (this.ammoInMag = this.eff.magSize),
     // which effectively "reloaded" the weapon in the other slot for free. Now we
