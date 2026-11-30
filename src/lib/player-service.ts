@@ -108,6 +108,7 @@ export interface MatchResultInput {
 let wonderSlotSchemaReady:Promise<void>|null=null;
 let defaultBotDifficultySchemaReady:Promise<void>|null=null;
 let matchModeStatsSchemaReady:Promise<void>|null=null;
+let operationsSchemaReady:Promise<void>|null=null;
 
 /** Add the profile room-preference column to older SQLite deployments safely. */
 export function ensureDefaultBotDifficultyColumn():Promise<void>{
@@ -119,6 +120,23 @@ export function ensureDefaultBotDifficultyColumn():Promise<void>{
     })().catch(error=>{defaultBotDifficultySchemaReady=null;throw error});
   }
   return defaultBotDifficultySchemaReady;
+}
+/** Add Operations campaign persistence columns to older SQLite deployments safely. */
+export function ensureOperationsColumns():Promise<void>{
+  if(!operationsSchemaReady){
+    operationsSchemaReady=(async()=>{
+      const columns=await db.$queryRawUnsafe<Array<{name:string}>>('PRAGMA table_info("Player")');
+      if(!columns.length)return;
+      const existing=new Set(columns.map(column=>column.name));
+      if(!existing.has("operationsProgress"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsProgress" TEXT NOT NULL DEFAULT \'{}\'');
+      if(!existing.has("operationsRuns"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsRuns" TEXT NOT NULL DEFAULT \'[]\'');
+      if(!existing.has("operationsActRewards"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsActRewards" TEXT NOT NULL DEFAULT \'[]\'');
+    })().catch(error=>{operationsSchemaReady=null;throw error});
+  }
+  return operationsSchemaReady;
 }
 async function ensureMatchModeStatsColumn():Promise<void>{
   if(!matchModeStatsSchemaReady){
@@ -143,8 +161,11 @@ export function ensureWonderSlotColumn():Promise<void>{
 }
 
 export async function getOrCreatePlayer(playerKey: string, name?: string) {
-  await ensureDefaultBotDifficultyColumn();
-  await ensureWonderSlotColumn();
+  await Promise.all([
+    ensureDefaultBotDifficultyColumn(),
+    ensureOperationsColumns(),
+    ensureWonderSlotColumn(),
+  ]);
   let player = await db.player.findUnique({
     where: { playerKey },
     include: {

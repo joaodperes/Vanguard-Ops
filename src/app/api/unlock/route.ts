@@ -88,10 +88,24 @@ export async function POST(req: NextRequest) {
     });
     if (owned.weapons.includes(itemId)) return NextResponse.json({ error: "already owned" }, { status: 400 });
 
-    await db.$transaction(async (tx) => {
-      await tx.player.update({ where: { id: player.id }, data: { credits: player.credits - def.unlockCost } });
-      await tx.weaponUnlock.create({ data: { playerId: player.id, weaponId: itemId } });
-    });
+    try {
+      await db.$transaction(async (tx) => {
+        const charged = await tx.player.updateMany({
+          where: { id: player.id, credits: { gte: def.unlockCost } },
+          data: { credits: { decrement: def.unlockCost } },
+        });
+        if (charged.count !== 1) throw new Error("NOT_ENOUGH_CREDITS");
+        await tx.weaponUnlock.create({ data: { playerId: player.id, weaponId: itemId } });
+      });
+    } catch (e: any) {
+      if (e?.message === "NOT_ENOUGH_CREDITS") {
+        return NextResponse.json({ error: `Not enough credits (need ${def.unlockCost})` }, { status: 403 });
+      }
+      if (e?.code === "P2002") {
+        return NextResponse.json({ error: "already owned" }, { status: 400 });
+      }
+      throw e;
+    }
 
     const view = await buildProfileView(playerKey);
     return NextResponse.json({ ok: true, profile: view });
