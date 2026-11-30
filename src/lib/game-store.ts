@@ -1,8 +1,9 @@
 "use client";
 import { create } from "zustand";
 import type { PlayerProfileView } from "@/lib/player-service";
-import type { GameMode, MapId, TeamSize, CreateRoomConfig, BotDifficulty } from "@/lib/game-protocol";
+import type { GameMode, MapId, TeamSize, CreateRoomConfig, BotDifficulty, TimeOfDay } from "@/lib/game-protocol";
 import { recommendedTeamSize, resolveRoomSelection, mapAllowedForMode, teamSizeAllowed, teamSizesForMap } from "@/lib/game-protocol";
+import { defaultTimeOfDayForMap } from "@/lib/time-of-day";
 import type { ResolvedLoadout } from "@/lib/game-data";
 import type { SurvivalTier } from "@/lib/survival";
 
@@ -15,6 +16,7 @@ export interface PlayConfig {
   scoreLimit: number;
   timeLimit: number; // minutes
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   botDifficulty: BotDifficulty;
   operationId?: string;
   survivalTier?: SurvivalTier;
@@ -26,6 +28,7 @@ export interface RoomConfig {
   teamSize: TeamSize;
   fillWithBots: boolean;
   mapId: MapId;
+  timeOfDay: TimeOfDay;
   password: string;   // empty = no password
   roomName: string;   // empty = "<host>'s Room"
   botDifficulty: BotDifficulty;
@@ -139,9 +142,9 @@ export const useGame = create<GameStore>((set, get) => ({
   screen: "auth",
   rangeWeaponId: null,
   setRangeWeaponId: (id) => set({ rangeWeaponId: id }),
-  playConfig: { mode: "ffa", botCount: 5, online: false, scoreLimit: 30, timeLimit: 8, mapId: "compound", botDifficulty: "normal" },
+  playConfig: { mode: "ffa", botCount: 5, online: false, scoreLimit: 30, timeLimit: 8, mapId: "compound", timeOfDay: "day", botDifficulty: "normal" },
   matchResult: null,
-  roomConfig: { mode: "tdm", teamSize: 5, fillWithBots: true, mapId: "compound", password: "", roomName: "", botDifficulty: "normal", scoreLimit: 60, timeLimit: 360, tagLifetimeMs: 25000, ctfFlagResetMs: 30000, denialScoreEnabled: false, searchDestroyRoundTimeSeconds: 120, searchDestroyRoundsToWin: 6, gungamePreset: "all", gungameMultiplier: 1, survivalPlayers: 1, survivalTier: "default" },
+  roomConfig: { mode: "tdm", teamSize: 5, fillWithBots: true, mapId: "compound", timeOfDay: "day", password: "", roomName: "", botDifficulty: "normal", scoreLimit: 60, timeLimit: 360, tagLifetimeMs: 25000, ctfFlagResetMs: 30000, denialScoreEnabled: false, searchDestroyRoundTimeSeconds: 120, searchDestroyRoundsToWin: 6, gungamePreset: "all", gungameMultiplier: 1, survivalPlayers: 1, survivalTier: "default" },
   roomConnect: null,
   authState: "checking",
   session: null,
@@ -170,6 +173,9 @@ export const useGame = create<GameStore>((set, get) => ({
     // A mode change may invalidate the map (e.g. Castle -> CTF), and a
     // map change may invalidate the count. Normalize BOTH atomically.
     const selection = resolveRoomSelection(next.mode, next.mapId, next.teamSize);
+    if (selection.mapId !== previous.mapId && c.timeOfDay === undefined) {
+      next.timeOfDay = defaultTimeOfDayForMap(selection.mapId);
+    }
     return { roomConfig: { ...next, ...selection } };
   }),
   setRoomConnect: (r) => set({ roomConnect: r }),

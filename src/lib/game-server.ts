@@ -45,6 +45,7 @@ import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineIn
 // alive as long as the dev server (the sandbox reaps detached processes).
 // ============================================================================
 import { canHearGunshot, friendlyOnRadar, radarExpiresAt, radarDurationMs } from "./radar";
+import { normalizeTimeOfDay, timeOfDayBotVisionMultiplier } from "./time-of-day";
 import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT } from "./equipment";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, flashFacingExposure, taserMovementJitter, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
 import { botTacticalForArchetype, survivalBotTactical, botTacticalCanUse, planBotTacticalThrow } from "./bot-tactical";
@@ -614,6 +615,7 @@ function roomSummary(r: Room): RoomSummary {
     mode: r.mode,
     mapId: r.map.id,
     mapName: r.map.name,
+    timeOfDay: r.config.timeOfDay,
     teamSize: r.teamSize,
     fillWithBots: r.fillWithBots,
     hasPassword: r.password !== null && r.password !== "",
@@ -747,6 +749,7 @@ function createLobbyRoom(
   const isGungame = mode === "gungame";
   config.operationId=isSurvival ? operationById(cfg.operationId)?.id : undefined;
   config.survivalTier = isSurvival ? normalizeSurvivalTier(cfg.survivalTier) : undefined;
+  config.timeOfDay = normalizeTimeOfDay(cfg.timeOfDay, map.id);
   // Round 19i: Apply custom match limits from the host's room config (FFA/TDM only).
   // Survival and Gun Game ignore custom limits (survival is endless; gungame uses
   // the progression length as the score limit).
@@ -832,7 +835,9 @@ function launchRoomRound(old: Room, socketId: string, advanceOperation=false): b
   const nextTeamSize=advance ? recommendedTeamSize(mapId,"survival") : roomTeamSizeForMap(old.mode,mapId,old.teamSize,old.players.size,old.capacity===2?2:1) ?? old.teamSize;
   const host = old.players.get(socketId)!;
   const cfg: CreateRoomConfig = {
-    ...old.config,operationId:advance?.id ?? old.config.operationId, mode: old.mode, mapId, teamSize:nextTeamSize, fillWithBots: old.fillWithBots,
+    ...old.config,
+    timeOfDay: advance ? undefined : old.config.timeOfDay,
+    operationId:advance?.id ?? old.config.operationId, mode: old.mode, mapId, teamSize:nextTeamSize, fillWithBots: old.fillWithBots,
     password: old.password, roomName:advance ? `Operations · ${advance.title}`:old.name, botDifficulty: old.botDifficulty,
     gungamePreset: old.gungamePreset, gungameMultiplier: old.gungameMultiplier,
     survivalPlayers: old.capacity === 2 ? 2 : 1,
@@ -3393,7 +3398,8 @@ function nearestEnemy(room: Room, p: PlayerNet): PlayerNet | null {
   // If no visible enemy exists, the bot falls back to wandering. This makes bots
   // feel less psychic — you can break LoS to escape them.
   const awareness=room.operation?operationAwarenessMultiplier(room.operation):1;
-  const radius=Math.min(botDetectionRange(room.bots.get(p.id)?.ai.difficulty??"normal",weaponById(p.weaponId).category)*botAwarenessPerkMultiplier(room.loadouts.get(p.id)?.perkId)*awareness,
+  const nightVis=timeOfDayBotVisionMultiplier(room.config.timeOfDay);
+  const radius=Math.min(botDetectionRange(room.bots.get(p.id)?.ai.difficulty??"normal",weaponById(p.weaponId).category)*botAwarenessPerkMultiplier(room.loadouts.get(p.id)?.perkId)*awareness*nightVis,
     room.map.id==="whiteout_depot"?whiteoutVisibility(room.environmentTime,p.pos):Infinity);
   const escort=operationEscortTarget(room);
   const candidates=[...(room.actorIndex?.near(p.pos[0],p.pos[2],radius)
@@ -3405,8 +3411,7 @@ function nearestEnemy(room: Room, p: PlayerNet): PlayerNet | null {
     const priorityDistance=e.id===OPERATION_ESCORT_TARGET_ID?d*.78:d;
     if (priorityDistance >= bestD) continue;
     // Only acquire targets within the bot's engagement range AND with clear LoS.
-    if (d > Math.min(botDetectionRange(room.bots.get(p.id)?.ai.difficulty??"normal",weaponById(p.weaponId).category)*botAwarenessPerkMultiplier(room.loadouts.get(p.id)?.perkId)*awareness,
-      room.map.id==="whiteout_depot"?whiteoutVisibility(room.environmentTime,p.pos):Infinity)) continue;
+    if (d > radius) continue;
     const fromY = p.pos[1] + PLAYER_HEIGHT / 2;
     const toY = e.pos[1] + PLAYER_HEIGHT / 2;
     if (!hasLineOfSight(room, [p.pos[0], fromY, p.pos[2]], [e.pos[0], toY, e.pos[2]],e.id===OPERATION_ESCORT_TARGET_ID)) continue;
@@ -4497,7 +4502,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   // decision. Only refreshed visible positions can enter the memory.
   const candidateDist=candidate?Math.hypot(candidate.pos[0]-bot.pos[0],candidate.pos[2]-bot.pos[2]):Infinity;
   const target=!flashBlinded && candidate?.alive &&
-    candidateDist<=Math.min(botDetectionRange(ai.difficulty,weapon.category)*botAwarenessPerkMultiplier(perk),
+    candidateDist<=Math.min(botDetectionRange(ai.difficulty,weapon.category)*botAwarenessPerkMultiplier(perk)*timeOfDayBotVisionMultiplier(room.config.timeOfDay),
       room.map.id==="whiteout_depot"?whiteoutVisibility(room.environmentTime,bot.pos):Infinity) &&
     hasLineOfSight(room,[bot.pos[0],bot.pos[1]+PLAYER_HEIGHT/2,bot.pos[2]],
       [candidate.pos[0],candidate.pos[1]+PLAYER_HEIGHT/2,candidate.pos[2]])

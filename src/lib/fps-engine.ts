@@ -63,6 +63,7 @@ import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorU
 import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
+import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
 import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER, type EquipmentId } from "@/lib/equipment";
 import { equipmentSoundFor, equipmentSoundVolume, type EquipmentAudioPhase } from "@/lib/equipment-audio";
 import { tacticalProjectileVisual } from "@/lib/tactical-projectile-visuals";
@@ -198,6 +199,7 @@ export interface EngineOptions {
   team: "red" | "blue" | "ffa";
   socketPort: number;
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   onHud: (hud: HudState) => void;
   onKillFeed: (e: KillFeedEntry) => void;
   onMatchEnd: (r: MatchEndResult) => void;
@@ -1082,6 +1084,10 @@ export class FPSEngine {
   // Thermal/NVG overlay: brighten the scene lights when ADS with NVG, dim for thermal contrast.
   private hemiLight!: THREE.HemisphereLight;
   private dirLight!: THREE.DirectionalLight;
+  private fillLight!: THREE.DirectionalLight;
+  private nightStars: THREE.Points | null = null;
+  private timeOfDay: TimeOfDay = "day";
+  private lighting!: ResolvedMapLighting;
 
   // input
   private keys: Record<string, boolean> = {};
@@ -1753,23 +1759,21 @@ export class FPSEngine {
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    const theme = this.map.theme;
+    this.timeOfDay = normalizeTimeOfDay(this.opts.timeOfDay, this.map.id);
+    this.lighting = resolveMapLighting(this.map, this.timeOfDay);
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    this.scene.background = new THREE.Color(this.lighting.skyColor);
+    this.scene.fog = new THREE.Fog(this.lighting.fogColor, this.lighting.fogNear, this.lighting.fogFar);
     this.explosionEffects=new ExplosionEffects(this.scene);
 
     this.camera = new THREE.PerspectiveCamera(this.baseFov, this.container.clientWidth / this.container.clientHeight, 0.05, Math.max(500, this.map.size * 3));
 
-    // The daylight edition reuses every building and collision surface but
-    // receives a warmer, stronger sun instead of nighttime city illumination.
-    const cityDay = this.map.biome === "city_day";
-    const hemi = new THREE.HemisphereLight(cityDay ? 0xe9f2ff : 0x9db4c0, cityDay ? 0x887b65 : 0x202830, (cityDay ? 1.05 : 0.9) * theme.ambient);
+    const hemi = new THREE.HemisphereLight(this.lighting.hemiSkyHex, this.lighting.hemiGroundHex, this.lighting.hemiIntensity);
     this.hemiLight = hemi;
     this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(cityDay ? 0xffedcf : 0xffffff, cityDay ? 2.0 : 1.4);
+    const dir = new THREE.DirectionalLight(this.lighting.dirHex, this.lighting.dirIntensity);
     this.dirLight = dir;
-    dir.position.set(30, 50, 20);
+    dir.position.set(...this.lighting.dirPosition);
     dir.castShadow = true;
     const shadowSize=this.renderMode()==="quality"?2048:1024;
     dir.shadow.mapSize.set(shadowSize, shadowSize);
@@ -1779,9 +1783,69 @@ export class FPSEngine {
     dir.shadow.camera.far = 120;
     if (this.map.biome === "volcanic_castle") dir.shadow.bias = -.00035;
     this.scene.add(dir);
-    const fill = new THREE.DirectionalLight(cityDay ? 0xaad9ee : 0x4a6080, cityDay ? 0.65 : 0.4);
+    const fill = new THREE.DirectionalLight(this.lighting.fillHex, this.lighting.fillIntensity);
+    this.fillLight = fill;
     fill.position.set(-20, 20, -20);
     this.scene.add(fill);
+    this.syncNightStarfield(this.lighting.showStars);
+  }
+
+  private syncNightStarfield(show: boolean) {
+    if (!show) {
+      if (this.nightStars) {
+        this.scene.remove(this.nightStars);
+        this.nightStars.geometry.dispose();
+        (this.nightStars.material as THREE.Material).dispose();
+        this.nightStars = null;
+      }
+      return;
+    }
+    if (this.nightStars) return;
+    const count = 340;
+    const positions = new Float32Array(count * 3);
+    const radius = Math.max(180, this.map.size * 1.45);
+    let seed = 1337;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0xffffffff; };
+    for (let i = 0; i < count; i++) {
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(0.18 + rand() * 0.82); // upper sky hemisphere above horizon
+      positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+      positions[i * 3 + 1] = radius * Math.cos(phi);
+      positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xdbeafe, size: 1.65, sizeAttenuation: false, transparent: true, opacity: 0.72, fog: false, depthWrite: false });
+    this.nightStars = new THREE.Points(geo, mat);
+    this.scene.add(this.nightStars);
+  }
+
+  private applyTimeOfDay(next?: TimeOfDay) {
+    const resolved = normalizeTimeOfDay(next, this.map.id);
+    if (resolved === this.timeOfDay && this.lighting) return;
+    this.timeOfDay = resolved;
+    this.lighting = resolveMapLighting(this.map, resolved);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.set(this.lighting.skyColor);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.set(this.lighting.fogColor);
+      this.scene.fog.near = this.lighting.fogNear;
+      this.scene.fog.far = this.lighting.fogFar;
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(this.lighting.hemiSkyHex);
+      this.hemiLight.groundColor.setHex(this.lighting.hemiGroundHex);
+      this.hemiLight.intensity = this.lighting.hemiIntensity;
+    }
+    if (this.dirLight) {
+      this.dirLight.color.setHex(this.lighting.dirHex);
+      this.dirLight.intensity = this.lighting.dirIntensity;
+      this.dirLight.position.set(...this.lighting.dirPosition);
+    }
+    if (this.fillLight) {
+      this.fillLight.color.setHex(this.lighting.fillHex);
+      this.fillLight.intensity = this.lighting.fillIntensity;
+    }
+    this.syncNightStarfield(this.lighting.showStars);
   }
 
   private buildArena() {
@@ -3348,10 +3412,10 @@ export class FPSEngine {
       const strength=whiteoutIntensity(this.environmentTime)*whiteoutExposure(this.pos.x,this.pos.z);
       const nvg=this.aiming&&this.adsProgress>.5&&this.sightDef.overlay==="nvg";
       // NVG helps in snow, but never extends sight as far as thermal heat signatures.
-      this.scene.fog.near=THREE.MathUtils.lerp(this.map.theme.fogNear,nvg?16:9,strength);
-      this.scene.fog.far=THREE.MathUtils.lerp(this.map.theme.fogFar,nvg?82:42,strength);
+      this.scene.fog.near=THREE.MathUtils.lerp(this.lighting.fogNear,nvg?16:9,strength);
+      this.scene.fog.far=THREE.MathUtils.lerp(this.lighting.fogFar,nvg?82:42,strength);
       if(this.scene.background instanceof THREE.Color)
-        this.scene.background.set(this.map.theme.sky).lerp(new THREE.Color("#e2edf4"),strength*.48);
+        this.scene.background.set(this.lighting.skyColor).lerp(new THREE.Color(this.timeOfDay==="night"?"#2c3e55":"#e2edf4"),strength*.48);
       if(this.whiteoutSnow)updateWhiteoutSnow(this.whiteoutSnow,strength,this.environmentTime,this.pos.x,this.pos.y+2,this.pos.z);
     }
     const objects = this.map.environment ?? [];
@@ -9069,6 +9133,7 @@ export class FPSEngine {
         console.warn("[server error]", msg.message);
         break;
       case "roomJoined": {
+        if (msg.config.timeOfDay) this.applyTimeOfDay(msg.config.timeOfDay);
         this.operation=operationById(msg.config.operationId) ? createOperationState(msg.config.operationId!) : undefined;
         this.ctfResetDurationMs = ctfResetMs(msg.config.ctfFlagResetMs);
         // Same semantics as "joined" but for the room-lobby flow.
@@ -13020,8 +13085,8 @@ export class FPSEngine {
     // Thermal/NVG: brighten the scene lights while ADS with NVG; thermal uses a HUD overlay only.
     if (this.hemiLight && this.dirLight) {
       const isNvgAds = this.aiming && this.sightDef.overlay === "nvg";
-      const targetHemi = isNvgAds ? 2.4 : 0.9 * this.map.theme.ambient;
-      const targetDir = isNvgAds ? 2.6 : 1.4;
+      const targetHemi = isNvgAds ? 2.4 : this.lighting.hemiIntensity;
+      const targetDir = isNvgAds ? 2.6 : this.lighting.dirIntensity;
       this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 8);
       this.dirLight.intensity += (targetDir - this.dirLight.intensity) * Math.min(1, dt * 8);
     }
@@ -14324,7 +14389,7 @@ export class FPSEngine {
     const candidate = targetIsSelf ? selfCombatant : target;
     const candidateDist=candidate?Math.hypot(candidate.pos[0]-c.pos[0],candidate.pos[2]-c.pos[2]):Infinity;
     const tgt=!flashBlinded && candidate?.alive &&
-      candidateDist<=Math.min(botDetectionRange(ai.difficulty,w.category),
+      candidateDist<=Math.min(botDetectionRange(ai.difficulty,w.category)*timeOfDayBotVisionMultiplier(this.timeOfDay),
         this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity) &&
       this.hasLineOfSight([c.pos[0],c.pos[1]+PLAYER_HEIGHT/2,c.pos[2]],
         [candidate.pos[0],candidate.pos[1]+PLAYER_HEIGHT/2,candidate.pos[2]],candidate.id==="__operation_escort__")
@@ -14970,7 +15035,8 @@ export class FPSEngine {
       if(target?.alive)return target;
     }
     const awareness=this.operation?operationAwarenessMultiplier(this.operation):1;
-    const radius=Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness,
+    const nightVis=timeOfDayBotVisionMultiplier(this.timeOfDay);
+    const radius=Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness*nightVis,
       this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity);
     const escort=this.operationEscortTarget();
     const candidates = [...(this.actorIndex.size
@@ -14990,8 +15056,7 @@ export class FPSEngine {
       if (e.id === c.id || !e.alive || (this.opts.mode === "survival" && e.isBot)) continue;
       if (e.id!=="__operation_escort__"&&e.team === c.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
       const d = Math.hypot(e.pos[0] - c.pos[0], e.pos[2] - c.pos[2]);
-      if (d > Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness,
-        this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity)) continue;
+      if (d > radius) continue;
       const fromY = c.pos[1] + PLAYER_HEIGHT / 2;
       const toY = e.pos[1] + PLAYER_HEIGHT / 2;
       if (!this.hasLineOfSight([c.pos[0], fromY, c.pos[2]], [e.pos[0], toY, e.pos[2]],e.id==="__operation_escort__")) continue;

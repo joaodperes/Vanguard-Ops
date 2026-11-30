@@ -76,6 +76,9 @@ export interface RoomStatus {
   ready: string[];
 }
 
+import type { TimeOfDay } from "./time-of-day";
+export type { TimeOfDay } from "./time-of-day";
+
 export interface RoomSummary {
   id: string;
   name: string;
@@ -83,6 +86,7 @@ export interface RoomSummary {
   mode: GameMode;
   mapId: MapId;
   mapName: string;
+  timeOfDay?: TimeOfDay;
   teamSize: TeamSize;
   fillWithBots: boolean;
   hasPassword: boolean;
@@ -127,6 +131,7 @@ export interface CreateRoomConfig {
   survivalPlayers?: 1 | 2; // max human co-op partners, defaults to solo
   operationId?: string;
   survivalTier?: SurvivalTier; // default / hard / elite / nightmare
+  timeOfDay?: TimeOfDay;
 }
 
 // ---- Combat constants -------------------------------------------------------
@@ -1707,6 +1712,7 @@ export interface MatchConfig {
   denialScoreEnabled: boolean; // friendly tag recoveries earn a point when true
   operationId?: string;
   survivalTier?: SurvivalTier;
+  timeOfDay?: TimeOfDay;
 }
 
 export const DEFAULT_CONFIG = (mode: GameMode, botCount: number): MatchConfig => ({

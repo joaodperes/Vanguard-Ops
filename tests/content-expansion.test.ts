@@ -9,6 +9,7 @@ import { harbingerTuning } from "../src/lib/harbinger-drone";
 import { SHOP_ITEMS } from "../src/lib/shop-catalog";
 import { OPERATIONS } from "../src/lib/operations";
 import { totalXpForLevel, levelForXp, MAX_PLAYER_LEVEL } from "../src/lib/progression";
+import { defaultTimeOfDayForMap, normalizeTimeOfDay, resolveMapLighting, timeOfDayBotVisionMultiplier, NIGHT_BOT_VISION_MULTIPLIER } from "../src/lib/time-of-day";
 import { WEAPONS, ATTACHMENTS, ELITE_QUESTS, DAILY_CHALLENGE_POOL, WEEKLY_CHALLENGE_POOL } from "../src/lib/game-data";
 import weaponsJson from "../src/data/catalogs/weapons.json";
 
@@ -119,5 +120,38 @@ describe("content expansion invariants", () => {
       expect(DAILY_CHALLENGE_POOL.some((c) => c.mapId === mapId)).toBe(true);
       expect(WEEKLY_CHALLENGE_POOL.some((c) => c.mapId === mapId)).toBe(true);
     }
+  });
+
+  test("Day/Night lighting resolves cleanly for every map in both modes and trims night bot sight", () => {
+    expect(defaultTimeOfDayForMap("compound")).toBe("day");
+    expect(defaultTimeOfDayForMap("terminal")).toBe("day");
+    expect(defaultTimeOfDayForMap("arena_neon")).toBe("night");
+    expect(normalizeTimeOfDay("night", "compound")).toBe("night");
+    expect(normalizeTimeOfDay("day", "arena_neon")).toBe("day");
+    expect(normalizeTimeOfDay(undefined, "dustwater")).toBe("day");
+    expect(timeOfDayBotVisionMultiplier("day")).toBe(1);
+    expect(timeOfDayBotVisionMultiplier("night")).toBe(NIGHT_BOT_VISION_MULTIPLIER);
+    expect(NIGHT_BOT_VISION_MULTIPLIER).toBeLessThan(1);
+
+    for (const map of Object.values(MAPS)) {
+      const day = resolveMapLighting(map, "day");
+      const night = resolveMapLighting(map, "night");
+      expect(day.timeOfDay).toBe("day");
+      expect(night.timeOfDay).toBe("night");
+      expect(day.dirIntensity).toBeGreaterThan(night.dirIntensity);
+      expect(day.hemiIntensity).toBeGreaterThan(night.hemiIntensity);
+      expect(day.fogFar).toBeGreaterThan(day.fogNear);
+      expect(night.fogFar).toBeGreaterThan(night.fogNear);
+    }
+  });
+
+  test("weapon balance updates hold across Ghost-18, LMGs, Executioner DMR, and Tight Choke", () => {
+    const byId = new Map(WEAPONS.map((w) => [w.id, w]));
+    expect(byId.get("pistol_ghost")!.stats.minDamageMultiplier).toBeGreaterThanOrEqual(0.4);
+    expect(byId.get("lmg_light")!.stats.adsSpread).toBeLessThanOrEqual(0.004);
+    expect(byId.get("lmg_heavy")!.stats.adsSpread).toBeLessThanOrEqual(0.006);
+    expect(byId.get("dmr_heavy")!.stats.recoil).toBeLessThanOrEqual(1.4);
+    const choke = ATTACHMENTS.find((a) => a.id === "barrel_choke");
+    expect(choke?.effects.adsSpread).toBeLessThanOrEqual(-25);
   });
 });

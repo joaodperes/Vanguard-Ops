@@ -274,6 +274,7 @@ export default function Page() {
           scoreLimit={playConfig.scoreLimit}
           timeLimitMin={playConfig.timeLimit}
           mapId={playConfig.mapId}
+          timeOfDay={playConfig.timeOfDay}
           roomConnect={roomConnect}
           onMatchEnd={handleMatchEnd}
           onExitWithStats={handleMatchEnd}
