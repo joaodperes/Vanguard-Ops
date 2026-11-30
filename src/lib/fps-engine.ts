@@ -3629,6 +3629,127 @@ export class FPSEngine {
     return tex;
   }
 
+  /** Procedural first-person surface pattern matching each non-default weapon finish's art brief. */
+  private createWeaponSkinTexture(skin: { id: string; color: string; emissive?: string }): THREE.CanvasTexture | null {
+    if (skin.id === "default") return null;
+    if (skin.id === "carbon") return this.createCarbonTexture();
+    const canvas = document.createElement("canvas");
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext("2d")!;
+    const base = new THREE.Color(skin.color);
+    const bright = base.clone().lerp(new THREE.Color(0xffffff), 0.22);
+    const dark = base.clone().multiplyScalar(0.55);
+    const accent = skin.emissive ? new THREE.Color(skin.emissive) : bright.clone().lerp(new THREE.Color(0xffffff), 0.35);
+
+    const fillBase = `#${bright.getHexString()}`;
+    const fillDark = `#${dark.getHexString()}`;
+    const fillAccent = `#${accent.getHexString()}`;
+
+    if (skin.id === "shop_void" || skin.id === "shop_voltage" || skin.id === "shop_royal" || skin.id === "neon") {
+      // Glowing geometric circuit traces over dark metallic plates
+      ctx.fillStyle = fillDark; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = fillBase;
+      for (let y = 0; y < 256; y += 64) for (let x = 0; x < 256; x += 64) {
+        ctx.fillRect(x + 2, y + 2, 60, 60);
+      }
+      ctx.strokeStyle = fillAccent; ctx.lineWidth = 2.5;
+      const traces: [number, number, number, number, number, number][] = [
+        [0, 32, 84, 32, 116, 64], [116, 64, 256, 64, 256, 64],
+        [0, 148, 52, 148, 92, 108], [92, 108, 188, 108, 224, 144],
+        [44, 0, 44, 92, 76, 124], [172, 0, 172, 68, 204, 100],
+        [128, 144, 128, 212, 168, 256], [28, 220, 104, 220, 136, 188],
+      ];
+      for (const [x0, y0, x1, y1, x2, y2] of traces) {
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.fillStyle = fillAccent;
+        ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (skin.id === "inferno" || skin.id === "shop_emberline") {
+      // Forged volcanic charcoal plates with molten glowing ember veins
+      ctx.fillStyle = fillDark; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = fillBase;
+      for (let i = 0; i < 18; i++) {
+        const px = (i * 53) % 256, py = (i * 89) % 256;
+        ctx.fillRect(px - 22, py - 14, 44, 28);
+      }
+      ctx.strokeStyle = fillAccent; ctx.lineWidth = 3.2;
+      const veins: [number, number][][] = [
+        [[0, 42], [46, 64], [92, 52], [146, 98], [204, 82], [256, 112]],
+        [[0, 168], [58, 142], [118, 178], [176, 152], [228, 198], [256, 184]],
+        [[72, 0], [88, 54], [64, 122], [108, 184], [84, 256]],
+        [[186, 0], [164, 76], [198, 138], [172, 210], [202, 256]],
+      ];
+      for (const pts of veins) {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+        ctx.stroke();
+      }
+    } else if (skin.id === "arctic" || skin.id === "shop_frostbite") {
+      // Crystalline glacier-shard splinter camo
+      ctx.fillStyle = fillBase; ctx.fillRect(0, 0, 256, 256);
+      const shards: [number, number, number, number, number, number, string][] = [
+        [0, 0, 112, 28, 54, 120, fillDark], [120, 0, 256, 44, 180, 110, fillAccent],
+        [40, 96, 168, 72, 124, 196, fillDark], [168, 108, 256, 142, 208, 240, fillDark],
+        [0, 160, 94, 186, 36, 256, fillAccent], [96, 196, 212, 188, 146, 256, fillAccent],
+      ];
+      for (const [x1, y1, x2, y2, x3, y3, col] of shards) {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath(); ctx.fill();
+      }
+    } else if (skin.id === "shop_aurora") {
+      // Iridescent polar ribbon gradient with soft cyan highlights
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, fillDark);
+      grad.addColorStop(0.35, fillBase);
+      grad.addColorStop(0.68, fillAccent);
+      grad.addColorStop(1, "#6366f1");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = 4;
+      for (let y = 24; y < 256; y += 44) {
+        ctx.beginPath();
+        for (let x = 0; x <= 256; x += 16) {
+          const wy = y + Math.sin((x / 256) * Math.PI * 2) * 14;
+          if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+    } else if (skin.id === "gold") {
+      // Brushed gilded receiver with warm metallic grain
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, "#b8861b");
+      grad.addColorStop(0.5, "#f3c95b");
+      grad.addColorStop(1, "#9b6d11");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = "rgba(255,244,196,0.25)"; ctx.lineWidth = 1.5;
+      for (let y = 0; y < 256; y += 6) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+      }
+    } else {
+      // Tactical anodized micro-hex plate for crimson, emerald, dune, cobalt alloy, etc.
+      ctx.fillStyle = fillBase; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = fillDark; ctx.lineWidth = 2;
+      const step = 32;
+      for (let row = 0; row < 10; row++) {
+        for (let col = 0; col < 10; col++) {
+          const cx = col * step + (row % 2 ? step / 2 : 0);
+          const cy = row * (step * 0.86);
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (Math.PI / 3) * i + Math.PI / 6;
+            const hx = cx + Math.cos(a) * 14, hy = cy + Math.sin(a) * 14;
+            if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath(); ctx.stroke();
+        }
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2); tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private buildViewmodel() {
     // Direct rebuilds supersede pending visual handoffs.
     this.swapViewmodelPending = false;
@@ -3678,9 +3799,9 @@ export class FPSEngine {
     // dark without an environment map. We fake shading by using a lighter main colour
     // and darker accent parts.
     const baseCol = new THREE.Color(skin.color);
-    // Lighten the base colour toward a mid steel-grey so the weapon reads against any
-    // background (the raw skin colour #2b2f36 is too dark to see in-game).
-    let lightCol = this.weaponId===ORBITAL_REAPER_ID?new THREE.Color(0xb578ff):baseCol.clone().lerp(new THREE.Color(0xaab4c0), skin.id === "gold" ? 0.16 : 0.7);
+    // Lighten the base colour just enough to read cleanly against dark/bright map backdrops
+    // without washing out unlocked weapon finishes.
+    let lightCol = this.weaponId===ORBITAL_REAPER_ID?new THREE.Color(0xb578ff):baseCol.clone().lerp(new THREE.Color(0xaab4c0), skin.id === "default" ? 0.55 : skin.id === "gold" ? 0.14 : 0.28);
     // ---- Per-weapon body tint (Issue 7 + Issue c round 2) ----
     // Each weapon gets a VIBRANT unique hue so the player can tell at a glance
     // which weapon they're holding, even within the same category. Previously the
@@ -3758,25 +3879,29 @@ export class FPSEngine {
     this.weaponMat = new THREE.MeshBasicMaterial({
       color: lightCol,
     }) as unknown as THREE.MeshStandardMaterial; // keep type for muzzle flash tinting
-    if (skin.id === "carbon") {
-      this.prestigeTexture = this.createCarbonTexture();
-      const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
-      material.map = this.prestigeTexture;
-      material.color.set(0xffffff);
-      material.needsUpdate = true;
+    if (!skin.prestige && !isDefaultSkin && !selectedWonderFinish) {
+      const skinTex = this.createWeaponSkinTexture(skin);
+      if (skinTex) {
+        this.prestigeTexture = skinTex;
+        const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
+        material.map = skinTex;
+        material.color.set(0xffffff);
+        material.needsUpdate = true;
+      }
     }
     if (skin.prestige || (["wonder_singularity","wonder_stormweaver"].includes(this.weaponId) && isDefaultSkin&&!selectedWonderFinish)) {
       // Only explicitly selected Prestige skins override an existing cosmetic.
       // Event Horizon defaults to the Eventide cosmic pattern; explicit skins
       // take precedence. Hellfire stays red/orange instead of toxic green.
+      this.prestigeTexture?.dispose();
       this.prestigeTexture = this.createPrestigeTexture(skin.prestige ?? "cosmic");
       const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
       material.map = this.prestigeTexture;
       material.color.set(0xffffff);
       material.needsUpdate = true;
     }
-    if (emissiveCol && !skin.prestige) {
-      // For glowing skins, tint the basic material toward the emissive colour.
+    if (emissiveCol && !skin.prestige && !this.prestigeTexture) {
+      // For glowing skins without a procedural pattern, tint toward the emissive colour.
       (this.weaponMat as unknown as THREE.MeshBasicMaterial).color.lerp(emissiveCol, 0.4);
     }
     // Wonder-only cosmetics override ordinary camos on the receiver and barrel.

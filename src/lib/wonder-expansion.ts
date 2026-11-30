@@ -57,6 +57,7 @@ const modules:WonderModule[]=[
   {"id":"emergency_ejection","wonderWeaponId":"wonder_juggernaut","name":"Emergency Ejection","description":"Keep at least 30 health on safe ejection, but mech operation ends 20% sooner.","cost":2,"durationMul":0.8},
   {"id":"silent_survey","wonderWeaponId":"wonder_harbinger","name":"Silent Survey","description":"Drone scans 25% farther, but its rounds deal 35% less damage.","cost":1,"scanMul":1.25,"damageMul":0.65},
   {"id":"hunter_killer","wonderWeaponId":"wonder_harbinger","name":"Hunter-Killer","description":"Drone rounds hit 40% harder but scan and firing radii shrink 25%.","cost":1,"scanMul":0.75,"damageMul":1.4},
+  {"id":"extended_loiter","wonderWeaponId":"wonder_harbinger","name":"Extended Loiter","description":"Reinforced drone airframe lasts 40% longer with 35% more durability, but recharges 25% slower.","cost":1,"durationMul":1.4,"durabilityMul":1.35,"rechargeMul":1.25},
 ];
 export const WONDER_MODULES:readonly WonderModule[]=modules;
 export const wonderModulesFor=(wonderWeaponId:string)=>WONDER_MODULES.filter(m=>m.wonderWeaponId===wonderWeaponId);
