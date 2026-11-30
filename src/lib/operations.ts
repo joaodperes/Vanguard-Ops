@@ -185,7 +185,8 @@ export function tickOperation(s:OperationState,map:OperationMap,actors:readonly 
   if(living.some(a=>near(a.pos,n.escortPos!,7))){
    let remaining=2.6*delta;
    while(remaining>0.001&&n.escortPathIndex!<n.escortPath!.length){
-    const waypoint=n.escortPath![n.escortPathIndex!],dx=waypoint[0]-n.escortPos[0],dz=waypoint[2]-n.escortPos[2],distance=Math.hypot(dx,dz);
+    const waypoint=n.escortPath![n.escortPathIndex!];
+    const dx:number=waypoint[0]-n.escortPos[0],dz:number=waypoint[2]-n.escortPos[2],distance=Math.hypot(dx,dz);
     if(distance<.05){n.escortPathIndex!++;continue;}
     const step=Math.min(distance,remaining);n.escortPos=[n.escortPos[0]+dx/distance*step,n.escortPos[1]+(waypoint[1]-n.escortPos[1])*Math.min(1,step/Math.max(distance,.001)),n.escortPos[2]+dz/distance*step];
     n.escortYaw=Math.atan2(dx,dz);remaining-=step;if(step>=distance-.05)n.escortPathIndex!++;

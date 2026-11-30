@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { createElement, useEffect, useRef, useState, useCallback } from "react";
 import { io as ioClient, type Socket } from "socket.io-client";
 import { useGame } from "@/lib/game-store";
 import { waitForAttachmentSaves } from "@/lib/attachment-save-queue";
@@ -956,7 +956,6 @@ function RoomBrowser({
 function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
   const cfg = MATCH_MODES[room.mode];
   const mapDef = MAP_LIST.find((m) => m.id === room.mapId);
-  const MapGlyph = getMapIcon(room.mapId);
   const full = room.humans >= room.capacity;
   const Icon = room.operationId ? Swords : room.mode === "ffa" ? Users : (room.mode === "tdm" || room.mode === "killconfirmed" || room.mode === "ctf") ? Shield : room.mode === "gungame" ? Swords : Skull;
   const inLobby = room.state === "lobby";
@@ -992,7 +991,7 @@ function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] mb-3">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/40 border border-white/5 text-white/60">
-            <MapGlyph className="w-3 h-3" style={{ color: mapDef?.accentColor }} /> {contentLabel("map", mapDef?.id ?? room.mapId)}
+            {createElement(getMapIcon(room.mapId), { className: "w-3 h-3", style: { color: mapDef?.accentColor } })} {contentLabel("map", mapDef?.id ?? room.mapId)}
           </span>
           {room.operationId ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200">Operations campaign</span>

@@ -1,5 +1,5 @@
 "use client";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import {
   Bomb, Crosshair, Flame, Gauge, Hand, Layers, Radio, Shield,
   Skull, Sparkles, CircleDot, Target, Wrench, Zap, Disc3, ScanFace,
@@ -95,7 +95,7 @@ export function AttachmentIcon({ id, name, className = "h-3.5 w-3.5" }: IconProp
   return (
     <span className="inline-flex items-center" aria-hidden data-special-icon={resolved ?? "unknown"}
       style={{ color: attachmentGlyphColor(resolved) }}>
-      <Icon className={className} />
+      {createElement(Icon, { className })}
     </span>
   );
 }

@@ -1,4 +1,4 @@
-name: Validate syntax and file references
+name: Validate syntax, tests, and production build
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   validate:
-    name: TypeScript syntax and file references
+    name: Typecheck, lint, content, tests, TTK audit, and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,7 +30,13 @@ jobs:
         run: bun run db:generate
       - name: Validate TypeScript syntax and types
         run: bun run typecheck
+      - name: Run ESLint
+        run: bun run lint
       - name: Validate content and file references
         run: bun run content:validate
-      - name: Run smoke tests
+      - name: Run smoke and security tests
         run: bun run test:smoke
+      - name: Audit weapon TTK tables
+        run: bun scripts/audit-weapon-ttk.ts > /dev/null
+      - name: Build production Next.js bundle
+        run: bun run build

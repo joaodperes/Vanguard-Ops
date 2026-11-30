@@ -7937,7 +7937,7 @@ export class FPSEngine {
 
   private onServerMessage(msg: S2C) {
     switch (msg.t) {
-      case "joined":
+      case "joined": {
         this.selfId = msg.selfId;
         this.scoreLimit = msg.config.scoreLimit;
         this.configuredTimeLimitSec = msg.config.timeLimit;
@@ -7965,6 +7965,7 @@ export class FPSEngine {
           this.cameraFeetY=assignedSpawn[1];
         }
         break;
+      }
       case "clusterVolley":
         this.addClusterVolley({...msg.volley,launchedAt:gravityClientTime(msg.volley.launchedAt,msg.serverNow,Date.now())},false);
         break;
@@ -7973,7 +7974,7 @@ export class FPSEngine {
         // The next authoritative snapshot refreshes the same expiry.
         this.onlineBurning.set(msg.victimId,Date.now()+Math.max(0,msg.durationMs));
         break;
-      case "snapshot":
+      case "snapshot": {
         if(msg.droppedWeapons){
           const live=new Set(msg.droppedWeapons.map(d=>d.id));
           for(const drop of msg.droppedWeapons)this.addDroppedWeapon(drop.id,drop.weaponId,drop.pos,drop.loadout,drop.expiresAt);
@@ -8245,6 +8246,7 @@ export class FPSEngine {
           }
         }
         break;
+      }
       case "shieldBashPush":
         if(msg.victimId===this.selfId && this.alive){
           // The authoritative server collision-checked the shove. Apply it to
@@ -8882,7 +8884,7 @@ export class FPSEngine {
       case "error":
         console.warn("[server error]", msg.message);
         break;
-      case "roomJoined":
+      case "roomJoined": {
         this.operation=operationById(msg.config.operationId) ? createOperationState(msg.config.operationId!) : undefined;
         this.ctfResetDurationMs = ctfResetMs(msg.config.ctfFlagResetMs);
         // Same semantics as "joined" but for the room-lobby flow.
@@ -8916,6 +8918,7 @@ export class FPSEngine {
         this.emitLobbyState();
         console.log("[FPS] roomJoined:", msg.roomName, "team:", msg.team, "state:", msg.state, "host:", msg.isHost);
         break;
+      }
       case "lobbySnapshot":
         // Lobby roster update (join/leave). Refresh the overlay's player list.
         this.lobbyPlayers = msg.players;
@@ -8925,7 +8928,7 @@ export class FPSEngine {
         this.lobbyIsHost = msg.hostSocketId === this.selfId;
         this.emitLobbyState();
         break;
-      case "matchStarted":
+      case "matchStarted": {
         // A queued kit also applies when a fresh round starts before the player dies.
         if(this.pendingLoadout)this.equipQueuedLoadout();
         // Server transitioned the room from lobby → playing. Hide the lobby
@@ -9019,6 +9022,7 @@ export class FPSEngine {
         }
         this.emitLobbyState();
         break;
+      }
       case "roomError":
         console.warn("[room error]", msg.message);
         this.opts.onRoomError?.(msg.message);
@@ -9914,7 +9918,7 @@ export class FPSEngine {
       return;
     }
     if(kind==="cryo"){
-      const module=wonderModuleEffects(w.id,this.wonderModuleId),cosine=Math.cos(.20*module.radiusMul);
+      const mod=wonderModuleEffects(w.id,this.wonderModuleId),cosine=Math.cos(.20*mod.radiusMul);
       const end:Vec3=[origin[0]+dir[0]*this.eff.range,origin[1]+dir[1]*this.eff.range,origin[2]+dir[2]*this.eff.range];
       this.spawnWonderBeam(origin,end,"cryo");
       for(const target of enemies()){
@@ -9922,16 +9926,16 @@ export class FPSEngine {
         if(!wonderConeHit(origin,dir,point,this.eff.range,cosine)||!this.hasLineOfSight(origin,point))continue;
         this.applyDamageLocal(target,this.eff.damage,false,w.id);
         if(target.alive){
-          this.botCryoSlowUntil.set(target.id,performance.now()+CRYO_SLOW_MS*module.durationMul);
-          this.frozenUntil.set(target.id,performance.now()+CRYO_SLOW_MS*module.durationMul);
+          this.botCryoSlowUntil.set(target.id,performance.now()+CRYO_SLOW_MS*mod.durationMul);
+          this.frozenUntil.set(target.id,performance.now()+CRYO_SLOW_MS*mod.durationMul);
         }
       }
       return;
     }
     if(kind==="ricochet"){
-      const module=wonderModuleEffects(w.id,this.wonderModuleId);
+      const mod=wonderModuleEffects(w.id,this.wonderModuleId);
       const visited=new Set<string>();
-      for(const segment of ripperSegments(origin,dir,this.map.cover,this.eff.range,module.targets||4)){
+      for(const segment of ripperSegments(origin,dir,this.map.cover,this.eff.range,mod.targets||4)){
         const vector:Vec3=[segment.to[0]-segment.from[0],segment.to[1]-segment.from[1],segment.to[2]-segment.from[2]];
         const distance=Math.hypot(...vector);
         if(distance<.05)continue;

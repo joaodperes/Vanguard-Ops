@@ -86,14 +86,14 @@ export function validWonderModule(wonderWeaponId:string,moduleId:string):boolean
  return !moduleId||!!WONDER_MODULES.find(m=>m.id===moduleId&&m.wonderWeaponId===wonderWeaponId);
 }
 export function wonderModuleEffects(wonderWeaponId:string,moduleId?:string){
- const module=WONDER_MODULES.find(m=>m.id===moduleId&&m.wonderWeaponId===wonderWeaponId);
+ const mod=WONDER_MODULES.find(m=>m.id===moduleId&&m.wonderWeaponId===wonderWeaponId);
  return {
-  damageMul:module?.damageMul??1,radiusMul:module?.radiusMul??1,
-  rangeMul:module?.rangeMul??1,mobilityMul:module?.mobilityMul??1,
-  durationMul:module?.durationMul??1,rechargeMul:module?.rechargeMul??1,
-  targets:module?.targets??0,
-  pullMul:module?.pullMul??1,knockbackMul:module?.knockbackMul??1,
-  scanMul:module?.scanMul??1,chainMul:module?.chainMul??1,armMul:module?.armMul??1,durabilityMul:module?.durabilityMul??1,
+  damageMul:mod?.damageMul??1,radiusMul:mod?.radiusMul??1,
+  rangeMul:mod?.rangeMul??1,mobilityMul:mod?.mobilityMul??1,
+  durationMul:mod?.durationMul??1,rechargeMul:mod?.rechargeMul??1,
+  targets:mod?.targets??0,
+  pullMul:mod?.pullMul??1,knockbackMul:mod?.knockbackMul??1,
+  scanMul:mod?.scanMul??1,chainMul:mod?.chainMul??1,armMul:mod?.armMul??1,durabilityMul:mod?.durabilityMul??1,
  };
 }
 /** All prices and special-effect IDs live in the shared catalog, not client input. */

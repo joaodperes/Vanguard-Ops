@@ -1793,8 +1793,8 @@ function tickBulletSpitters(room: Room, now: number) {
       Math.hypot(a.pos[0]-turret.pos[0],a.pos[2]-turret.pos[2]) -
       Math.hypot(b.pos[0]-turret.pos[0],b.pos[2]-turret.pos[2]))[0];
     if (!target) continue;
-    const module=wonderModuleEffects("wonder_turret",room.loadouts.get(turret.ownerId)?.wonderModuleId);
-    turret.nextShotAt = now + TURRET_INTERVAL_MS/(module.damageMul>1?1.33:module.damageMul<1?.75:1);
+    const mod=wonderModuleEffects("wonder_turret",room.loadouts.get(turret.ownerId)?.wonderModuleId);
+    turret.nextShotAt = now + TURRET_INTERVAL_MS/(mod.damageMul>1?1.33:mod.damageMul<1?.75:1);
     io.to(room.id).emit("message", { t: "turretFired", id,
       target: [target.pos[0],target.pos[1]+PLAYER_HEIGHT/2,target.pos[2]] } as S2C);
     const turretOrigin:Vec3=[turret.pos[0],turret.pos[1]+TURRET_MUZZLE_HEIGHT,turret.pos[2]];
@@ -3591,19 +3591,19 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           return;
         }
       }
-      const module=weapon.wonder?wonderModuleEffects(weapon.id,room.loadouts.get(p.id)?.wonderModuleId):wonderModuleEffects("","");
+      const mod=weapon.wonder?wonderModuleEffects(weapon.id,room.loadouts.get(p.id)?.wonderModuleId):wonderModuleEffects("","");
       if (usesWonderCharges(weapon) && weapon.wonder) {
         const key = p.id + ":" + weapon.id;
         const state = room.wonderCharges.get(key) ?? drainedWonderCharges(weapon.wonder,now);
         room.wonderCharges.set(key,state);
         if(weapon.wonder.kind==="flame"){
-          const paid=spendHellfireFuelOnShot(state,{...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*module.rechargeMul},now,
+          const paid=spendHellfireFuelOnShot(state,{...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*mod.rechargeMul},now,
             room.hellfireUntil.get(p.id)??0,HELLFIRE_FUEL_STEP_MS);
           if(!paid)return;
           room.wonderCharges.set(key,paid.state);
           room.hellfireUntil.set(p.id,paid.paidThrough);
         }else{
-          const tunedRules={...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*module.rechargeMul};
+          const tunedRules={...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*mod.rechargeMul};
           const next=spendWonderCharge(state,tunedRules,now);
           if(!next)return;
           room.wonderCharges.set(key,next);
@@ -3686,7 +3686,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       if (room.mode === "gungame") attsForShot = { sight: null, barrel: null, grip: null, magazine: null };
       const baseEff = loadout && attsForShot ? computeEffectiveStats(weapon, attsForShot as Record<AttachmentSlot, string | null>) : weapon.stats;
 
-      const eff={...baseEff,damage:baseEff.damage*module.damageMul,range:baseEff.range*module.rangeMul};
+      const eff={...baseEff,damage:baseEff.damage*mod.damageMul,range:baseEff.range*mod.rangeMul};
       if(weapon.category!=="melee" && weapon.wonder?.kind!=="flame" && weapon.wonder?.kind!=="turret")
         publishBotNoise(room,{sourceId:p.id,pos:p.pos,at:now,kind:"gunshot",
           suppressed:attsForShot?.barrel==="barrel_suppressor"});
@@ -3776,18 +3776,18 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         return;
       }
       if(weapon.wonder?.kind==="chrono"){
-        const anchor={pos:[...p.pos] as Vec3,expiresAt:now+CHRONO_ANCHOR_MS*module.durationMul};
+        const anchor={pos:[...p.pos] as Vec3,expiresAt:now+CHRONO_ANCHOR_MS*mod.durationMul};
         room.chronoAnchors.set(p.id,anchor);
         io.to(room.id).emit("message",{t:"chronoAnchor",playerId:p.id,pos:anchor.pos,expiresAt:anchor.expiresAt} as S2C);
         return;
       }
       if(weapon.wonder?.kind==="decoy"){
-        const count=module.targets===2?2:1;
+        const count=mod.targets===2?2:1;
         for(let n=0;n<count;n++){
           const id=genId("phantom");
           const desired=phantomSpawnPosition(p.pos,p.yaw,n===1?1.5:0);
           const pos:Vec3=botMoveBlocked(room,p.pos,desired,p.pos[1])?[...p.pos]:desired;
-          const decoy={id,ownerId:p.id,pos,spawnPos:[...pos] as Vec3,yaw:p.yaw,createdAt:now,expiresAt:now+PHANTOM_DURATION_MS*module.durationMul,count};
+          const decoy={id,ownerId:p.id,pos,spawnPos:[...pos] as Vec3,yaw:p.yaw,createdAt:now,expiresAt:now+PHANTOM_DURATION_MS*mod.durationMul,count};
           room.phantomDecoys.set(id,decoy);
           io.to(room.id).emit("message",{t:"phantomDecoy",...decoy} as S2C);
         }
@@ -3814,7 +3814,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           if(!hasLineOfSight(room,[feet[0],feet[1]+1,feet[2]],[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
           applyDamage(room,p.id,target,eff.damage,false,weapon.id);
           if(!target.alive)continue;
-          const candidate=seismicPushPosition(feet,target.pos,4.5*module.knockbackMul);
+          const candidate=seismicPushPosition(feet,target.pos,4.5*mod.knockbackMul);
           if(!botMoveBlocked(room,target.pos,candidate,target.pos[1])){
             target.pos=clampToArena(room,candidate);room.actorIndex?.update(target);
             io.to(room.id).emit("message",{t:"shieldBashPush",victimId:target.id,pos:target.pos} as S2C);
@@ -3824,7 +3824,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         return;
       }
       if(weapon.wonder?.kind==="cryo"){
-        const range=eff.range,cosine=Math.cos(.20*module.radiusMul);
+        const range=eff.range,cosine=Math.cos(.20*mod.radiusMul);
         const end:Vec3=[msg.origin[0]+shotDir[0]*range,msg.origin[1]+shotDir[1]*range,msg.origin[2]+shotDir[2]*range];
         io.to(room.id).emit("message",{t:"wonderBeam",from:msg.origin,to:end,kind:"cryo"} as S2C);
         for(const target of allCombatantsWithEscort(room)){
@@ -3833,16 +3833,16 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           if(!wonderConeHit(msg.origin,shotDir,point,range,cosine)||!hasLineOfSight(room,msg.origin,point))continue;
           applyDamage(room,p.id,target,eff.damage,false,weapon.id);
           if(!target.alive)continue;
-          room.cryoSlowUntil.set(target.id,now+CRYO_SLOW_MS*module.durationMul);
+          room.cryoSlowUntil.set(target.id,now+CRYO_SLOW_MS*mod.durationMul);
           // All players see the ice coating, not only the slowed victim.
-          io.to(room.id).emit("message",{t:"wonderFrozen",victimId:target.id,durationMs:CRYO_SLOW_MS*module.durationMul} as S2C);
-          if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"cryo",durationMs:CRYO_SLOW_MS*module.durationMul} as S2C);
+          io.to(room.id).emit("message",{t:"wonderFrozen",victimId:target.id,durationMs:CRYO_SLOW_MS*mod.durationMul} as S2C);
+          if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"cryo",durationMs:CRYO_SLOW_MS*mod.durationMul} as S2C);
         }
         blastMaterialCover(room,end,2.2,eff.damage*.9,weapon.id);
         return;
       }
       if(weapon.wonder?.kind==="ricochet"){
-        const bounces=module.targets||4;
+        const bounces=mod.targets||4;
         const segments=ripperSegments(msg.origin,shotDir,room.map.cover,eff.range,bounces);
         const hitIds=new Set<string>();
         for(const segment of segments){
@@ -3879,7 +3879,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             (room.config.friendlyFire||room.mode==="ffa"||room.mode==="gungame"||c.team!==p.team)&&
             Math.hypot(c.pos[0]-msg.origin[0],c.pos[2]-msg.origin[2])<=eff.range&&
             hasLineOfSight(room,msg.origin,[c.pos[0],c.pos[1]+1.05,c.pos[2]]))
-          .slice(0,module.targets||SMART_MAX_TAGS);
+          .slice(0,mod.targets||SMART_MAX_TAGS);
         if(victims.length){
           for(const victim of victims){
             io.to(room.id).emit("message",{t:"wonderBeam",from:msg.origin,
@@ -3902,7 +3902,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         for(const victim of allCombatantsWithEscort(room)){
           if(victim.id===p.id||!victim.alive||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&victim.team===p.team))continue;
           const target:Vec3=[victim.pos[0],victim.pos[1]+1,victim.pos[2]];
-          if(wonderConeHit(msg.origin,dir,target,eff.range,Math.cos(70*Math.PI/180*module.radiusMul))&&
+          if(wonderConeHit(msg.origin,dir,target,eff.range,Math.cos(70*Math.PI/180*mod.radiusMul))&&
               Math.abs(target[1]-msg.origin[1])<=2.3&&hasLineOfSight(room,msg.origin,target))
             applyDamage(room,p.id,victim,eff.damage,false,weapon.id);
         }
@@ -3941,7 +3941,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
                 hits.set(victim.id,count+1);
               }
               if(!room.ended)serverStormChain(room,p.id,p.team,victim,
-                STORM_DIRECT_DAMAGE,Math.max(1,Math.floor(STORM_CHAIN_JUMPS*module.chainMul)),now,chains);
+                STORM_DIRECT_DAMAGE,Math.max(1,Math.floor(STORM_CHAIN_JUMPS*mod.chainMul)),now,chains);
             }
           }else{
             serverPlaceStormMine(room,p.id,p.team,
@@ -4000,8 +4000,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           // Resolve travel from the actual floor-safe point, not the unbounded ray distance.
           const id = genId("gravity");
           const activatesAt = now + gravityTravelMs(Math.hypot(impact[0] - msg.origin[0], impact[1] - msg.origin[1], impact[2] - msg.origin[2]));
-          const radius = weapon.wonder.radius*module.radiusMul;
-          const expiresAt = activatesAt + GRAVITY_WELL_DURATION_MS*module.durationMul;
+          const radius = weapon.wonder.radius*mod.radiusMul;
+          const expiresAt = activatesAt + GRAVITY_WELL_DURATION_MS*mod.durationMul;
           room.gravityWells.set(id, {
             ownerId: p.id, ownerTeam: p.team, weaponId: weapon.id, pos: impact,
             radius, damage: eff.damage, activatesAt, expiresAt,
@@ -4011,8 +4011,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             pos: impact, radius, activatesAt, expiresAt, serverNow:now,
           } as S2C);
         } else {
-        destroyTurretsNear(room, impact, projectileSplashRadius(weapon)*module.radiusMul);
-        const splashRadius = projectileSplashRadius(weapon)*module.radiusMul;
+        destroyTurretsNear(room, impact, projectileSplashRadius(weapon)*mod.radiusMul);
+        const splashRadius = projectileSplashRadius(weapon)*mod.radiusMul;
         // Rockets keep trajectory near misses, but blast LOS now starts
         // at the closest travelled point and cannot pass through hard cover.
         for (const e of allCombatantsWithEscort(room)) {

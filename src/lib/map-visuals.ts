@@ -153,7 +153,7 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
     // Slim 10x13 shopfronts and row homes follow OUTER district walls.
     // They are deliberately added after the large blocks, filling otherwise
     // empty 20m+ roadside gaps while retaining existing spawn clearance.
-    const microUses:NonNullable<MapProp["use"]>[]=["house","bakery","workshop","florist","cafe","house"];
+    const microUses:(typeof purposes)[number][]=["house","bakery","workshop","florist","cafe","house"];
     let fringeIndex=0;
     for(const r of plan.regions){
       const placement=(x:number,z:number)=>{

@@ -9,8 +9,10 @@ import {ownsOperativeSkin} from "@/lib/collection-ownership";
  * mesh builder in fps-engine. No fake player, network peer or dev cheat needed. */
 export function OperatorPreview({equippedId="default",previewId,ownedIds=[],level=1}:{equippedId?:string;previewId?:string;ownedIds?:readonly string[];level?:number}){
   const mount=useRef<HTMLDivElement>(null);
-  const [selected,setSelected]=useState(previewId??equippedId);
-  useEffect(()=>setSelected(previewId??equippedId),[equippedId,previewId]);
+  const propSelection=previewId??equippedId;
+  const [manual,setManual]=useState<{forProp:string;id:string}|null>(null);
+  const selected=manual?.forProp===propSelection?manual.id:propSelection;
+  const setSelected=(id:string)=>setManual({forProp:propSelection,id});
   useEffect(()=>{
     const host=mount.current;
     if(!host)return;
