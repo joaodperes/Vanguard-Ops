@@ -3461,7 +3461,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           (weapon.id==="rifle_burst"||weapon.id==="rifle_hydra");
         if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame"||weapon.disabled||weapon.id!==p.weaponId||(room.downed.has(p.id)&&msg.weaponId!==(room.loadouts.get(p.id)?.secondaryWeaponId??"pistol_side")))return;
         if(!validateShotRay(msg.origin,msg.dir,p.pos))return;
-        const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??1;
+        const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??2;
         if(remaining<=0)return;
         room.specialAmmo.set(key,remaining-1);p.lastShotAt=now;clearSpawnProtection(room,p);
         io.to(p.id).emit("message",{t:"specialAmmo",weaponId:weapon.id,attachmentId:expected,remaining:remaining-1} as S2C);
@@ -5171,16 +5171,16 @@ function applyLmgSuppression(room:Room,shooter:PlayerNet,origin:Vec3,dir:Vec3,ra
     if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!hasLineOfSight(room,origin,point))continue;
     const prev=room.suppressionProgress.get(target.id)??{value:0,lastAt:now};
     const decayed=Math.max(0,prev.value-Math.max(0,now-prev.lastAt)*.022);
-    const value=Math.min(100,decayed+17);
+    const value=Math.min(100,decayed+22);
     room.suppressionProgress.set(target.id,{value,lastAt:now});
     if(value>=100&&(room.suppressionUntil.get(target.id)??0)<=now){
-      const until=now+620;room.suppressionUntil.set(target.id,until);
+      const until=now+820;room.suppressionUntil.set(target.id,until);
       room.suppressionProgress.set(target.id,{value:0,lastAt:now});
-      if(target.isBot){const ai=room.bots.get(target.id)?.ai;if(ai)ai.nextShotAt=Math.max(ai.nextShotAt,now+260);}
-      else io.to(target.id).emit("message",{t:"suppressionStatus",durationMs:620} as S2C);
+      if(target.isBot){const ai=room.bots.get(target.id)?.ai;if(ai)ai.nextShotAt=Math.max(ai.nextShotAt,now+340);}
+      else io.to(target.id).emit("message",{t:"suppressionStatus",durationMs:820} as S2C);
       // No HUD gauge for suppression: the suppressed target itself carries the
       // visible cue, which is all the shooter needs to confirm the burst landed.
-      io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"stun",victimId:target.id,durationMs:620} as S2C);
+      io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"stun",victimId:target.id,durationMs:820} as S2C);
     }
   }
 }

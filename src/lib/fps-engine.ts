@@ -6808,7 +6808,7 @@ export class FPSEngine {
     }
   }
   private specialAmmoKey(weaponId:string,attachmentId:string){return weaponId+":"+attachmentId;}
-  private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??1;}
+  private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??2;}
   private specialAttachmentNames(){return this.equippedSpecialAttachments().map(a=>a.name);}
   private updateSpecialSmoke(now:number){
     for(const [id,cloud] of this.specialSmokeVisuals){
@@ -6940,12 +6940,12 @@ export class FPSEngine {
       const near=[origin[0]+seg[0]*t,origin[1]+seg[1]*t,origin[2]+seg[2]*t];
       if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!this.hasLineOfSight(origin,point))continue;
       const old=this.offlineSuppressionProgress.get(c.id)??{value:0,lastAt:now};
-      const value=Math.min(100,Math.max(0,old.value-(now-old.lastAt)*.022)+17);
+      const value=Math.min(100,Math.max(0,old.value-(now-old.lastAt)*.022)+22);
       this.offlineSuppressionProgress.set(c.id,{value,lastAt:now});
       if(value>=100&&(this.botSuppressionUntil.get(c.id)??0)<=now){
-        this.botSuppressionUntil.set(c.id,now+620);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
-        if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+260);
-        this.spawnTacticalStatusVisual(c.id,"stun",620);
+        this.botSuppressionUntil.set(c.id,now+820);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
+        if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+340);
+        this.spawnTacticalStatusVisual(c.id,"stun",820);
         suppressedAny=true;
       }
     }

@@ -27,7 +27,7 @@ export const FRONTIER_LOADOUTS: readonly {
     primary: "shotgun_br",
     secondary: "pistol_side",
     primaryAttachments: { sight: null, barrel: "barrel_choke", grip: null, magazine: "mag_shell_carrier" },
-    secondaryAttachments: { sight: "sight_laser", barrel: null, grip: null, magazine: null },
+    secondaryAttachments: { sight: null, barrel: null, grip: null, magazine: "mag_balanced" },
   },
   {
     id: "hunter",
@@ -56,6 +56,15 @@ export const FRONTIER_LOADOUTS: readonly {
     secondary: "pistol_magnum",
     primaryAttachments: { sight: "sight_hunter", barrel: "barrel_match", grip: null, magazine: null },
     secondaryAttachments: { sight: null, barrel: null, grip: null, magazine: "mag_balanced" },
+  },
+  {
+    id: "outlaw",
+    name: "Outlaw",
+    role: "Iron-sight en-bloc heavy rifle paired with a tuned frontier revolver",
+    primary: "dmr_heavy",
+    secondary: "pistol_bastion",
+    primaryAttachments: { sight: null, barrel: "barrel_heavy", grip: null, magazine: "mag_balanced" },
+    secondaryAttachments: { sight: null, barrel: "barrel_ported", grip: null, magazine: "mag_rev_match" },
   },
 ] as const;
 

@@ -653,7 +653,7 @@
     ],
     "effects": {
       "spread": -18,
-      "adsSpread": -16
+      "adsSpread": -26
     }
   },
   {
@@ -1467,7 +1467,7 @@
     "slot": "barrel",
     "unlockLevel": 28,
     "unlockCost": 900,
-    "description": "V toggles a single alternate explosive round (the under-barrel tube cants forward and its shell turns orange). One grenade per life; blast damage is reduced and the kill is credited to the Falcon SR with this attachment shown.",
+    "description": "V toggles alternate explosive rounds (the under-barrel tube cants forward and its shell turns orange). Two grenades per life; blast damage is reduced and kills are credited to the Falcon SR with this attachment shown.",
     "weaponCategories": [
       "assault"
     ],
@@ -1483,7 +1483,7 @@
     "slot": "barrel",
     "unlockLevel": 24,
     "unlockCost": 800,
-    "description": "V toggles a single smoke round. Launches a dense smoke cloud that blocks sightlines on both sides; one use per life.",
+    "description": "V toggles alternate smoke rounds. Launches dense smoke clouds that block sightlines on both sides; two rounds per life.",
     "weaponCategories": [
       "assault"
     ],

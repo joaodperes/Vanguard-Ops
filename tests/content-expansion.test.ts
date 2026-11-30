@@ -67,14 +67,28 @@ describe("content expansion invariants", () => {
     expect(isExplosiveDamageSource("rifle_ar", false)).toBe(false);
   });
 
-  test("Frontier has five presets including Marshal and kitted Breacher", () => {
-    expect(FRONTIER_LOADOUTS.length).toBe(5);
+  test("Frontier has six symmetric old-school presets with zero modern tech", () => {
+    expect(FRONTIER_LOADOUTS.length).toBe(6);
+    const forbiddenTech = new Set([
+      "sight_laser", "sight_red_dot", "sight_holo", "sight_acog", "sight_thermal",
+      "sight_nvg", "sight_compact_reflex", "sight_rangefinder", "sight_threat_reflex",
+      "sight_hybrid", "grip_laser", "barrel_cdp", "barrel_mgl_falcon", "barrel_smoke_launcher",
+    ]);
+    for (const kit of FRONTIER_LOADOUTS) {
+      for (const att of [...Object.values(kit.primaryAttachments), ...Object.values(kit.secondaryAttachments)]) {
+        if (att) expect(forbiddenTech.has(att)).toBe(false);
+      }
+    }
     const breacher = FRONTIER_LOADOUTS.find((l) => l.id === "breacher");
     const marshal = FRONTIER_LOADOUTS.find((l) => l.id === "marshal");
+    const outlaw = FRONTIER_LOADOUTS.find((l) => l.id === "outlaw");
     expect(breacher?.primaryAttachments.barrel).toBe("barrel_choke");
     expect(breacher?.primaryAttachments.magazine).toBe("mag_shell_carrier");
+    expect(breacher?.secondaryAttachments.sight).toBeNull();
     expect(marshal?.primary).toBe("dmr_scout");
     expect(marshal?.secondary).toBe("pistol_magnum");
+    expect(outlaw?.primary).toBe("dmr_heavy");
+    expect(outlaw?.secondary).toBe("pistol_bastion");
   });
 
   test("Harbinger has three modules and shop descriptions have no placeholders", () => {
