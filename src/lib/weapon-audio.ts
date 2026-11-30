@@ -1,4 +1,5 @@
 import { WEAPON_OUTPUT_SCALE, createOutputPeakGuard } from "./audio-mix";
+import { acquireSharedAudioContext, releaseSharedAudioContext } from "./shared-audio-context";
 
 /**
  * VANGUARD OPS – recorded CC0 firearm reports plus procedural layers.
@@ -428,7 +429,9 @@ export class WeaponAudio {
     if (this.disposed || typeof window === "undefined") return;
     if (!this.ctx) {
       try {
-        this.ctx = new AudioContext();
+        const ctx = acquireSharedAudioContext();
+        if (!ctx) return;
+        this.ctx = ctx;
         const compressor = this.ctx.createDynamicsCompressor();
         // Let the first 8 ms of the muzzle snap through before controlling
         // the louder blast/tail. Fast 1.5 ms compression erased the impact.
@@ -759,11 +762,14 @@ export class WeaponAudio {
 
   dispose(): void {
     this.disposed = true;
-    if (this.ctx) void this.ctx.close().catch(() => {});
+    const ctx = this.ctx;
+    try { this.output?.disconnect(); } catch {}
+    try { this.feedbackOutput?.disconnect(); } catch {}
     this.ctx = null;
     this.output = null;
     this.feedbackOutput = null;
     this.noiseBuffer = null;
     this.recordings = {};
+    releaseSharedAudioContext(ctx);
   }
 }

@@ -3,22 +3,13 @@ import {formatCredits} from "@/lib/format-credits";
 
 import { achievementTitle, achievementRequirement, titledDisplayName } from "@/lib/achievement-titles";
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useGame } from "@/lib/game-store";
 import { Auth } from "@/components/screens/Auth";
 import { MainMenu } from "@/components/screens/MainMenu";
 import { SiteNav } from "@/components/game/SiteNav";
-import { Operations } from "@/components/screens/Operations";
 import { saveAccountOperation } from "@/lib/operations-client";
-import { Play } from "@/components/screens/Play";
-import { Armory } from "@/components/screens/Armory";
-import { FiringRange } from "@/components/screens/FiringRange";
-import { Profile } from "@/components/screens/Profile";
-import { Shop } from "@/components/screens/Shop";
-import { Settings } from "@/components/screens/Settings";
-import { Results } from "@/components/screens/Results";
-import { Tutorial } from "@/components/screens/Tutorial";
 import { loadTutorialProgress, shouldOfferTutorial } from "@/lib/tutorial";
-import { GameCanvas } from "@/components/game/GameCanvas";
 import type { LoadoutWire } from "@/lib/game-protocol";
 import { perkById } from "@/lib/perks";
 import { isPrimaryWeaponCategory, weaponById } from "@/lib/game-data";
@@ -26,6 +17,23 @@ import type { MatchEndResult } from "@/lib/fps-engine";
 import { toast } from "sonner";
 
 import { releaseRoomSession, roomSend } from "@/lib/room-session";
+
+const ScreenLoading = () => (
+  <div className="min-h-[60vh] flex items-center justify-center text-white/50 text-sm tracking-widest uppercase">
+    Loading…
+  </div>
+);
+
+const Operations = dynamic(() => import("@/components/screens/Operations").then((m) => m.Operations), { ssr: false, loading: ScreenLoading });
+const Play = dynamic(() => import("@/components/screens/Play").then((m) => m.Play), { ssr: false, loading: ScreenLoading });
+const Armory = dynamic(() => import("@/components/screens/Armory").then((m) => m.Armory), { ssr: false, loading: ScreenLoading });
+const FiringRange = dynamic(() => import("@/components/screens/FiringRange").then((m) => m.FiringRange), { ssr: false, loading: ScreenLoading });
+const Profile = dynamic(() => import("@/components/screens/Profile").then((m) => m.Profile), { ssr: false, loading: ScreenLoading });
+const Shop = dynamic(() => import("@/components/screens/Shop").then((m) => m.Shop), { ssr: false, loading: ScreenLoading });
+const Settings = dynamic(() => import("@/components/screens/Settings").then((m) => m.Settings), { ssr: false, loading: ScreenLoading });
+const Results = dynamic(() => import("@/components/screens/Results").then((m) => m.Results), { ssr: false, loading: ScreenLoading });
+const Tutorial = dynamic(() => import("@/components/screens/Tutorial").then((m) => m.Tutorial), { ssr: false, loading: ScreenLoading });
+const GameCanvas = dynamic(() => import("@/components/game/GameCanvas").then((m) => m.GameCanvas), { ssr: false, loading: ScreenLoading });
 
 export default function Page() {
   const { screen, profile, refreshProfile, playerKey, playConfig, setScreen, setMatchResult, matchResult, authState, setSession, setAuthState, setPlayerKey, roomConnect, setRoomConnect } = useGame();
@@ -105,7 +113,10 @@ export default function Page() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          playerKey, kills: r.kills, deaths: r.deaths, headshots: r.headshots, assists:r.assists??0,
+          playerKey,
+          matchRunId: r.matchRunId,
+          onlineMatchToken: r.onlineMatchToken,
+          kills: r.kills, deaths: r.deaths, headshots: r.headshots, assists:r.assists??0,
           won: r.won, mode: r.mode, score: r.score,
           online: playConfig.online,
           completed: r.completed === true,

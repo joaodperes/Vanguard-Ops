@@ -459,6 +459,8 @@ export interface ScoreRow {
 
 export interface MatchEndResult {
   kills: number; deaths: number; headshots: number; assists?: number; won: boolean; score: number; mode: GameMode;
+  matchRunId?: string;
+  onlineMatchToken?: string;
   standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[];
   durationSec?: number;
   completed?: boolean; // natural finish or early exit
@@ -1204,6 +1206,26 @@ export class FPSEngine {
   private hasTimeLimit = true;
   private elapsedSeconds = 0;
   private matchEnded = false;
+  private readonly matchRunId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  private trackedRafs = new Set<number>();
+  private offlinePoisonDots: Array<{
+    attacker: Combatant;
+    victimId: string;
+    deathCount: number;
+    victimDeaths: number;
+    ticksRemaining: number;
+    nextTickInSec: number;
+  }> = [];
+  private scheduleTrackedRaf(cb: () => void): void {
+    if (this.disposed) return;
+    const handle = requestAnimationFrame(() => {
+      this.trackedRafs.delete(handle);
+      if (!this.disposed) cb();
+    });
+    this.trackedRafs.add(handle);
+  }
   private matchFinishingLabel: string | null = null;
   private finaleStartedAt = 0;
   private finaleDeathAges = new Map<string, number>();
@@ -6127,10 +6149,10 @@ export class FPSEngine {
         streak.position.copy(movement).multiplyScalar(-length*.5);
       }else streak.visible=false;
       last.copy(root.position);
-      if(age<durationMs)requestAnimationFrame(tick);
+      if(age<durationMs)this.scheduleTrackedRaf(tick);
       else {dispose();onImpact?.();}
     };
-    requestAnimationFrame(tick);
+    this.scheduleTrackedRaf(tick);
   }
 
   private spawnEquipmentVisual(pos: Vec3, color: number, burst = true) {
@@ -6541,6 +6563,7 @@ export class FPSEngine {
     // Treat a mid-match leave as a loss (the player didn't win by leaving).
     const won = false;
     return {
+      matchRunId: this.matchRunId,
       kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won,
       score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: false, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
@@ -7838,9 +7861,12 @@ export class FPSEngine {
     this.socket = this.opts.roomConnect ? acquireRoomSocket() : ioClient(socketUrl, {
       path: socketPath,
       transports: ["polling", "websocket"],
+      withCredentials: true,
       reconnection: true, reconnectionAttempts: 8, reconnectionDelay: 1000, timeout: 10000,
     });
-    if (typeof window !== "undefined") (window as any).__socket = this.socket;
+    if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
+      (window as any).__socket = this.socket;
+    }
     const listen = (event: string, listener: (...args: any[]) => void) => {
       this.socket.on(event, listener);
       this.socketCleanup.push(() => this.socket?.off(event, listener));
@@ -8849,7 +8875,7 @@ export class FPSEngine {
         }
         break;
       case "matchEnd":
-        this.finalizeMatch(msg.standings, msg.winnerTeam, msg.teamScores, msg.modeStats);
+        this.finalizeMatch(msg.standings, msg.winnerTeam, msg.teamScores, msg.modeStats, msg.onlineMatchToken);
         break;
       case "chat":
         break;
@@ -11523,11 +11549,12 @@ export class FPSEngine {
   }
 
   private deliverMatchEnd(result: MatchEndResult) {
-    this.matchFinishingLabel = result.won ? "VICTORY" : "MATCH COMPLETE";
+    const payload: MatchEndResult = { matchRunId: this.matchRunId, ...result };
+    this.matchFinishingLabel = payload.won ? "VICTORY" : "MATCH COMPLETE";
     this.emitHud(performance.now()); // Final standings are available before the results screen.
     this.finaleTimer = setTimeout(() => {
       this.finaleTimer = null;
-      if (!this.disposed) this.opts.onMatchEnd(result);
+      if (!this.disposed) this.opts.onMatchEnd(payload);
     }, MATCH_FINALE_DURATION_MS);
   }
 
@@ -11581,7 +11608,7 @@ export class FPSEngine {
     });
   }
 
-  private finalizeMatch(standings: any, winnerTeam: string | null, teamScores?: { red: number; blue: number }, modeStats?: MatchEndResult["modeStats"]) {
+  private finalizeMatch(standings: any, winnerTeam: string | null, teamScores?: { red: number; blue: number }, modeStats?: MatchEndResult["modeStats"], onlineMatchToken?: string) {
     if (this.matchEnded) return;
     // A score-limit matchEnd may arrive without another periodic snapshot.
     // Apply the server's definitive scores and each player's final K/D first.
@@ -11629,6 +11656,7 @@ export class FPSEngine {
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
+      onlineMatchToken,
       kills: me?.kills ?? this.kills, deaths: me?.deaths ?? this.deaths, headshots: this.headshots, assists:me?.assists??0, won: !!won,
       score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: true, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
@@ -12947,6 +12975,33 @@ export class FPSEngine {
     this.updateTacticalVisuals(now);
 
     if (!this.opts.online && !this.matchEnded) {
+      // Advance tick-driven offline poison DoTs so pause freezes them and dispose clears them cleanly.
+      if (this.offlinePoisonDots.length > 0) {
+        const remaining: typeof this.offlinePoisonDots = [];
+        for (const dot of this.offlinePoisonDots) {
+          dot.nextTickInSec -= dt;
+          while (dot.nextTickInSec <= 0 && dot.ticksRemaining > 0 && !this.matchEnded) {
+            dot.nextTickInSec += 0.5;
+            dot.ticksRemaining--;
+            if (dot.victimId === this.selfId) {
+              if (this.alive && this.deaths === dot.deathCount) {
+                this.takeDamage(2, dot.attacker.name, dot.attacker.team, false, "equipment_poison_dart", dot.attacker.pos);
+              } else {
+                dot.ticksRemaining = 0;
+              }
+            } else {
+              const victim = this.combatants.get(dot.victimId);
+              if (victim?.alive && victim.deaths === dot.victimDeaths) {
+                this.damageFromOfflineBotTactical(dot.attacker, victim, 2, "poison_dart");
+              } else {
+                dot.ticksRemaining = 0;
+              }
+            }
+          }
+          if (dot.ticksRemaining > 0) remaining.push(dot);
+        }
+        this.offlinePoisonDots = remaining;
+      }
       // Rebuild once, then keep positions current as each bot moves.
       this.actorIndex.rebuild(this.combatants.values());
       for (const c of this.combatants.values()) {
@@ -14625,17 +14680,14 @@ export class FPSEngine {
             this.spawnTacticalStatusVisual(nearest.c.id,"stun",TASER_ADS_BLOCK_MS);
           }
           if(def.type==="poison"&&nearest.c.alive){
-            const victimId=nearest.c.id,deathCount=this.deaths,victimDeaths=nearest.c.deaths;
-            for(let i=1;i<=9;i++)setTimeout(()=>{
-              if(this.disposed||this.matchEnded)return;
-              if(victimId===this.selfId){
-                if(this.alive&&this.deaths===deathCount)this.takeDamage(2,bot.name,bot.team,false,"equipment_poison_dart",bot.pos);
-              }else{
-                const victim=this.combatants.get(victimId);
-                if(victim?.alive && victim.deaths===victimDeaths)
-                  this.damageFromOfflineBotTactical(bot,victim,2,"poison_dart");
-              }
-            },i*500);
+            this.offlinePoisonDots.push({
+              attacker: bot,
+              victimId: nearest.c.id,
+              deathCount: this.deaths,
+              victimDeaths: nearest.c.deaths,
+              ticksRemaining: 9,
+              nextTickInSec: 0.5,
+            });
           }
         }
       }else{
@@ -15559,6 +15611,9 @@ export class FPSEngine {
     for(const id of [...this.ballisticDecals.keys()])this.hideBrokenBallisticCover(id);
     this.ballisticMeshes.clear();this.ballisticOriginals.clear();
     cancelAnimationFrame(this.raf);
+    for (const handle of this.trackedRafs) cancelAnimationFrame(handle);
+    this.trackedRafs.clear();
+    this.offlinePoisonDots = [];
     this.timer.dispose();
     window.removeEventListener("resize", this.onResize);
     for (const cleanup of this.socketCleanup.splice(0)) cleanup();
@@ -15634,6 +15689,32 @@ export class FPSEngine {
     }
     this.nvgScopePass?.dispose();
     this.nvgScopePass = null;
+    // Safety sweep: dispose any remaining GPU geometries/materials/textures
+    // still attached to the scene graph (map walls, combatants, decals, props).
+    const disposedGeoms = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    this.scene.traverse((obj) => {
+      const anyObj = obj as unknown as {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      if (anyObj.geometry && !disposedGeoms.has(anyObj.geometry)) {
+        disposedGeoms.add(anyObj.geometry);
+        anyObj.geometry.dispose();
+      }
+      if (anyObj.material) {
+        const mats = Array.isArray(anyObj.material) ? anyObj.material : [anyObj.material];
+        for (const m of mats) {
+          if (!m || disposedMats.has(m)) continue;
+          disposedMats.add(m);
+          for (const value of Object.values(m as unknown as Record<string, unknown>)) {
+            if (value instanceof THREE.Texture) value.dispose();
+          }
+          m.dispose();
+        }
+      }
+    });
+    this.scene.clear();
     this.renderer.dispose();
     // Promptly free the graphics context between matches and dev remounts.
     this.renderer.forceContextLoss();

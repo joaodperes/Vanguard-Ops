@@ -1,4 +1,5 @@
 import { EFFECTS_OUTPUT_BOOST, createOutputPeakGuard } from "./audio-mix";
+import { acquireSharedAudioContext, releaseSharedAudioContext } from "./shared-audio-context";
 
 // ============================================================================
 // VANGUARD OPS — Sound Manager
@@ -219,12 +220,13 @@ export class SoundManager {
     // here is fine, but we wait to actually create it on first use.
   }
 
-  /** Lazily create the AudioContext on first user gesture. */
+  /** Lazily acquire the shared AudioContext on first user gesture. */
   resume() {
     if (!this.ctx) {
       try {
-        const AC = (window.AudioContext || (window as any).webkitAudioContext) as typeof AudioContext;
-        this.ctx = new AC();
+        const ctx = acquireSharedAudioContext();
+        if (!ctx) return;
+        this.ctx = ctx;
         // Master scales footsteps and effects independently.
         this.outputGain = this.ctx.createGain();
         this.outputGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -1184,13 +1186,22 @@ export class SoundManager {
 
   dispose() {
     if (this.ctx) {
-      this.ctx.close().catch(() => {});
+      const ctx = this.ctx;
+      try { this.masterGain?.disconnect(); } catch {}
+      try { this.footstepGain?.disconnect(); } catch {}
+      try { this.outputGain?.disconnect(); } catch {}
+      try { this.outputBoost?.disconnect(); } catch {}
+      try { this.peakGuard?.disconnect(); } catch {}
+      try { this.convolver?.disconnect(); } catch {}
       this.ctx = null;
       this.masterGain = null;
       this.outputGain = null;
+      this.outputBoost = null;
+      this.peakGuard = null;
       this.footstepGain = null;
       this.noiseBuffer = null;
       this.convolver = null;
+      releaseSharedAudioContext(ctx);
     }
   }
 }
