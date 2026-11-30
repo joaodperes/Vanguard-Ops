@@ -4,7 +4,9 @@
       "sight_red_dot",
       "sight_holo",
       "sight_acog",
-      "sight_thermal"
+      "sight_thermal",
+      "sight_threat_reflex",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -37,7 +39,8 @@
       "sight_red_dot",
       "sight_holo",
       "sight_laser",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_threat_reflex"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -64,7 +67,8 @@
       "sight_laser",
       "sight_red_dot",
       "sight_holo",
-      "sight_compact_reflex"
+      "sight_compact_reflex",
+      "sight_threat_reflex"
     ],
     "barrel": [
       "barrel_choke",
@@ -93,7 +97,9 @@
       "sight_acog",
       "sight_hunter",
       "sight_thermal",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -121,7 +127,8 @@
       "sight_acog",
       "sight_hunter",
       "sight_thermal",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -149,7 +156,8 @@
       "sight_red_dot",
       "sight_holo",
       "sight_acog",
-      "sight_thermal"
+      "sight_thermal",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_compensator",
@@ -206,7 +214,8 @@
       "sight_red_dot",
       "sight_holo",
       "sight_laser",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_threat_reflex"
     ],
     "barrel": [
       "barrel_suppressor",

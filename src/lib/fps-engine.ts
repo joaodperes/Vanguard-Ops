@@ -392,6 +392,7 @@ export interface HudState {
   wonderSlotCooldownMs?: number;
   wonderSlotChargeTotalMs?: number;
   sightAttachmentId?: string | null;
+  aimDistanceMeters?: number | null;
   wonderShieldHp?: number;
   wonderShieldRechargeMs?: number;
   mechArmor?:number;
@@ -3698,6 +3699,8 @@ export class FPSEngine {
         rifle_dm: 0x4a2a1a,       // warm brown (battle rifle)
         rifle_burst: 0x1a3a4a,    // teal
         rifle_heavy: 0x3a1a1a,    // dark red
+        rifle_falcon: 0x4b5842,   // olive-drab marksman chassis
+        rifle_hydra: 0x2a4d5c,    // twin-barrel slate-cyan
         smg_kp: 0x1a3a2a,         // dark teal
         smg_vector: 0x2a1a3a,     // dark purple
         smg_compact: 0x2a3a1a,    // olive
@@ -3705,16 +3708,23 @@ export class FPSEngine {
         shotgun_auto: 0x1a1a1a,   // matte black
         shotgun_combat: 0x1a2a2a, // gunmetal
         pistol_side: 0x2a2a2a,    // dark grey
+        pistol_ghost: 0x23303d,   // tactical blue-black
         pistol_magnum: 0x5a3a1a,  // gold-brown (revolver)
         pistol_bastion: 0x3a3531, // heavy satin gunmetal: bronze cylinder and grip details stand out
         pistol_burst: 0x1a2a3a,   // blue-grey
         pistol_machine: 0x3a1a1a, // dark red
+        pdw_mamba: 0x2f4b38,      // venom green-slate
+        pdw_sentinel: 0x3f4352,   // anodized charcoal-indigo
         dmr_scout: 0x1a3a1a,      // dark green
         dmr_heavy: 0x1a1a2a,      // dark indigo
+        dmr_cyclone: 0x2c4a52,    // storm teal
+        dmr_whisper: 0x2e2e36,    // matte suppressor charcoal
         lmg_hv: 0x3a2a2a,         // dark warm grey
         lmg_light: 0x1a2a1a,      // military green
+        lmg_heavy: 0x4b3528,      // forged bronze-iron
         sniper_lr: 0x0a1a2a,      // dark blue-black
         sniper_scout: 0x1a2a2a,   // grey-blue (lighter than Longshot)
+        sniper_heavy: 0x3b2c2a,   // heavy anti-materiel oxide
         launcher_rocket: 0x2a3a1a,// olive green
         launcher_breach: 0x4d4034, // steel brown
         launcher_swarm: 0x364753,  // gunmetal blue
@@ -3723,6 +3733,17 @@ export class FPSEngine {
         wonder_hellfire: 0xe54512,
         wonder_singularity: 0x302164,
         wonder_turret: 0x4d565c,
+        wonder_stormweaver: 0x2a6a8e, // arc-storm cobalt
+        wonder_cluster: 0x8a4522,     // ordnance amber-rust
+        wonder_riot_shield: 0x354659, // reinforced tactical steel
+        wonder_phasebreaker: 0x1f7688,// railgun plasma cyan
+        wonder_chrono: 0x5c4a8a,      // chronometric violet
+        wonder_seismic: 0x7c4f2b,     // tectonic bronze
+        wonder_phantom: 0x2e3b5c,     // holo-decoy twilight
+        wonder_whiteout: 0x7ab4cc,    // cryo-glacier blue
+        wonder_ripper: 0x8b2e3b,      // sawblade crimson-steel
+        wonder_juggernaut: 0x525b66,  // exo-mech titanium
+        wonder_harbinger: 0x3c5268,   // tactical drone slate-blue
       };
       const tint = weaponTints[this.weaponId];
       if (tint !== undefined) {
@@ -3907,10 +3928,10 @@ export class FPSEngine {
       const st = this.sightDef.type;
       const sightAttachmentId = currentAtts.sight;
       let bastionFront:THREE.Mesh | null=null;
-      if (st === "acog" || st === "hunter" || st === "thermal" || st === "nvg" || st === "sniper_scope") {
+      if (st === "acog" || st === "hunter" || st === "thermal" || st === "nvg" || st === "sniper_scope" || st === "rangefinder" || st === "hybrid") {
         // Magnified tube scope
-        const tubeLen = (st === "hunter" || st === "sniper_scope") ? 0.16 : 0.12;
-        const tubeRad = (st === "hunter" || st === "sniper_scope") ? 0.045 : 0.04;
+        const tubeLen = (st === "hunter" || st === "sniper_scope" || st === "rangefinder") ? 0.16 : 0.12;
+        const tubeRad = (st === "hunter" || st === "sniper_scope" || st === "rangefinder") ? 0.045 : 0.04;
         const scope = new THREE.Mesh(new THREE.CylinderGeometry(tubeRad, tubeRad, tubeLen, 16, 1, true), accentMat);
         scope.rotation.x = Math.PI / 2;
         scopeGroup.add(scope);
@@ -3928,7 +3949,7 @@ export class FPSEngine {
         const mount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.04), accentMat);
         mount.position.y = -tubeRad;
         scopeGroup.add(mount);
-      } else if (st === "red_dot" || st === "holo") {
+      } else if (st === "red_dot" || st === "holo" || st === "threat_reflex") {
         // Reflex optics are distinct physical attachments, not screen-space lens
         // pictures. Their housings, windows and mounts inherit the weapon ADS pose.
         const compactReflex = sightAttachmentId === "sight_compact_reflex";
@@ -4657,7 +4678,8 @@ export class FPSEngine {
     const visualWeaponId = this.viewmodelWeaponId || this.weaponId;
     const wDef = weaponById(visualWeaponId);
     const isMagnifiedSight = this.sightDef.type === "acog" || this.sightDef.type === "hunter" ||
-      this.sightDef.type === "thermal" || this.sightDef.type === "nvg" || this.sightDef.type === "sniper_scope";
+      this.sightDef.type === "thermal" || this.sightDef.type === "nvg" || this.sightDef.type === "sniper_scope" ||
+      this.sightDef.type === "rangefinder" || this.sightDef.type === "hybrid";
     // A sniper using iron sights must use the same close, unobstructed iron-sight
     // framing as other weapons. The old category-only check retained the scope
     // camera distance after the Hunting Rifle's default scope was replaced.
@@ -15101,6 +15123,26 @@ export class FPSEngine {
       [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z], point));
   }
 
+  private measureRangefinderDistance(): number | null {
+    if (!this.alive || !this.aiming || this.adsProgress <= 0.5 || this.sightDef.overlay !== "rangefinder") return null;
+    const eye: Vec3 = [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z];
+    const cp = Math.cos(this.pitch);
+    const dir: Vec3 = [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp];
+    const maxRange = 240;
+    let best = closestCoverHit(this.coverForRay(eye, dir, maxRange), eye, dir, maxRange, rayBox)?.distance ?? maxRange;
+    if (dir[1] < -0.005) {
+      const groundT = (0 - eye[1]) / dir[1];
+      if (groundT > 0.2 && groundT < best) best = groundT;
+    }
+    for (const c of this.combatants.values()) {
+      if (!c.alive || c.id === this.selfId) continue;
+      const center: Vec3 = [c.pos[0], c.pos[1] + PLAYER_HEIGHT / 2, c.pos[2]];
+      const hit = rayCapsule(eye, dir, center, PLAYER_RADIUS, PLAYER_HEIGHT);
+      if (hit && hit.t > 0.2 && hit.t < best) best = hit.t;
+    }
+    return best < maxRange ? Math.round(best * 10) / 10 : null;
+  }
+
   private emitHud(now: number) {
     const orbitalWarning=this.orbitalSnapshotSeen
       ?orbitalServerWarning(this.map,this.opts.online,this.orbitalServerVersion)
@@ -15333,6 +15375,7 @@ export class FPSEngine {
       aiming: this.aiming,
       sightType: weaponById(this.weaponId).category === "melee" ? "iron" : this.sightDef.type,
       sightAttachmentId: this.getCurrentAttachments().sight,
+      aimDistanceMeters: this.measureRangefinderDistance(),
       adsProgress: weaponById(this.weaponId).category === "melee" ? 0 : this.adsProgress,
       // `scoped` is true only when the player is meaningfully ADS-ing with a
       // sniper-class weapon (adsProgress past ~50% so the scope has actually

@@ -106,8 +106,8 @@
       "ventSeconds": 1.35
     },
     "stats": {
-      "damage": 27,
-      "fireRate": 9,
+      "damage": 28,
+      "fireRate": 9.5,
       "magSize": 100,
       "reloadTime": 1.25,
       "spread": 0.014,
@@ -367,8 +367,8 @@
     "unlockCost": 0,
     "description": "Balanced full-auto rifle. Reliable in any engagement.",
     "stats": {
-      "damage": 35,
-      "fireRate": 9,
+      "damage": 33,
+      "fireRate": 10,
       "magSize": 24,
       "reloadTime": 2.2,
       "spread": 0.012,
@@ -679,18 +679,18 @@
     "unlockCost": 0,
     "description": "Point-blank finishing knife: deadly in one stab but only at touching distance.",
     "stats": {
-      "damage": 105,
-      "fireRate": 2,
+      "damage": 65,
+      "fireRate": 2.35,
       "magSize": 1,
       "reloadTime": 0,
       "spread": 0,
       "adsSpread": 0,
       "recoil": 0,
-      "range": 1.25,
+      "range": 1.35,
       "adsTime": 0,
-      "moveSpeed": 1.1,
+      "moveSpeed": 1.15,
       "auto": false,
-      "headshotMult": 2
+      "headshotMult": 1.8
     },
     "attachments": []
   },
@@ -726,18 +726,18 @@
     "unlockCost": 600,
     "description": "Longer-reaching vertical slash: two deliberate hits to eliminate an unarmored target.",
     "stats": {
-      "damage": 58,
-      "fireRate": 1.72,
+      "damage": 100,
+      "fireRate": 1.35,
       "magSize": 1,
       "reloadTime": 0,
       "spread": 0,
       "adsSpread": 0,
       "recoil": 0,
-      "range": 1.6,
+      "range": 1.65,
       "adsTime": 0,
-      "moveSpeed": 1.15,
+      "moveSpeed": 1.06,
       "auto": false,
-      "headshotMult": 1.8
+      "headshotMult": 1.5
     },
     "attachments": []
   },
@@ -831,7 +831,7 @@
     "id": "launcher_rocket",
     "name": "RL-7 Rocket Launcher",
     "category": "launcher",
-    "unlockLevel": 39,
+    "unlockLevel": 18,
     "unlockCost": 4000,
     "description": "High direct-hit damage, very tight 1.9m impact blast. Precision beats crowd clearing.",
     "stats": {
@@ -869,16 +869,16 @@
     "unlockCost": 500,
     "description": "Lightweight bolt-action rifle with optional optics and no factory scope. Each shot requires a full bolt cycle to eject the spent casing before firing again. A precise headshot is lethal; body shots deal 95 damage and require a follow-up hit. No body penetration and very limited cover penetration.",
     "stats": {
-      "damage": 95,
-      "fireRate": 0.75,
+      "damage": 90,
+      "fireRate": 0.95,
       "magSize": 5,
       "reloadTime": 2.6,
       "spread": 0.002,
       "adsSpread": 0,
       "recoil": 1.8,
       "range": 112,
-      "adsTime": 0.45,
-      "moveSpeed": 0.82,
+      "adsTime": 0.34,
+      "moveSpeed": 0.88,
       "auto": false,
       "headshotMult": 2,
       "falloffEndMultiplier": 1.85,
@@ -929,7 +929,7 @@
     "description": "Heavy battle rifle. High damage per shot, slower fire rate, punishing recoil.",
     "stats": {
       "damage": 48,
-      "fireRate": 6,
+      "fireRate": 6.8,
       "magSize": 24,
       "reloadTime": 2.8,
       "spread": 0.01,
@@ -1298,7 +1298,7 @@
         "maxTargets": 2,
         "damageRetention": 0.4
       },
-      "headshotMult": 1.4,
+      "headshotMult": 1.45,
       "falloffEndMultiplier": 1.9,
       "minDamageMultiplier": 0.55,
       "coverPenetration": 2.2
@@ -1376,7 +1376,7 @@
     "id": "launcher_breach",
     "name": "Breach-2",
     "category": "launcher",
-    "unlockLevel": 30,
+    "unlockLevel": 26,
     "unlockCost": 2000,
     "description": "Twin-shot launcher with a 2.9m blast wider than RL-7 but deliberately below one-hit-kill damage, even on direct impact.",
     "explosive": {
@@ -1409,7 +1409,7 @@
     "id": "launcher_swarm",
     "name": "Swarm-3",
     "category": "launcher",
-    "unlockLevel": 34,
+    "unlockLevel": 35,
     "unlockCost": 3000,
     "description": "Three unguided micro-rockets with wide fragmentation shockwaves. More reliable crowd control, lower single-target burst than RL-7.",
     "explosive": {

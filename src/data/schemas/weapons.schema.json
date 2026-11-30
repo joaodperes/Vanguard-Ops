@@ -188,7 +188,10 @@
           "thermal",
           "nvg",
           "laser",
-          "sniper_scope"
+          "sniper_scope",
+          "rangefinder",
+          "threat_reflex",
+          "hybrid"
         ]
       },
       "explosive": {

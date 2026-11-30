@@ -13,7 +13,7 @@ export function adsClearance(
   weapon:Pick<WeaponDef,"id"|"category"|"wonder">,
   sight:SightType,receiverHeight=.18,
 ):AdsClearance {
-  const magnified=["acog","hunter","thermal","nvg","sniper_scope"].includes(sight);
+  const magnified=["acog","hunter","thermal","nvg","sniper_scope","rangefinder","hybrid"].includes(sight);
   const oversized=["crossbow_reclaimer","rifle_hydra","launcher_rocket",
     "launcher_swarm","launcher_breach"].includes(weapon.id) ||
     ["launcher","lmg"].includes(weapon.category);

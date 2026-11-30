@@ -21,7 +21,7 @@ export const cssColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 
 /** Gameplay identity vocabularies shared by TypeScript consumers and validators. */
-export const SIGHT_TYPES = ["iron","red_dot","holo","acog","hunter","thermal","nvg","laser","sniper_scope"] as const;
+export const SIGHT_TYPES = ["iron","red_dot","holo","acog","hunter","thermal","nvg","laser","sniper_scope","rangefinder","threat_reflex","hybrid"] as const;
 export const WEAPON_CONDITION_METRICS = [
   "bare_kills","fully_equipped_kills","ads_kills","hipfire_kills",
   "airborne_kills","close_range_kills","long_range_kills","multikill_kills",
@@ -158,11 +158,11 @@ export const achievement = z.strictObject({
 });
 export const sight = z.strictObject({
   type: z.enum(SIGHT_TYPES), name: label, zoom: pos,
-  reticle: z.enum(["iron","dot","holo","chevron","mildot","thermal","nvg","laser"]),
+  reticle: z.enum(["iron","dot","holo","chevron","mildot","thermal","nvg","laser","rangefinder","threat_reflex","hybrid"]),
   adsFovReduction: num, adsSensMul: pos, description: label,
   // Optics can impose minimum absolute dispersion, including on zero-spread sniper rifles.
   adsSpreadFloor: num.nonnegative().optional(),
-  overlay: z.enum(["thermal","nvg","laser"]).optional(),
+  overlay: z.enum(["thermal","nvg","laser","rangefinder"]).optional(),
 });
 
 

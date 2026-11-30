@@ -248,7 +248,7 @@
     "slot": "barrel",
     "unlockLevel": 8,
     "unlockCost": 250,
-    "description": "Reduces muzzle climb and slightly tightens hipfire, but adds aiming weight.",
+    "description": "Ported side-vent brake that cuts recoil and tightens hipfire spread with no ADS penalty.",
     "recommendedFor": [
       "assault",
       "lmg"
@@ -258,9 +258,8 @@
       "lmg"
     ],
     "effects": {
-      "recoil": -17,
-      "spread": -5,
-      "adsTime": 5
+      "recoil": -15,
+      "spread": -18
     }
   },
   {
@@ -366,7 +365,7 @@
     "slot": "grip",
     "unlockLevel": 16,
     "unlockCost": 400,
-    "description": "Regain accurate hipfire 3× faster after sprinting (95ms instead of 300ms) and raise sights faster. Slightly more recoil.",
+    "description": "Aggressive sprint-to-aim grip boosting movement speed and ADS snap at the cost of extra recoil.",
     "weaponCategories": [
       "assault",
       "smg",
@@ -376,8 +375,9 @@
       "launcher"
     ],
     "effects": {
-      "adsTime": -15,
-      "recoil": 6
+      "adsTime": -18,
+      "moveSpeed": 4,
+      "recoil": 8
     }
   },
   {
@@ -609,7 +609,7 @@
     ],
     "effects": {
       "recoil": -12,
-      "range": -10,
+      "range": -6,
       "adsTime": -10,
       "spread": -5
     }
@@ -633,7 +633,7 @@
     "effects": {
       "moveSpeed": 5,
       "adsTime": -12,
-      "range": -12,
+      "range": -7,
       "recoil": 12
     },
     "recommendedFor": [
@@ -770,7 +770,8 @@
     "description": "Modestly increases capacity and reduces reload time without the weight of a drum.",
     "effects": {
       "magSize": 15,
-      "reloadTime": -10
+      "reloadTime": -10,
+      "adsTime": 5
     },
     "categoryEffects": {
       "smg": {
@@ -926,10 +927,10 @@
     "slot": "sight",
     "unlockLevel": 18,
     "unlockCost": 420,
-    "description": "Compact unmagnified optic for quicker aiming and modestly better aimed precision.",
+    "description": "Ultra-light micro reflex housing delivering the fastest 1x aim-down-sight snap.",
     "effects": {
-      "adsTime": -12,
-      "adsSpread": -6
+      "adsTime": -16,
+      "adsSpread": -4
     },
     "sightType": "red_dot"
   },
@@ -1674,5 +1675,79 @@
     ],
     "effects": {},
     "specialTag": "Special"
+  },
+  {
+    "id": "sight_rangefinder",
+    "name": "Rangefinder 5x",
+    "slot": "sight",
+    "unlockLevel": 14,
+    "unlockCost": 520,
+    "sightType": "rangefinder",
+    "specialTag": "Special",
+    "weaponCategories": [
+      "dmr",
+      "sniper"
+    ],
+    "recommendedFor": [
+      "dmr",
+      "sniper"
+    ],
+    "description": "Ballistic telemetry scope displaying live crosshair range to targets while aimed.",
+    "effects": {
+      "adsSpread": -22,
+      "adsTime": 18,
+      "range": 6
+    }
+  },
+  {
+    "id": "sight_threat_reflex",
+    "name": "Threat Reflex",
+    "slot": "sight",
+    "unlockLevel": 16,
+    "unlockCost": 550,
+    "sightType": "threat_reflex",
+    "specialTag": "Special",
+    "weaponCategories": [
+      "assault",
+      "smg",
+      "pdw",
+      "shotgun"
+    ],
+    "recommendedFor": [
+      "smg",
+      "pdw",
+      "shotgun"
+    ],
+    "description": "Open-frame thermal-contrast reflex sight that highlights close-quarters targets through haze and dim lighting.",
+    "effects": {
+      "adsSpread": -12,
+      "spread": -10,
+      "adsTime": 8
+    }
+  },
+  {
+    "id": "sight_hybrid",
+    "name": "Hybrid 2.5x Optic",
+    "slot": "sight",
+    "unlockLevel": 19,
+    "unlockCost": 580,
+    "sightType": "hybrid",
+    "specialTag": "Special",
+    "weaponCategories": [
+      "assault",
+      "dmr",
+      "lmg"
+    ],
+    "recommendedFor": [
+      "assault",
+      "dmr",
+      "lmg"
+    ],
+    "description": "2.5x precision hybrid optic with dual-ring reticle, faster ADS recovery, and light recoil damping.",
+    "effects": {
+      "adsSpread": -14,
+      "adsTime": -6,
+      "recoil": -6
+    }
   }
 ]
