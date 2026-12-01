@@ -2,7 +2,10 @@ import {describe,expect,test} from "bun:test";
 import {MAPS} from "../src/lib/game-protocol";
 import {
   FOREST_CANOPY_COVER,FOREST_TREE_DECKS,FOREST_TREE_STAIRS,FOREST_TREE_LADDERS,
+  FOREST_BASE_TREES,FOREST_CANOPY_TREES,FOREST_TREE_TRUNKS,FOREST_CANOPY_DECKS,
+  forestLadderOffset,forestTreeHatch,FOREST_HATCH_HALF,
 } from "../src/lib/forest-warfare";
+import {PLAYER_RADIUS} from "../src/lib/game-protocol";
 import {MAP_DOCUMENTS,validateMapDocument} from "../src/lib/map-documents";
 import {containerSideStripes} from "../src/lib/container-details";
 
@@ -44,12 +47,23 @@ describe("Forest Warfare and Breakwater route-design PoCs",()=>{
     // Collision clutter along the canopy is intentionally removed until visible rail/ladder meshes exist.
   });
 
-  test("Forest tree-deck collision covers the central playable disk",()=>{
-    for(const centreX of [-94,94])for(let x=-12;x<=12;x+=.5)for(let z=-12;z<=12;z+=.5){
-      if(x*x+z*z>12*12)continue;
-      expect(FOREST_TREE_DECKS.some(box=>
-        Math.abs(centreX+x-box.pos[0])<=box.size[0]&&Math.abs(z-box.pos[2])<=box.size[2]
-      ),`unsupported treetop point ${centreX+x},${z}`).toBe(true);
+  test("Forest tree-deck collision covers the central playable disk except the ladder hatch",()=>{
+    // The deck is solid everywhere a defender can stand. The one deliberate
+    // opening is the hatch above each climbable ladder: without it the ladder
+    // led into the deck's underside and could never be used to reach the top.
+    for(const tree of FOREST_BASE_TREES){
+      const hatch=forestTreeHatch(tree);
+      for(let x=-12;x<=12;x+=.5)for(let z=-12;z<=12;z+=.5){
+        if(x*x+z*z>12*12)continue;
+        const wx=tree.x+x;
+        const inHatch=Math.abs(wx-hatch.x)<=FOREST_HATCH_HALF&&Math.abs(z-hatch.z)<FOREST_HATCH_HALF-.02;
+        expect(FOREST_TREE_DECKS.some(box=>
+          Math.abs(wx-box.pos[0])<=box.size[0]&&Math.abs(z-box.pos[2])<=box.size[2]
+        ),`${inHatch?"hatch":"unsupported treetop"} point ${wx},${z}`).toBe(!inHatch);
+      }
+      // The hatch is centred on the ladder and wide enough for the capsule.
+      expect(Math.abs(hatch.x-(tree.x+tree.ladderSide*forestLadderOffset(tree)))).toBeLessThan(.01);
+      expect(FOREST_HATCH_HALF*2).toBeGreaterThan(PLAYER_RADIUS*2+.4);
     }
   });
 

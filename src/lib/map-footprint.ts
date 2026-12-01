@@ -78,10 +78,11 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // already provides neighbourhood spawns; retain only its legacy OUTER
   // fallbacks, not the obsolete central arena positions.
   const isAfterlight=base.id==="arena_neon"||base.id==="terminal";
+  const authoredOnly=base.id==="dustwater"||base.id==="shipyard";
   const activeLegacySpawns={
-    ffa:base.id==="dustwater"?[]:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
-    red:base.id==="dustwater"?[]:isAfterlight?scaledBase.spawns.red.slice(-3):scaledBase.spawns.red,
-    blue:base.id==="dustwater"?[]:isAfterlight?scaledBase.spawns.blue.slice(-3):scaledBase.spawns.blue,
+    ffa:authoredOnly?[]:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
+    red:authoredOnly?[]:isAfterlight?scaledBase.spawns.red.slice(-3):scaledBase.spawns.red,
+    blue:authoredOnly?[]:isAfterlight?scaledBase.spawns.blue.slice(-3):scaledBase.spawns.blue,
   };
   const allSpawns=[...activeLegacySpawns.ffa,...activeLegacySpawns.red,...activeLegacySpawns.blue,
     ...plan.spawns.ffa,...plan.spawns.red,...plan.spawns.blue];
@@ -105,7 +106,10 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // Preserve the source outer-ring entries as the final entries for diagnostics.
   const addSpawns=(team:"ffa"|"red"|"blue")=>{
     const old=scaledBase.spawns[team], outerLen=team==="ffa"?6:3;
-    if(base.id==="skybridge"||base.id==="dustwater")return plan.spawns[team].map(p=>[...p] as Vec3);
+    // Breakwater is fully authored like Dustwater/Ridgefall: the inherited
+    // arena spawns sat in the middle of the container yard and silently
+    // deleted a third of the freight as "spawn-adjacent" props.
+    if(base.id==="skybridge"||base.id==="dustwater"||base.id==="shipyard")return plan.spawns[team].map(p=>[...p] as Vec3);
     if(isAfterlight)return [...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
     return [...old.slice(0,-outerLen),...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
   };

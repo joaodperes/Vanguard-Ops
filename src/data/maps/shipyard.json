@@ -231,17 +231,6 @@
         "thinTreads": true
       },
       {
-        "id": "bw-crane-ladder-landing",
-        "x": 28.75,
-        "z": 59,
-        "y": 13.075,
-        "w": 3.5,
-        "d": 5,
-        "h": 0.25,
-        "kind": "platform",
-        "autoStairs": false
-      },
-      {
         "id": "bw-central-crate-stack-a",
         "x": -13,
         "z": -12,
@@ -290,50 +279,6 @@
         "h": 1.3,
         "kind": "cover",
         "material": "light_cover"
-      },
-      {
-        "id": "bw-crane-platform",
-        "x": 33.5,
-        "z": 59,
-        "y": 13.075,
-        "w": 4.5,
-        "d": 5.2,
-        "h": 0.25,
-        "kind": "platform",
-        "autoStairs": false
-      },
-      {
-        "id": "bw-crane-guard-west",
-        "x": 31.5,
-        "z": 59,
-        "w": 0.3,
-        "d": 5.2,
-        "h": 1.15,
-        "y": 13.325,
-        "kind": "cover",
-        "material": "sheet_metal"
-      },
-      {
-        "id": "bw-crane-guard-north",
-        "x": 33.5,
-        "z": 56.5,
-        "w": 4.5,
-        "d": 0.3,
-        "h": 1.15,
-        "y": 13.325,
-        "kind": "cover",
-        "material": "sheet_metal"
-      },
-      {
-        "id": "bw-crane-guard-south",
-        "x": 33.5,
-        "z": 61.5,
-        "w": 4.5,
-        "d": 0.3,
-        "h": 1.15,
-        "y": 13.325,
-        "kind": "cover",
-        "material": "sheet_metal"
       },
       {
         "id": "bw-central-cover-west",
@@ -404,6 +349,186 @@
         "h": 3.1,
         "kind": "cover",
         "material": "light_cover"
+      },
+      {
+        "id": "bw-crane-mast-landing",
+        "x": 16.575,
+        "z": 59,
+        "y": 13.075,
+        "w": 3.35,
+        "d": 5,
+        "h": 0.25,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-crane-mast-guard-north",
+        "x": 16.575,
+        "z": 56.5,
+        "y": 13.325,
+        "w": 3.35,
+        "d": 0.3,
+        "h": 1.15,
+        "kind": "cover",
+        "material": "sheet_metal"
+      },
+      {
+        "id": "bw-crane-mast-guard-south",
+        "x": 16.575,
+        "z": 61.5,
+        "y": 13.325,
+        "w": 3.35,
+        "d": 0.3,
+        "h": 1.15,
+        "kind": "cover",
+        "material": "sheet_metal"
+      },
+      {
+        "id": "bw-crane-deck-guard-north",
+        "x": 21.5,
+        "z": 56.5,
+        "y": 13.325,
+        "w": 6.5,
+        "d": 0.3,
+        "h": 1.15,
+        "kind": "cover",
+        "material": "sheet_metal"
+      },
+      {
+        "id": "bw-crane-deck-guard-south",
+        "x": 21.5,
+        "z": 61.5,
+        "y": 13.325,
+        "w": 6.5,
+        "d": 0.3,
+        "h": 1.15,
+        "kind": "cover",
+        "material": "sheet_metal"
+      },
+      {
+        "id": "bw-west-gantry-6",
+        "x": -25.5,
+        "z": -17,
+        "y": 6.1,
+        "w": 13,
+        "d": 2.2,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-central-stack-stairs",
+        "x": 1.0,
+        "z": -1,
+        "y": 3.2,
+        "h": 3.2,
+        "w": 1.5,
+        "d": 4.0,
+        "kind": "stairs",
+        "axis": "x",
+        "sign": -1,
+        "thinTreads": true
+      },
+      {
+        "id": "bw-east-gantry-a",
+        "x": 15,
+        "z": -1,
+        "y": 6.1,
+        "w": 4,
+        "d": 4.4,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-east-gantry-b",
+        "x": 17,
+        "z": 3.9,
+        "y": 6.1,
+        "w": 4,
+        "d": 5.4,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-east-gantry-c",
+        "x": 29.5,
+        "z": 6.9,
+        "y": 6.1,
+        "w": 1,
+        "d": 10.2,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-south-row-bridge",
+        "x": 6,
+        "z": 28,
+        "y": 2.9,
+        "w": 2,
+        "d": 4.4,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-south-row-stairs",
+        "x": 17,
+        "z": 28,
+        "y": 3.2,
+        "h": 3.2,
+        "w": 1.5,
+        "d": 4,
+        "kind": "stairs",
+        "axis": "x",
+        "sign": -1,
+        "thinTreads": true
+      },
+      {
+        "id": "bw-south-row-landing",
+        "x": 18,
+        "z": 28,
+        "y": 6.1,
+        "w": 2,
+        "d": 4,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-north-gangway-bridge",
+        "x": -1.5,
+        "z": -34,
+        "y": 2.9,
+        "w": 5,
+        "d": 4.4,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-west-yard-bridge",
+        "x": -50,
+        "z": 6,
+        "y": 2.9,
+        "w": 4,
+        "d": 7.6,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
+      },
+      {
+        "id": "bw-east-yard-bridge",
+        "x": 60,
+        "z": 16,
+        "y": 2.9,
+        "w": 4,
+        "d": 7.6,
+        "h": 0.3,
+        "kind": "platform",
+        "autoStairs": false
       }
     ],
     "spawns": {
@@ -427,6 +552,46 @@
           9,
           0,
           69
+        ],
+        [
+          -14,
+          0,
+          -2
+        ],
+        [
+          14,
+          0,
+          2
+        ],
+        [
+          -16,
+          0,
+          16
+        ],
+        [
+          16,
+          0,
+          -16
+        ],
+        [
+          -40,
+          0,
+          -42
+        ],
+        [
+          40,
+          0,
+          40
+        ],
+        [
+          -40,
+          0,
+          40
+        ],
+        [
+          26,
+          0,
+          -70
         ]
       ],
       "red": [
@@ -439,6 +604,46 @@
           -27,
           0,
           63
+        ],
+        [
+          -60,
+          0,
+          0
+        ],
+        [
+          -68,
+          0,
+          -6
+        ],
+        [
+          -68,
+          0,
+          6
+        ],
+        [
+          -62,
+          0,
+          14
+        ],
+        [
+          -58,
+          0,
+          -20
+        ],
+        [
+          -56,
+          0,
+          -16
+        ],
+        [
+          -40,
+          0,
+          -42
+        ],
+        [
+          -40,
+          0,
+          40
         ]
       ],
       "blue": [
@@ -451,6 +656,46 @@
           9,
           0,
           69
+        ],
+        [
+          32,
+          0,
+          -58
+        ],
+        [
+          34,
+          0,
+          -66
+        ],
+        [
+          22,
+          0,
+          -52
+        ],
+        [
+          42,
+          0,
+          -62
+        ],
+        [
+          60,
+          0,
+          30
+        ],
+        [
+          60,
+          0,
+          16
+        ],
+        [
+          40,
+          0,
+          42
+        ],
+        [
+          24,
+          0,
+          -52
         ]
       ]
     }
@@ -751,12 +996,13 @@
       },
       {
         "kind": "ladder",
-        "x": 32.5,
+        "x": 13.82,
         "z": 59,
         "y": 0,
-        "w": 1.25,
+        "w": 1.1,
         "d": 0.16,
-        "h": 13.075
+        "h": 13.075,
+        "turns": 1
       },
       {
         "kind": "container",
@@ -1036,6 +1282,46 @@
         "d": 4.4,
         "h": 3.2,
         "color": "#337eaf"
+      },
+      {
+        "kind": "container",
+        "x": -38,
+        "z": 24,
+        "y": 0,
+        "w": 12,
+        "d": 4.4,
+        "h": 3.2,
+        "color": "#437c8f"
+      },
+      {
+        "kind": "container",
+        "x": 7,
+        "z": -1,
+        "y": 0,
+        "w": 12,
+        "d": 4.4,
+        "h": 3.2,
+        "color": "#437c8f"
+      },
+      {
+        "kind": "container",
+        "x": 24,
+        "z": 28,
+        "y": 0,
+        "w": 10,
+        "d": 4.4,
+        "h": 3.2,
+        "color": "#337eaf"
+      },
+      {
+        "kind": "container",
+        "x": 24,
+        "z": -26,
+        "y": 0,
+        "w": 10,
+        "d": 4.4,
+        "h": 3.2,
+        "color": "#d45739"
       }
     ],
     "surfaces": {

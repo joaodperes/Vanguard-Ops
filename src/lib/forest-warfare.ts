@@ -104,29 +104,82 @@ export const FOREST_TREE_STAIRS: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
   return steps;
 });
 
-// Fine circular collision slices closely follow the rendered 13-unit deck.
-// The previous seven broad rectangles left unsupported corners at the rim.
-/** Vertical tree ladders use rung collision only; rails are rendered, not blocking. */
-export const FOREST_TREE_LADDERS: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
-  const x=sign*CTF_TREE_X+sign*3.5,count=Math.ceil(CTF_TREE_TOP/.42),rungs:CoverBox[]=[];
+/** A climbable forest giant: solid trunk, circular deck with a ladder hatch,
+ * and a vertical ladder resting on the trunk. Base trees carry the flags and
+ * exterior stairs; canopy trees are smaller waypoints along the bridge network. */
+export interface ForestGiant {
+  x:number; z:number; deckRadius:number; trunkRadius:number; ladderSide:1|-1;
+}
+const giant=(x:number,z:number,deckRadius:number,trunkRadius:number,ladderSide:1|-1):ForestGiant=>({x,z,deckRadius,trunkRadius,ladderSide});
+export const FOREST_BASE_TREES: readonly ForestGiant[]=[
+  giant(-CTF_TREE_X,0,13,2.55,-1),giant(CTF_TREE_X,0,13,2.55,1),
+];
+/** Waypoint trees at the bends of the canopy route; each is a mini base with
+ * cover, a ladder to the ground and bridges on its rim. */
+export const FOREST_CANOPY_TREES: readonly ForestGiant[]=[
+  giant(-57,2,4.5,1.15,-1),giant(-15,0,4.5,1.15,-1),
+  giant(15,0,4.5,1.15,1),giant(57,2,4.5,1.15,1),
+  giant(-24,-10,4,1.05,-1),giant(42,19,4,1.05,1),
+];
+export const FOREST_GIANTS: readonly ForestGiant[]=[...FOREST_BASE_TREES,...FOREST_CANOPY_TREES];
+/** Ladder centre distance from the trunk axis; rungs rest just outside the bark. */
+export const forestLadderOffset=(t:ForestGiant)=>t.trunkRadius+1.25;
+export const FOREST_LADDER_X_HALF=.52,FOREST_LADDER_Z_HALF=.14;
+/** Square deck hatch the climber passes through, centred on the ladder. */
+export const FOREST_HATCH_HALF=1.0;
+export const FOREST_DECK_BOTTOM=CTF_TREE_TOP-.48,FOREST_DECK_HALF=.24;
+
+/** Solid trunks: the two home trees used to be walk-through despite their
+ * visible 5–6m bole. The box sits inside the rendered cylinder. */
+export const FOREST_TREE_TRUNKS: CoverBox[] = FOREST_GIANTS.map(t=>({
+  pos:[t.x,FOREST_DECK_BOTTOM/2,t.z] as Vec3,
+  size:[t.trunkRadius,FOREST_DECK_BOTTOM/2,t.trunkRadius] as Vec3,
+  kind:"cover" as const,material:"reinforced" as const,
+}));
+
+/** Vertical ladders use rung collision only (flagged `ladder`, so the client
+ * climbs them at a fixed speed and bots/bullets ignore them); rails are
+ * rendered, not blocking. Each rung's top is one 12/29 rise above the previous. */
+export const FOREST_TREE_LADDERS: CoverBox[] = FOREST_GIANTS.flatMap(t=>{
+  const x=t.x+t.ladderSide*forestLadderOffset(t),count=Math.ceil(CTF_TREE_TOP/.42),rungs:CoverBox[]=[];
   for(let i=0;i<count;i++){
     const top=CTF_TREE_TOP*(i+1)/count;
-    rungs.push({pos:[x,top-.07,0],size:[.52,.07,.14],kind:"stair"});
+    rungs.push({pos:[x,top-.07,t.z],size:[FOREST_LADDER_X_HALF,.07,FOREST_LADDER_Z_HALF],kind:"stair",ladder:true});
   }
   return rungs;
 });
-export const FOREST_TREE_DECKS: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
-  const x=sign*CTF_TREE_X,radius=13,slices=104,depth=radius*2/slices;
-  return Array.from({length:slices},(_,i)=>{
+
+/** Deck collision: fine circular slices closely following the rendered deck,
+ * with a square hatch left open around each ladder so the climber can top out
+ * onto the deck instead of hitting its underside. */
+export function forestTreeDeckBoxes(t:ForestGiant):CoverBox[]{
+  const radius=t.deckRadius,slices=Math.max(24,Math.round(radius*8)),depth=radius*2/slices;
+  const off=forestLadderOffset(t),side=t.ladderSide;
+  const holeLo=side>0?off-FOREST_HATCH_HALF:-off-FOREST_HATCH_HALF;
+  const holeHi=side>0?off+FOREST_HATCH_HALF:-off+FOREST_HATCH_HALF;
+  const pieces:CoverBox[]=[];
+  const push=(z:number,lo:number,hi:number)=>{
+    if(hi-lo<=.05)return;
+    pieces.push({pos:[t.x+(lo+hi)/2,CTF_TREE_TOP-FOREST_DECK_HALF,t.z+z] as Vec3,
+      size:[(hi-lo)/2,FOREST_DECK_HALF,depth/2+.025] as Vec3,kind:"platform" as const});
+  };
+  for(let i=0;i<slices;i++){
     const z=-radius+(i+.5)*depth;
-    const halfWidth=Math.sqrt(Math.max(0,radius*radius-z*z))+.05;
-    return {
-      pos:[x,CTF_TREE_TOP-.24,z] as Vec3,
-      size:[Math.max(.2,halfWidth),.24,depth/2+.025] as Vec3,
-      kind:"platform" as const,
-    };
-  });
-});
+    const hw=Math.sqrt(Math.max(0,radius*radius-z*z))+.05;
+    // Slices crossing the hatch z-band are split around the hatch x-band.
+    if(Math.abs(z)<FOREST_HATCH_HALF){push(z,-hw,holeLo);push(z,holeHi,hw);}
+    else push(z,-hw,hw);
+  }
+  return pieces;
+}
+export const FOREST_TREE_DECKS: CoverBox[] = FOREST_BASE_TREES.flatMap(forestTreeDeckBoxes);
+export const FOREST_CANOPY_DECKS: CoverBox[] = FOREST_CANOPY_TREES.flatMap(forestTreeDeckBoxes);
+/** Hatch rectangles (world space) for tests and the deck renderer. */
+export function forestTreeHatch(t:ForestGiant){
+  const cx=t.x+t.ladderSide*forestLadderOffset(t);
+  return {x:cx,z:t.z,half:FOREST_HATCH_HALF};
+}
+
 /** Visible low cover flanking each root and either stair approach. */
 export const FOREST_BASE_COVER: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
   const x=sign*CTF_TREE_X;
@@ -142,60 +195,87 @@ export const FOREST_BASE_COVER: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
     {pos:[x+sign*15,1.0,9] as Vec3,size:[2.1,1.0,1.3] as Vec3,kind:"cover" as const,material:"concrete" as const},
   ];
 });
+
 /** A staggered canopy route links both home trees without a single straight bridge.
- * Overlapping landings make the turns readable and provide several route choices. */
-export const FOREST_CANOPY_COVER: CoverBox[] = [
+ * Segments abut each other and the tree decks at their rims (no coplanar
+ * overlaps: the decks own the junctions), so the whole network is walkable
+ * end to end and each waypoint tree is a small fightable clearing. */
+const RIM=(t:ForestGiant,offset:number)=>Math.sqrt(Math.max(0,t.deckRadius**2-offset**2));
+const deckTop=CTF_TREE_TOP,bridgeHalf=.10,bridgeCentre=deckTop-.08;
+const west=FOREST_BASE_TREES[0],east=FOREST_BASE_TREES[1];
+const [nW,nCW,nCE,nE,nN,nS]=FOREST_CANOPY_TREES;
+const segment=(x0:number,x1:number,z0:number,z1:number):CoverBox=>({
+  pos:[(x0+x1)/2,bridgeCentre,(z0+z1)/2] as Vec3,
+  size:[(x1-x0)/2,bridgeHalf,(z1-z0)/2] as Vec3,kind:"platform" as const,
+});
+export const FOREST_CANOPY_BRIDGES: CoverBox[] = [
   // Main route: alternating offsets and widened junctions make the route bend.
-  {pos:[-78,11.92,0],size:[18,.10,2],kind:"platform"},
-  {pos:[-57,11.92,2],size:[3,.10,4],kind:"platform"},
-  {pos:[-36,11.92,4],size:[18,.10,2],kind:"platform"},
-  {pos:[-15,11.92,0],size:[3,.10,5],kind:"platform"},
-  {pos:[0,11.92,-3],size:[12,.10,2],kind:"platform"},
-  {pos:[15,11.92,0],size:[3,.10,5],kind:"platform"},
-  {pos:[36,11.92,4],size:[18,.10,2],kind:"platform"},
-  {pos:[57,11.92,2],size:[3,.10,4],kind:"platform"},
-  {pos:[78,11.92,0],size:[18,.10,2],kind:"platform"},
+  segment(west.x+RIM(west,0),nW.x-RIM(nW,2),-2,2),          // home tree → west waypoint
+  segment(nW.x+RIM(nW,0),nCW.x-RIM(nCW,2),0,4),             // west waypoint → centre-west
+  segment(nCW.x+RIM(nCW,3),nCE.x-RIM(nCE,3),-5,-1),         // centre crossing (low lane)
+  segment(nCE.x+RIM(nCE,2),nE.x-RIM(nE,0),0,4),             // centre-east → east waypoint
+  segment(nE.x+RIM(nE,2),east.x-RIM(east,0),-2,2),          // east waypoint → home tree
   // A northern loop gives the west-to-centre transition a genuine alternative.
-  {pos:[-36,11.92,-3],size:[2,.10,5],kind:"platform"},
-  {pos:[-24,11.92,-10],size:[12,.10,2],kind:"platform"},
-  {pos:[-12,11.92,-6.5],size:[2,.10,1.5],kind:"platform"},
+  segment(nN.x+RIM(nN,1),nCW.x+2,-11,-7),                   // north waypoint → below centre-west
+  segment(nCW.x-2,nCW.x+2,-7,-RIM(nCW,0)),                  // up into the centre-west deck
   // A short southern lookout spur offers a risky alternate firing position.
-  {pos:[42,11.92,11],size:[2,.10,5],kind:"platform"},
-  {pos:[42,11.92,19],size:[5,.10,3],kind:"platform"},
+  segment(nS.x-2,nS.x+2,4,nS.z-RIM(nS,0)),                  // off the east lane → south lookout
 ];
+/** Canopy platforms: bridges plus every waypoint deck (the home decks are in
+ * FOREST_TREE_DECKS). Kept separate so route tests can reason about both. */
+export const FOREST_CANOPY_COVER: CoverBox[] = [...FOREST_CANOPY_BRIDGES,...FOREST_CANOPY_DECKS];
+/** Waist-high cover on each waypoint deck, beside the trunk and clear of the
+ * ladder hatch and the bridge lanes that meet the rim. */
+export const FOREST_CANOPY_TREE_COVER: CoverBox[] = FOREST_CANOPY_TREES.flatMap(t=>{
+  const top=CTF_TREE_TOP,hy=.45,w=t.trunkRadius+.85;
+  return [-1,1].map(side=>({
+    pos:[t.x+side*w,top+hy,t.z] as Vec3,size:[.55,hy,.9] as Vec3,
+    kind:"cover" as const,material:"reinforced" as const,
+  }));
+});
 /** Low, staggered natural obstacles break the long sightline without sealing the walkway. */
 export const FOREST_CANOPY_OBSTACLES: CoverBox[] = [
   {pos:[-69,12.52,.25],size:[.72,.5,.62],kind:"cover",material:"reinforced"},
-  {pos:[-39,12.48,4.1],size:[1.05,.46,.38],kind:"cover",material:"thin_wood",ballisticId:"forest:canopy:log:west"},
-  {pos:[-18,12.43,-3.4],size:[.55,.41,.55],kind:"cover",material:"reinforced"},
-  {pos:[9,12.49,-2.4],size:[.8,.47,.72],kind:"cover",material:"reinforced"},
-  {pos:[41,12.48,4.2],size:[1.1,.46,.38],kind:"cover",material:"thin_wood",ballisticId:"forest:canopy:log:east"},
-  {pos:[70,12.50,-.15],size:[.7,.48,.68],kind:"cover",material:"reinforced"},
-  {pos:[-24,12.45,-10],size:[.7,.42,.7],kind:"cover",material:"reinforced"},
-  {pos:[40,12.45,19],size:[.7,.42,.7],kind:"cover",material:"reinforced"},
+  {pos:[-34,12.48,3.6],size:[1.05,.46,.38],kind:"cover",material:"thin_wood",ballisticId:"forest:canopy:log:west"},
+  {pos:[-7,12.43,-3.4],size:[.55,.41,.55],kind:"cover",material:"reinforced"},
+  {pos:[7,12.49,-2.4],size:[.8,.47,.72],kind:"cover",material:"reinforced"},
+  {pos:[36,12.48,1.4],size:[1.1,.46,.38],kind:"cover",material:"thin_wood",ballisticId:"forest:canopy:log:east"},
+  {pos:[69,12.50,-.15],size:[.7,.48,.68],kind:"cover",material:"reinforced"},
 ];
 /** Timber support posts beneath exposed bridge joints, deliberately offset from the ground lanes. */
 export const FOREST_CANOPY_SUPPORTS: CoverBox[] = [
-  {pos:[-55,5.9,0],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
-  {pos:[-15,5.9,0],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
-  {pos:[20,5.9,4],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
-  {pos:[55,5.9,0],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
+  {pos:[-71,5.9,0],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
+  {pos:[-36,5.9,2],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
+  {pos:[-2,5.9,-3],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
+  {pos:[36,5.9,2],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
+  {pos:[71,5.9,0],size:[.28,5.9,.28],kind:"cover",material:"thin_wood"},
 ];
-/** Waist-high parapets, interrupted where the stairs meet the flag deck. */
+/** Waist-high parapets on the home decks. The side facing the canopy bridge
+ * leaves the lane open: the old continuous rail spanned z=-4.1..4.1 and was
+ * the invisible block that stopped players stepping off the deck onto the
+ * bridges. */
 export const FOREST_TREE_PARAPETS: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
   const x=sign*CTF_TREE_X;
-  return ([-1,1] as const).flatMap(side=>[
-    {pos:[x+side*10.3,12.65,0] as Vec3,size:[.7,.65,4.1] as Vec3,kind:"cover" as const,material:"thin_wood" as const,ballisticId:`forest:parapet:${sign}:${side}:0`},
-    {pos:[x+side*7.7,12.65,8.0] as Vec3,size:[2.8,.65,.65] as Vec3,kind:"cover" as const,material:"thin_wood" as const,ballisticId:`forest:parapet:${sign}:${side}:1`},
-    {pos:[x+side*7.7,12.65,-8.0] as Vec3,size:[2.8,.65,.65] as Vec3,kind:"cover" as const,material:"thin_wood" as const,ballisticId:`forest:parapet:${sign}:${side}:2`},
-  ]);
+  return ([-1,1] as const).flatMap(side=>{
+    const inward=side===-sign;
+    const rail=(z:number,halfZ:number,index:number)=>({
+      pos:[x+side*10.3,12.65,z] as Vec3,size:[.7,.65,halfZ] as Vec3,
+      kind:"cover" as const,material:"thin_wood" as const,ballisticId:`forest:parapet:${sign}:${side}:${index}`,
+    });
+    return [
+      ...(inward?[rail(-3.25,.85,0),rail(3.25,.85,3)]:[rail(0,4.1,0)]),
+      {pos:[x+side*7.7,12.65,8.0] as Vec3,size:[2.8,.65,.65] as Vec3,kind:"cover" as const,material:"thin_wood" as const,ballisticId:`forest:parapet:${sign}:${side}:1`},
+      {pos:[x+side*7.7,12.65,-8.0] as Vec3,size:[2.8,.65,.65] as Vec3,kind:"cover" as const,material:"thin_wood" as const,ballisticId:`forest:parapet:${sign}:${side}:2`},
+    ];
+  });
 });
 export const FOREST_WARFARE_COVER: CoverBox[]=[
   ...FOREST_PERIMETER,
-
+  ...FOREST_TREE_TRUNKS,
   ...FOREST_TREE_DECKS,
   ...FOREST_TREE_LADDERS,
   ...FOREST_CANOPY_COVER,
+  ...FOREST_CANOPY_TREE_COVER,
   ...FOREST_TREE_STAIRS,
   ...FOREST_BASE_COVER,
   ...FOREST_TREE_PARAPETS,

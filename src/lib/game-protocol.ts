@@ -153,7 +153,12 @@ export interface CoverBox {
   /** Stable Map Studio feature ID used by cover hit/damage replication. */
   ballisticId?: string;
   environmentId?: string; // dynamically updated solid; not part of the static map geometry
+  /** Climbable ladder rung (always kind "stair"): never blocks actors or bullets.
+   * Players climb it with forward/back input at LADDER_CLIMB_SPEED instead of
+   * being snapped upward one rung per frame. Shared by client and server. */
+  ladder?: boolean;
 }
+export const LADDER_CLIMB_SPEED = 3.6;
 
 // Staircase builder: steps rise along ±z (or ±x) axis.
 // `axis` "z" means stairs go along z direction; `sign` +1/-1 is direction.
