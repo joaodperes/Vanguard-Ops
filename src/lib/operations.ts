@@ -21,40 +21,40 @@ export function operationFirstClearReward(m:Pick<OperationMission,'act'>):Omit<O
  return {xp:100+act*50,credits:50+act*25};
 }
 export const OPERATIONS:readonly OperationMission[]=[
- {id:'silent_entry',act:1,title:'Silent Entry',mapId:'compound',intensity:1,parSeconds:600,optionalObjective:{label:'Copy the guard patrol schedule',site:14},
+ {id:'silent_entry',act:1,title:'Silent Entry',mapId:'compound',intensity:1,parSeconds:600,optionalObjective:{label:'Copy the guard patrol schedule',site:14},optionalChallenge:{label:'Neutralize the outer watch quickly',kills:4,seconds:45},
   briefing:'A stolen Vanguard relay has gone dark. Breach the jungle outpost, copy its dispatch records and escape with the first lead.',debrief:'The relay points to an arms pipeline running through Ridgefall.',
   objectives:[goal('eliminate','Break the outpost perimeter',0),goal('secure','Copy the dispatch records',3,45),goal('recover','Recover the encrypted relay',7,5),goal('deliver','Deliver the relay to the uplink',1,8),goal('extract','Reach the extraction zone',0,12)]},
  {id:'freight_intercept',act:1,title:'Freight Intercept',mapId:'skybridge',intensity:1,parSeconds:660,optionalObjective:{label:'Recover the convoy route sheet',site:15},optionalChallenge:{label:'Prevent the convoy alarm',kills:4,seconds:45},
   briefing:'Intercept the convoy before its cargo leaves the factory. Hold the loading area while command traces the next shipment.',debrief:'The manifest identifies a sleeper cell in Afterlight.',
   objectives:[goal('secure','Disable the convoy beacon',2,35),goal('escort','Escort the cart carrying the PC to the loading area',12,0,undefined,{startSite:6,payload:'PC',destination:[-122,0,18],connectionTarget:[-118,1.1,18]}),goal('defend','Hold the loading area for the scan',4,120),goal('recover','Recover the cargo manifest',8,5),goal('extract','Extract with the manifest',0,15)]},
- {id:'city_signal',act:1,title:'City Signal',mapId:'terminal',intensity:2,parSeconds:660,optionalObjective:{label:'Download the second transmitter log',site:13},
+ {id:'city_signal',act:1,title:'City Signal',mapId:'terminal',intensity:2,parSeconds:660,optionalObjective:{label:'Download the second transmitter log',site:13},optionalChallenge:{label:'Clear the rooftop lookouts fast',kills:5,seconds:50},
   briefing:'Two transmission sites are hiding the cell. Triangulate their signal and retrieve the operator cipher.',debrief:'The cipher exposes a transfer through Whiteout Depot.',
   objectives:[goal('secure','Triangulate the first transmitter',3,45),goal('secure','Triangulate the second transmitter',9,45),goal('eliminate','Eliminate the cipher escort',6),goal('recover','Recover the operator cipher',11,5),goal('extract','Reach the evacuation point',1,15)]},
- {id:'cold_trail',act:1,title:'Cold Trail',mapId:'whiteout_depot',intensity:2,parSeconds:720,optionalObjective:{label:'Recover the depot supply manifest',site:14},
+ {id:'cold_trail',act:1,title:'Cold Trail',mapId:'whiteout_depot',intensity:2,parSeconds:720,optionalObjective:{label:'Recover the depot supply manifest',site:14},optionalChallenge:{label:'Break the rail checkpoint rapidly',kills:5,seconds:50},
   briefing:'Secure the snowbound depot, recover the cipher reader and defend the upload.',debrief:'A buried transmission leads to Emberhold. Act one is complete.',
   objectives:[goal('eliminate','Clear the rail checkpoint',2),goal('recover','Recover the cipher reader',7,6),goal('deliver','Bring the reader to the transmitter',4,10),goal('defend','Defend the decrypted upload',4,120),goal('extract','Withdraw to the rail exit',0,18)]},
- {id:'keep_secrets',act:2,title:'Keep Secrets',mapId:'emberhold',intensity:2,parSeconds:720,optionalObjective:{label:'Copy the archive personnel roster',site:15},
+ {id:'keep_secrets',act:2,title:'Keep Secrets',mapId:'emberhold',intensity:2,parSeconds:720,optionalObjective:{label:'Copy the archive personnel roster',site:15},optionalChallenge:{label:'Overwhelm the castle garrison',kills:6,seconds:55},
   briefing:'Emberhold houses the network archive. Secure its access points before recovering the command ledger.',debrief:'The archive describes a planned breach at Floodgate.',
   objectives:[goal('secure','Override the outer archive lock',3,45),goal('eliminate','Break the archive guard',8),goal('secure','Decode the archive terminal',12,60),goal('recover','Recover the command ledger',6,8),goal('extract','Escape the keep',0,18)]},
- {id:'rising_water',act:2,title:'Rising Water',mapId:'floodgate',intensity:3,parSeconds:720,optionalObjective:{label:'Retrieve the dam maintenance report',site:13},
+ {id:'rising_water',act:2,title:'Rising Water',mapId:'floodgate',intensity:3,parSeconds:720,optionalObjective:{label:'Retrieve the dam maintenance report',site:13},optionalChallenge:{label:'Disrupt the spillway patrols',kills:6,seconds:55},
   briefing:'The enemy is using the dam to power its uplink. Isolate both control sites and hold a secure connection through the breach.',debrief:'The uplink is routed through an orbital station.',
   objectives:[goal('secure','Isolate the first control station',3,55),goal('secure','Isolate the second control station',10,55),goal('defend','Defend the emergency uplink',6,120),goal('recover','Recover the orbital access key',12,6),goal('extract','Reach the safe evacuation zone',0,20)]},
- {id:'orbital_blackout',act:2,title:'Orbital Blackout',mapId:'orbital_nexus',intensity:3,parSeconds:780,optionalObjective:{label:'Download the reactor telemetry',site:14},
+ {id:'orbital_blackout',act:2,title:'Orbital Blackout',mapId:'orbital_nexus',intensity:3,parSeconds:780,optionalObjective:{label:'Download the reactor telemetry',site:14},optionalChallenge:{label:'Sweep the airlock defenders',kills:7,seconds:55},
   briefing:'Board the station and restore access to its core. Deliver the access module and copy the reactor logs.',debrief:'The logs identify a second ground relay.',
   objectives:[goal('eliminate','Secure the boarding corridor',1),goal('recover','Recover the reactor access module',8,6),goal('deliver','Install the module at the service uplink',4,12),goal('defend','Hold the reactor log transfer',4,120),goal('extract','Return to the docking perimeter',0,20)]},
- {id:'relay_siege',act:2,title:'Relay Siege',mapId:'compound',intensity:3,parSeconds:720,optionalObjective:{label:'Recover the relay access codes',site:15},
+ {id:'relay_siege',act:2,title:'Relay Siege',mapId:'compound',intensity:3,parSeconds:720,optionalObjective:{label:'Recover the relay access codes',site:15},optionalChallenge:{label:'Thin out the vanguard wave early',kills:7,seconds:55},
   briefing:'The ground relay is the only route into the command network. Seize its terminals and survive the response force.',debrief:'Command has located the final weapons cache. Act two is complete.',
   objectives:[goal('secure','Seize the west relay',5,55),goal('secure','Seize the east relay',10,55),goal('defend','Hold the command relay and eliminate 8 hostiles',2,75,8),goal('survive','Keep the PC alive during the response wave',undefined,90,undefined,{startSite:2,payload:'PC',targetHp:650}),goal('extract','Evacuate the relay',0,20)]},
- {id:'last_shipment',act:3,title:'Last Shipment',mapId:'skybridge',intensity:4,parSeconds:780,optionalObjective:{label:'Secure the weapons inventory',site:13},
+ {id:'last_shipment',act:3,title:'Last Shipment',mapId:'skybridge',intensity:4,parSeconds:780,optionalObjective:{label:'Secure the weapons inventory',site:13},optionalChallenge:{label:'Smash the cache pickets',kills:8,seconds:60},
   briefing:'Stop the last weapons shipment. Recover the targeting package and upload its contents before the network relocates.',debrief:'The targeting package reveals an attack on the city.',
   objectives:[goal('eliminate','Break the cache defences',4),goal('recover','Recover the targeting package',9,8),goal('deliver','Carry the package to the factory uplink',2,12),goal('defend','Hold the targeting upload',2,120),goal('extract','Reach the freight extraction point',0,22)]},
- {id:'night_watch',act:3,title:'Night Watch',mapId:'arena_neon',intensity:4,parSeconds:780,optionalObjective:{label:'Recover the evacuation roster',site:14},
+ {id:'night_watch',act:3,title:'Night Watch',mapId:'arena_neon',intensity:4,parSeconds:780,optionalObjective:{label:'Recover the evacuation roster',site:14},optionalChallenge:{label:'Silence the street cells fast',kills:8,seconds:60},
   briefing:'The city cells are activating. Jam command sites and retrieve the evacuation codes while the streets remain contested.',debrief:'The codes expose the final stronghold.',
   objectives:[goal('secure','Jam the northern command site',8,65),goal('defend','Hold the southern jammer',3,120),goal('recover','Recover the evacuation codes',12,8),goal('deliver','Transmit the codes to command',5,12),goal('extract','Withdraw through the evacuation zone',0,22)]},
- {id:'broken_crown',act:3,title:'Broken Crown',mapId:'emberhold',intensity:4,parSeconds:840,optionalObjective:{label:'Copy the command personnel file',site:15},
+ {id:'broken_crown',act:3,title:'Broken Crown',mapId:'emberhold',intensity:4,parSeconds:840,optionalObjective:{label:'Copy the command personnel file',site:15},optionalChallenge:{label:'Crush the keep vanguard',kills:9,seconds:60},
   briefing:'Return to Emberhold to cut the command network at its source. Its defenders are expecting you this time.',debrief:'The command archive gives you the master shutdown sequence.',
   objectives:[goal('eliminate','Breach the command guard',6),goal('secure','Unlock the command archive',12,75),goal('defend','Hold the shutdown sequence transfer',4,120),goal('recover','Recover the master sequence',9,10),goal('extract','Escape with the master sequence',0,25)]},
- {id:'zero_hour',act:3,title:'Zero Hour',mapId:'orbital_nexus',intensity:5,parSeconds:900,optionalObjective:{label:'Recover the network shutdown audit',site:13},
+ {id:'zero_hour',act:3,title:'Zero Hour',mapId:'orbital_nexus',intensity:5,parSeconds:900,optionalObjective:{label:'Recover the network shutdown audit',site:13},optionalChallenge:{label:'Shatter the station blockade',kills:10,seconds:65},
   briefing:'One final insertion. Carry the master sequence into the station, escort the Juggernaut to the command chamber, defeat the commander and make it to extraction.',debrief:'The network is offline. Operation complete. Replay missions to improve your ratings and recover every intel cache.',
   objectives:[goal('eliminate','Break the station blockade',2),goal('recover','Recover the shutdown carrier',10,10),goal('deliver','Install the master sequence',5,15),goal('defend','Defend the final shutdown',5,120),goal('escort','Escort the Juggernaut cart to the command chamber',12,0,undefined,{startSite:5,payload:'Juggernaut'}),goal('eliminate','Eliminate the final commander',12,0,undefined,{boss:true}),goal('extract','Reach the extraction zone',0,30)]},
 ];
@@ -185,7 +185,8 @@ export function tickOperation(s:OperationState,map:OperationMap,actors:readonly 
   if(living.some(a=>near(a.pos,n.escortPos!,7))){
    let remaining=2.6*delta;
    while(remaining>0.001&&n.escortPathIndex!<n.escortPath!.length){
-    const waypoint=n.escortPath![n.escortPathIndex!],dx=waypoint[0]-n.escortPos[0],dz=waypoint[2]-n.escortPos[2],distance=Math.hypot(dx,dz);
+    const waypoint=n.escortPath![n.escortPathIndex!];
+    const dx:number=waypoint[0]-n.escortPos[0],dz:number=waypoint[2]-n.escortPos[2],distance=Math.hypot(dx,dz);
     if(distance<.05){n.escortPathIndex!++;continue;}
     const step=Math.min(distance,remaining);n.escortPos=[n.escortPos[0]+dx/distance*step,n.escortPos[1]+(waypoint[1]-n.escortPos[1])*Math.min(1,step/Math.max(distance,.001)),n.escortPos[2]+dz/distance*step];
     n.escortYaw=Math.atan2(dx,dz);remaining-=step;if(step>=distance-.05)n.escortPathIndex!++;

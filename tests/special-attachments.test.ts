@@ -9,6 +9,7 @@ describe("Special attachment compatibility",()=>{
     "barrel_poison","mag_bolt_quiver","mag_bolt_heavy",
     "barrel_cdp","barrel_hyperburst","barrel_subsonic","mag_drillcharge","grip_overdrive",
     "grip_precision_charge","barrel_explosive_payload","grip_feedback_loop",
+    "sight_rangefinder","sight_threat_reflex","sight_hybrid",
   ];
   test("all special-mechanic attachments carry the Special tag",()=>{
     for(const id of ids)expect(ATTACHMENTS.find(a=>a.id===id)?.specialTag).toBe("Special");

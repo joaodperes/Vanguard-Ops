@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { createElement, useEffect, useRef, useState, useCallback } from "react";
 import { io as ioClient, type Socket } from "socket.io-client";
 import { useGame } from "@/lib/game-store";
 import { waitForAttachmentSaves } from "@/lib/attachment-save-queue";
@@ -22,7 +22,7 @@ import {
   ArrowLeft, Swords, Users, Shield, Skull, Bot, Lock, KeyRound, Plus, ListVideo,
   RefreshCw, Map as MapIcon, ChevronRight,
   Zap, Crosshair, UserCircle, DoorOpen, Globe, Wifi, WifiOff, Radio, Check, Gauge, Loader2,
-  Target, Clock, Trophy, AlertTriangle,
+  Target, Clock, Trophy, AlertTriangle, Sun, Moon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -69,6 +69,7 @@ function useLobby(active: boolean) {
     const sock = ioClient(socketUrl, {
       path: socketPath,
       transports: ["polling", "websocket"],
+      withCredentials: true,
       reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1200, timeout: 8000,
     });
     socketRef.current = sock;
@@ -220,6 +221,7 @@ export function Play() {
     const config: CreateRoomConfig = {
       mode,
       mapId: selectedMap,
+      timeOfDay: roomConfig.timeOfDay,
       teamSize,
       fillWithBots: mode === "survival" ? false : roomConfig.fillWithBots,
       password: roomConfig.password.trim() ? roomConfig.password.trim() : null,
@@ -244,6 +246,7 @@ export function Play() {
       operationId:undefined,
       mode,
       mapId: selectedMap,
+      timeOfDay: roomConfig.timeOfDay,
       online: true,
       botCount: config.fillWithBots ? Math.max(0, cap - 1) : 0,
       scoreLimit: cfg.defaultScoreLimit,
@@ -265,6 +268,7 @@ export function Play() {
     setPlayConfig({
       mode: room.mode,
       mapId: room.mapId,
+      timeOfDay: room.timeOfDay,
       online: true,
       botCount: 0,
       scoreLimit: cfg.defaultScoreLimit,
@@ -525,23 +529,56 @@ export function Play() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
                 {/* Map choice */}
                 <Section icon={<MapIcon className="w-4 h-4 text-cyan-400" />} title="Map Choice" hint="Choose the combat pace and map footprint">
-                  <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filter maps by size and combat pace">
-                    {([
-                      ["all", "All sizes"], ["compact", "Compact · intense"],
-                      ["balanced", "Balanced"], ["tactical", "Tactical · spacious"],
-                    ] as const).map(([value, label]) => (
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Filter maps by size and combat pace">
+                      {([
+                        ["all", "All sizes"], ["compact", "Compact · intense"],
+                        ["balanced", "Balanced"], ["tactical", "Tactical · spacious"],
+                      ] as const).map(([value, label]) => (
+                        <button
+                          key={value} type="button"
+                          aria-pressed={mapPaceFilter === value}
+                          onClick={() => setMapPaceFilter(value)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            mapPaceFilter === value
+                              ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                              : "border-white/10 bg-black/30 text-white/55 hover:border-white/30"
+                          }`}
+                        >{label}</button>
+                      ))}
+                    </div>
+                    <div className="inline-flex items-center rounded-lg border border-white/10 bg-black/40 p-0.5" role="group" aria-label="Time of day">
                       <button
-                        key={value} type="button"
-                        aria-pressed={mapPaceFilter === value}
-                        onClick={() => setMapPaceFilter(value)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          mapPaceFilter === value
-                            ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
-                            : "border-white/10 bg-black/30 text-white/55 hover:border-white/30"
+                        type="button"
+                        aria-pressed={roomConfig.timeOfDay === "day"}
+                        onClick={() => setRoomConfig({ timeOfDay: "day" })}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          roomConfig.timeOfDay === "day"
+                            ? "bg-amber-400/20 text-amber-200 border border-amber-400/40"
+                            : "text-white/50 hover:text-white/80 border border-transparent"
                         }`}
-                      >{label}</button>
-                    ))}
+                      >
+                        <Sun className="w-3.5 h-3.5" /> Day
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={roomConfig.timeOfDay === "night"}
+                        onClick={() => setRoomConfig({ timeOfDay: "night" })}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          roomConfig.timeOfDay === "night"
+                            ? "bg-cyan-400/20 text-cyan-200 border border-cyan-400/40"
+                            : "text-white/50 hover:text-white/80 border border-transparent"
+                        }`}
+                      >
+                        <Moon className="w-3.5 h-3.5" /> Night
+                      </button>
+                    </div>
                   </div>
+                  {roomConfig.timeOfDay === "night" && (
+                    <p className="mb-3 text-[11px] text-cyan-200/70">
+                      Night ops dim arena lighting and trim bot sightlines — NVG, Thermal, Threat Reflex, and Suppressors excel in low light.
+                    </p>
+                  )}
                   <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
                     {MAP_LIST.filter((m) => mapAllowedForMode(roomConfig.mode, m.id) && (roomConfig.mode === "ctf" || mapPaceFilter === "all" || (MAP_BLUEPRINTS.maps[m.id]?.pace ?? MAP_FOOTPRINT[m.id]?.pace ?? "balanced") === mapPaceFilter)).map((m) => {
                       const selected = roomConfig.mapId === m.id;
@@ -709,6 +746,7 @@ export function Play() {
                     />
                     {roomConfig.mode === "survival" && <SummaryRow label="Survival Tier" value={SURVIVAL_TIER_INFO[roomConfig.survivalTier].label} accent={SURVIVAL_TIER_INFO[roomConfig.survivalTier].color} />}
                     <SummaryRow label="Map" value={contentLabel("map", roomConfig.mapId)} accent={MAP_LIST.find((m) => m.id === roomConfig.mapId)?.accentColor} />
+                    <SummaryRow label="Lighting" value={roomConfig.timeOfDay === "night" ? "Night" : "Day"} accent={roomConfig.timeOfDay === "night" ? "#38bdf8" : "#f59e0b"} />
                     <SummaryRow
                       label="Bots"
                       value={
@@ -955,7 +993,6 @@ function RoomBrowser({
 function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
   const cfg = MATCH_MODES[room.mode];
   const mapDef = MAP_LIST.find((m) => m.id === room.mapId);
-  const MapGlyph = getMapIcon(room.mapId);
   const full = room.humans >= room.capacity;
   const Icon = room.operationId ? Swords : room.mode === "ffa" ? Users : (room.mode === "tdm" || room.mode === "killconfirmed" || room.mode === "ctf") ? Shield : room.mode === "gungame" ? Swords : Skull;
   const inLobby = room.state === "lobby";
@@ -991,8 +1028,18 @@ function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] mb-3">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/40 border border-white/5 text-white/60">
-            <MapGlyph className="w-3 h-3" style={{ color: mapDef?.accentColor }} /> {contentLabel("map", mapDef?.id ?? room.mapId)}
+            {createElement(getMapIcon(room.mapId), { className: "w-3 h-3", style: { color: mapDef?.accentColor } })} {contentLabel("map", mapDef?.id ?? room.mapId)}
           </span>
+          {room.timeOfDay && (
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
+              room.timeOfDay === "night"
+                ? "bg-cyan-500/10 border-cyan-500/25 text-cyan-200"
+                : "bg-amber-500/10 border-amber-500/25 text-amber-200"
+            }`}>
+              {room.timeOfDay === "night" ? <Moon className="w-3 h-3" /> : <Sun className="w-3 h-3" />}
+              {room.timeOfDay === "night" ? "Night" : "Day"}
+            </span>
+          )}
           {room.operationId ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200">Operations campaign</span>
           ) : room.mode === "survival" ? (

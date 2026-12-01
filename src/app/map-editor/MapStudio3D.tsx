@@ -62,8 +62,10 @@ export default function MapStudio3D({mapId,map,theme,selected,mode,moveAxis,snap
   const runtime=useRef<Context|null>(null);
   const callbacks=useRef({selected,mode,moveAxis,snap,tool,onSelect,onTransform,onAddAt,
     placementProblem,onInvalidPlacement,onResolvePlacement,onSnapTransform,onDropAt,surfacePlacement,map,theme});
-  callbacks.current={selected,mode,moveAxis,snap,tool,onSelect,onTransform,onAddAt,
-    placementProblem,onInvalidPlacement,onResolvePlacement,onSnapTransform,onDropAt,surfacePlacement,map,theme};
+  useEffect(()=>{
+    callbacks.current={selected,mode,moveAxis,snap,tool,onSelect,onTransform,onAddAt,
+      placementProblem,onInvalidPlacement,onResolvePlacement,onSnapTransform,onDropAt,surfacePlacement,map,theme};
+  });
 
   useEffect(()=>{
     if(!host.current)return;
@@ -77,7 +79,7 @@ export default function MapStudio3D({mapId,map,theme,selected,mode,moveAxis,snap
     try {
       renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
     }catch(error){
-      setRendererError("3D rendering unavailable on this device. Use the 2D View toggle. "+String(error));
+      queueMicrotask(()=>setRendererError("3D rendering unavailable on this device. Use the 2D View toggle. "+String(error)));
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));

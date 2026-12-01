@@ -14,7 +14,8 @@ export interface HarbingerTarget {id:string;pos:DroneVec3;team:string;alive:bool
 export function harbingerTuning(moduleId?:string){
   return {range:HARBINGER_RADIUS*(moduleId==="silent_survey"?1.25:moduleId==="hunter_killer"?.75:1),
     damage:HARBINGER_DAMAGE*(moduleId==="silent_survey"?.65:moduleId==="hunter_killer"?1.4:1),
-    durationMs:HARBINGER_DURATION_MS,health:HARBINGER_DRONE_HP};
+    durationMs:Math.round(HARBINGER_DURATION_MS*(moduleId==="extended_loiter"?1.4:1)),
+    health:Math.round(HARBINGER_DRONE_HP*(moduleId==="extended_loiter"?1.35:1))};
 }
 export function harbingerTargets(pos:DroneVec3,ownerId:string,ownerTeam:string,mode:string,candidates:readonly HarbingerTarget[],range:number,canSee:(to:DroneVec3)=>boolean,priorityId?:string){
  return candidates.filter(t=>t.alive&&!t.protected&&t.id!==ownerId&&

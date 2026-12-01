@@ -108,6 +108,7 @@ export interface MatchResultInput {
 let wonderSlotSchemaReady:Promise<void>|null=null;
 let defaultBotDifficultySchemaReady:Promise<void>|null=null;
 let matchModeStatsSchemaReady:Promise<void>|null=null;
+let operationsSchemaReady:Promise<void>|null=null;
 
 /** Add the profile room-preference column to older SQLite deployments safely. */
 export function ensureDefaultBotDifficultyColumn():Promise<void>{
@@ -119,6 +120,23 @@ export function ensureDefaultBotDifficultyColumn():Promise<void>{
     })().catch(error=>{defaultBotDifficultySchemaReady=null;throw error});
   }
   return defaultBotDifficultySchemaReady;
+}
+/** Add Operations campaign persistence columns to older SQLite deployments safely. */
+export function ensureOperationsColumns():Promise<void>{
+  if(!operationsSchemaReady){
+    operationsSchemaReady=(async()=>{
+      const columns=await db.$queryRawUnsafe<Array<{name:string}>>('PRAGMA table_info("Player")');
+      if(!columns.length)return;
+      const existing=new Set(columns.map(column=>column.name));
+      if(!existing.has("operationsProgress"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsProgress" TEXT NOT NULL DEFAULT \'{}\'');
+      if(!existing.has("operationsRuns"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsRuns" TEXT NOT NULL DEFAULT \'[]\'');
+      if(!existing.has("operationsActRewards"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsActRewards" TEXT NOT NULL DEFAULT \'[]\'');
+    })().catch(error=>{operationsSchemaReady=null;throw error});
+  }
+  return operationsSchemaReady;
 }
 async function ensureMatchModeStatsColumn():Promise<void>{
   if(!matchModeStatsSchemaReady){
@@ -143,8 +161,11 @@ export function ensureWonderSlotColumn():Promise<void>{
 }
 
 export async function getOrCreatePlayer(playerKey: string, name?: string) {
-  await ensureDefaultBotDifficultyColumn();
-  await ensureWonderSlotColumn();
+  await Promise.all([
+    ensureDefaultBotDifficultyColumn(),
+    ensureOperationsColumns(),
+    ensureWonderSlotColumn(),
+  ]);
   let player = await db.player.findUnique({
     where: { playerKey },
     include: {
@@ -1423,8 +1444,12 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
   const byId = new Map(rows.map((r) => [r.challengeId, r]));
   // Lifetime stats — computed from the player + match record aggregates (same
   // pattern as getAchievementsView).
-  const headshotAgg = await db.matchRecord.aggregate({ where: { playerId: player.id }, _sum: { headshots: true } });
+  const [headshotAgg, ctfAgg] = await Promise.all([
+    db.matchRecord.aggregate({ where: { playerId: player.id }, _sum: { headshots: true } }),
+    db.matchRecord.aggregate({ where: { playerId: player.id, mode: "ctf" }, _sum: { score: true } }),
+  ]);
   const lifetimeHeadshots = headshotAgg._sum.headshots ?? 0;
+  const lifetimeCtfCaptures = ctfAgg._sum.score ?? 0;
   const level = levelForXp(player.xp);
   const statFor = (metric: ChallengeMetric): number => {
     switch (metric) {
@@ -1434,6 +1459,7 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
       case "matches": return player.matchesPlayed;
       case "level": return level;
       case "survival_waves": return player.survivalBestWave;
+      case "ctf_captures": return lifetimeCtfCaptures;
       default: return 0;
     }
   };

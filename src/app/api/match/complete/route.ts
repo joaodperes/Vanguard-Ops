@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applyMatchResult, type MatchResultInput } from "@/lib/player-service";
-import { resolvePlayerKey } from "@/lib/auth";
+import { resolvePlayerKey, verifyOnlineMatchToken } from "@/lib/auth";
+import { ExpiringNonceStore, SlidingWindowLimiter } from "@/lib/rate-limit";
 import { normalizeSurvivalTier } from "@/lib/survival";
 import { WEAPONS, ATTACHMENTS } from "@/lib/game-data";
 import { MAPS } from "@/lib/game-protocol";
@@ -8,19 +9,57 @@ import { WEAPON_CONDITION_METRICS, type WeaponConditionStats } from "@/lib/armor
 
 export const dynamic = "force-dynamic";
 
-// POST /api/match/complete { playerKey, kills, deaths, headshots, won, mode, score, online, durationSec, placement, weaponId, multikills, survivalWaves, killDifficulties, perWeaponKills }
-// Awards XP & credits for a completed match. Trusted client report (sandbox).
+const matchCompleteLimiter = new SlidingWindowLimiter(12, 5 * 60 * 1000);
+const completedMatchNonces = new ExpiringNonceStore(30 * 60 * 1000);
+
+// POST /api/match/complete { playerKey, matchRunId?, onlineMatchToken?, kills, deaths, headshots, won, mode, score, online, durationSec, placement, weaponId, multikills, survivalWaves, killDifficulties, perWeaponKills }
+// Awards XP & credits for a completed match. Online matches may include a
+// server-signed onlineMatchToken; matchRunId / token nonce prevents replay.
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
-  const input = body as MatchResultInput;
-  const { playerKey } = await resolvePlayerKey(req, input?.playerKey);
+  const input = body as MatchResultInput & { matchRunId?: string; onlineMatchToken?: string };
+  const { playerKey, authRequired } = await resolvePlayerKey(req, input?.playerKey);
+  if (authRequired) return NextResponse.json({ error: "Player session required" }, { status: 401 });
   if (!playerKey) return NextResponse.json({ error: "playerKey required" }, { status: 400 });
+
+  const limit = matchCompleteLimiter.consume(playerKey);
+  if (!limit.allowed) {
+    return NextResponse.json({ error: "Match completions submitted too frequently. Please wait." }, { status: 429 });
+  }
+
+  const verifiedOnline = input.onlineMatchToken
+    ? verifyOnlineMatchToken(input.onlineMatchToken, playerKey)
+    : null;
+  if (input.onlineMatchToken && !verifiedOnline) {
+    return NextResponse.json({ error: "Invalid or expired match verification token" }, { status: 403 });
+  }
+
+  const dedupKey = verifiedOnline
+    ? `tok:${verifiedOnline.nonce}`
+    : typeof input.matchRunId === "string" && /^[a-zA-Z0-9_-]{8,128}$/.test(input.matchRunId)
+      ? `run:${playerKey}:${input.matchRunId}`
+      : null;
+  if (dedupKey && !completedMatchNonces.claim(dedupKey)) {
+    return NextResponse.json({ error: "Match result already recorded", duplicate: true }, { status: 409 });
+  }
+
+  // When a server-signed online token is present, use its authoritative core stats.
+  const rawKills = verifiedOnline ? verifiedOnline.kills : input.kills;
+  const rawDeaths = verifiedOnline ? verifiedOnline.deaths : input.deaths;
+  const rawAssists = verifiedOnline ? verifiedOnline.assists : input.assists;
+  const rawScore = verifiedOnline ? verifiedOnline.score : input.score;
+  const rawWon = verifiedOnline ? verifiedOnline.won : !!input.won;
+  const rawPlacement = verifiedOnline ? verifiedOnline.placement : input.placement;
+  const rawMode = verifiedOnline ? verifiedOnline.mode : input.mode;
+  const rawSurvivalWaves = verifiedOnline ? verifiedOnline.survivalWaves : (input as any).survivalWaves;
+  const rawParticipants = verifiedOnline ? verifiedOnline.participants : input.participants;
+
   // sanity caps to avoid absurd values
-  const kills = Math.max(0, Math.min(200, Math.floor(input.kills ?? 0)));
-  const deaths = Math.max(0, Math.min(200, Math.floor(input.deaths ?? 0)));
+  const kills = Math.max(0, Math.min(200, Math.floor(rawKills ?? 0)));
+  const deaths = Math.max(0, Math.min(200, Math.floor(rawDeaths ?? 0)));
   const headshots = Math.max(0, Math.min(kills, Math.floor(input.headshots ?? 0)));
   const mode: MatchResultInput["mode"] =
-    input.mode === "searchdestroy" || input.mode === "hardpoint" || input.mode === "frontier" || input.mode === "ctf" || input.mode === "tdm" || input.mode === "killconfirmed" || input.mode === "survival" || input.mode === "gungame" ? input.mode : "ffa";
+    rawMode === "searchdestroy" || rawMode === "hardpoint" || rawMode === "frontier" || rawMode === "ctf" || rawMode === "tdm" || rawMode === "killconfirmed" || rawMode === "survival" || rawMode === "gungame" ? rawMode : "ffa";
   const rawModeStats=input.modeStats??{};
   const modeStats:MatchResultInput["modeStats"]={
     ...(mode==="searchdestroy"&&rawModeStats.searchDestroy?{searchDestroy:{
@@ -103,30 +142,25 @@ export async function POST(req: NextRequest) {
     kills,
     deaths,
     headshots,
-    assists:Math.max(0,Math.min(200,Math.floor(Number(input.assists)||0))),
-    won: !!input.won,
+    assists: Math.max(0, Math.min(200, Math.floor(Number(rawAssists) || 0))),
+    won: !!rawWon,
     mode,
-    score: Math.max(0, Math.floor(input.score ?? 0)),
+    score: Math.max(0, Math.floor(rawScore ?? 0)),
     confirmations: mode === "killconfirmed" ? Math.max(0, Math.min(200, Math.floor(input.confirmations ?? 0))) : 0,
     denials: mode === "killconfirmed" ? Math.max(0, Math.min(200, Math.floor(input.denials ?? 0))) : 0,
-    online: !!input.online,
+    online: verifiedOnline ? true : !!input.online,
     durationSec: Math.max(0, Math.min(7200, Math.floor(input.durationSec ?? 0))),
     completed: input.completed === true,
-    placement: Math.max(1, Math.min(16, Math.floor(input.placement ?? 1))),
+    placement: Math.max(1, Math.min(16, Math.floor(rawPlacement ?? 1))),
     weaponId: typeof input.weaponId === "string" ? input.weaponId : "rifle_ar",
     multikills: Math.max(0, Math.min(30, Math.floor(input.multikills ?? 0))),
-    // 19a+19b: pass through the match-high kill streak. Cap at the sanity
-    // limit of 30 (same as multikills — a legitimate single-match streak
-    // rarely exceeds 20 even on the best runs). Forwarded to applyMatchResult
-    // which Math.maxes it against player.bestKillstreak for the tiered
-    // streak achievements.
     bestStreak: Math.max(0, Math.min(30, Math.floor((input as any).bestStreak ?? 0))),
     maxNoDeathStreak: Math.max(0, Math.min(kills, Math.floor(Number(input.maxNoDeathStreak) || 0))),
     defenseKills: mode === "ctf" ? Math.max(0, Math.min(10, Math.floor(Number(input.defenseKills) || 0))) : 0,
     flagReturns: mode === "ctf" ? Math.max(0, Math.min(10, Math.floor(Number(input.flagReturns) || 0))) : 0,
     maxScoreDeficit: Math.max(0, Math.min(100, Math.floor(Number(input.maxScoreDeficit) || 0))),
-    participants: Math.max(0, Math.min(32, Math.floor(Number(input.participants) || 0))),
-    survivalWaves: Math.max(0, Math.min(999, Math.floor((input as any).survivalWaves ?? 0))),
+    participants: Math.max(0, Math.min(32, Math.floor(Number(rawParticipants) || 0))),
+    survivalWaves: Math.max(0, Math.min(999, Math.floor(rawSurvivalWaves ?? 0))),
     survivalTier: normalizeSurvivalTier(input.survivalTier),
     // Per-kill difficulty breakdown for difficulty-scaled XP. Cap the array
     // length at the (sanity-capped) kill count to avoid abuse.

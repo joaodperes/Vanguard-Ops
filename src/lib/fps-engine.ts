@@ -63,7 +63,8 @@ import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorU
 import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
-import { equipmentById, type EquipmentId } from "@/lib/equipment";
+import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
+import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER, type EquipmentId } from "@/lib/equipment";
 import { equipmentSoundFor, equipmentSoundVolume, type EquipmentAudioPhase } from "@/lib/equipment-audio";
 import { tacticalProjectileVisual } from "@/lib/tactical-projectile-visuals";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, taserMovementJitter, flashFacingExposure, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, flashAudioGain, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
@@ -91,7 +92,7 @@ import { selectSmartTarget, selectSmartTargets, SMART_MAX_TAGS, SMART_TAG_MS, HE
 import { botTactics, botDetectionRange, botWantsCombatJump, botCornerScan } from "./bot-difficulty";
 import { botAirStep, botHasJumpClearance } from "./bot-physics";
 import { botMoveMultiplier, botDecisionDelay, botReactionDelay, botTurnLerp, botAimDriftMultiplier } from "./bot-difficulty";
-import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier, recoilMultiplier, swayMultiplier, scavengerAmmoAmount, SCAVENGER_PICKUP_RADIUS, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_ARM_MS } from "@/lib/perks";
+import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier, recoilMultiplier, swayMultiplier, explosiveDamageMultiplier, tacticalDebuffMultiplier, isExplosiveDamageSource, scavengerAmmoAmount, SCAVENGER_PICKUP_RADIUS, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_ARM_MS } from "@/lib/perks";
 import { calculateThrowPath, type ThrowPath } from "@/lib/throw-trajectory";
 import { weaponLaserRay } from "./weapon-laser";
 import { sampleReloadMotion, sampleDeployMotion, sampleWeaponSwapMotion, sampleRiotShieldSwapMotion, WEAPON_SWAP_VISUAL_MS, WEAPON_SWAP_HANDOFF, reloadMotionFor, equipmentMotionFor, deployDurationMs, supportHandRestMode, supportActionWeight, usesCompactSupportArm, supportElbowPosition, animatedSupportArm, calibratedSupportArm, visualReloadRecoveryActive, supportArmFraming, usesLongSupportArm, SUPPORT_LONG_UPPER_ARM_LENGTH, SUPPORT_LONG_FOREARM_LENGTH, SUPPORT_UPPER_ARM_LENGTH, SUPPORT_FOREARM_LENGTH, SUPPORT_SIDEARM_UPPER_LENGTH, SUPPORT_SIDEARM_FOREARM_LENGTH, type DeployMotion, type ReloadMotion, type ActionPose, type ShellReloadSequence } from "@/lib/first-person-animation";
@@ -198,6 +199,7 @@ export interface EngineOptions {
   team: "red" | "blue" | "ffa";
   socketPort: number;
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   onHud: (hud: HudState) => void;
   onKillFeed: (e: KillFeedEntry) => void;
   onMatchEnd: (r: MatchEndResult) => void;
@@ -392,6 +394,7 @@ export interface HudState {
   wonderSlotCooldownMs?: number;
   wonderSlotChargeTotalMs?: number;
   sightAttachmentId?: string | null;
+  aimDistanceMeters?: number | null;
   wonderShieldHp?: number;
   wonderShieldRechargeMs?: number;
   mechArmor?:number;
@@ -459,6 +462,8 @@ export interface ScoreRow {
 
 export interface MatchEndResult {
   kills: number; deaths: number; headshots: number; assists?: number; won: boolean; score: number; mode: GameMode;
+  matchRunId?: string;
+  onlineMatchToken?: string;
   standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[];
   durationSec?: number;
   completed?: boolean; // natural finish or early exit
@@ -1079,6 +1084,10 @@ export class FPSEngine {
   // Thermal/NVG overlay: brighten the scene lights when ADS with NVG, dim for thermal contrast.
   private hemiLight!: THREE.HemisphereLight;
   private dirLight!: THREE.DirectionalLight;
+  private fillLight!: THREE.DirectionalLight;
+  private nightStars: THREE.Points | null = null;
+  private timeOfDay: TimeOfDay = "day";
+  private lighting!: ResolvedMapLighting;
 
   // input
   private keys: Record<string, boolean> = {};
@@ -1100,6 +1109,7 @@ export class FPSEngine {
   private chronoAnchor:{pos:Vec3;expiresAt:number}|null=null;
   private chronoMarker:THREE.Mesh|null=null;
   private localCryoSlowUntil=0;
+  private stimBoostUntil=0;
   private botCryoSlowUntil=new Map<string,number>();
   private frozenUntil=new Map<string,number>();
   private frozenFx=new Map<string,THREE.Group>();
@@ -1204,6 +1214,26 @@ export class FPSEngine {
   private hasTimeLimit = true;
   private elapsedSeconds = 0;
   private matchEnded = false;
+  private readonly matchRunId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  private trackedRafs = new Set<number>();
+  private offlinePoisonDots: Array<{
+    attacker: Combatant;
+    victimId: string;
+    deathCount: number;
+    victimDeaths: number;
+    ticksRemaining: number;
+    nextTickInSec: number;
+  }> = [];
+  private scheduleTrackedRaf(cb: () => void): void {
+    if (this.disposed) return;
+    const handle = requestAnimationFrame(() => {
+      this.trackedRafs.delete(handle);
+      if (!this.disposed) cb();
+    });
+    this.trackedRafs.add(handle);
+  }
   private matchFinishingLabel: string | null = null;
   private finaleStartedAt = 0;
   private finaleDeathAges = new Map<string, number>();
@@ -1729,23 +1759,21 @@ export class FPSEngine {
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    const theme = this.map.theme;
+    this.timeOfDay = normalizeTimeOfDay(this.opts.timeOfDay, this.map.id);
+    this.lighting = resolveMapLighting(this.map, this.timeOfDay);
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    this.scene.background = new THREE.Color(this.lighting.skyColor);
+    this.scene.fog = new THREE.Fog(this.lighting.fogColor, this.lighting.fogNear, this.lighting.fogFar);
     this.explosionEffects=new ExplosionEffects(this.scene);
 
     this.camera = new THREE.PerspectiveCamera(this.baseFov, this.container.clientWidth / this.container.clientHeight, 0.05, Math.max(500, this.map.size * 3));
 
-    // The daylight edition reuses every building and collision surface but
-    // receives a warmer, stronger sun instead of nighttime city illumination.
-    const cityDay = this.map.biome === "city_day";
-    const hemi = new THREE.HemisphereLight(cityDay ? 0xe9f2ff : 0x9db4c0, cityDay ? 0x887b65 : 0x202830, (cityDay ? 1.05 : 0.9) * theme.ambient);
+    const hemi = new THREE.HemisphereLight(this.lighting.hemiSkyHex, this.lighting.hemiGroundHex, this.lighting.hemiIntensity);
     this.hemiLight = hemi;
     this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(cityDay ? 0xffedcf : 0xffffff, cityDay ? 2.0 : 1.4);
+    const dir = new THREE.DirectionalLight(this.lighting.dirHex, this.lighting.dirIntensity);
     this.dirLight = dir;
-    dir.position.set(30, 50, 20);
+    dir.position.set(...this.lighting.dirPosition);
     dir.castShadow = true;
     const shadowSize=this.renderMode()==="quality"?2048:1024;
     dir.shadow.mapSize.set(shadowSize, shadowSize);
@@ -1755,9 +1783,69 @@ export class FPSEngine {
     dir.shadow.camera.far = 120;
     if (this.map.biome === "volcanic_castle") dir.shadow.bias = -.00035;
     this.scene.add(dir);
-    const fill = new THREE.DirectionalLight(cityDay ? 0xaad9ee : 0x4a6080, cityDay ? 0.65 : 0.4);
+    const fill = new THREE.DirectionalLight(this.lighting.fillHex, this.lighting.fillIntensity);
+    this.fillLight = fill;
     fill.position.set(-20, 20, -20);
     this.scene.add(fill);
+    this.syncNightStarfield(this.lighting.showStars);
+  }
+
+  private syncNightStarfield(show: boolean) {
+    if (!show) {
+      if (this.nightStars) {
+        this.scene.remove(this.nightStars);
+        this.nightStars.geometry.dispose();
+        (this.nightStars.material as THREE.Material).dispose();
+        this.nightStars = null;
+      }
+      return;
+    }
+    if (this.nightStars) return;
+    const count = 340;
+    const positions = new Float32Array(count * 3);
+    const radius = Math.max(180, this.map.size * 1.45);
+    let seed = 1337;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0xffffffff; };
+    for (let i = 0; i < count; i++) {
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(0.18 + rand() * 0.82); // upper sky hemisphere above horizon
+      positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+      positions[i * 3 + 1] = radius * Math.cos(phi);
+      positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xdbeafe, size: 1.65, sizeAttenuation: false, transparent: true, opacity: 0.72, fog: false, depthWrite: false });
+    this.nightStars = new THREE.Points(geo, mat);
+    this.scene.add(this.nightStars);
+  }
+
+  private applyTimeOfDay(next?: TimeOfDay) {
+    const resolved = normalizeTimeOfDay(next, this.map.id);
+    if (resolved === this.timeOfDay && this.lighting) return;
+    this.timeOfDay = resolved;
+    this.lighting = resolveMapLighting(this.map, resolved);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.set(this.lighting.skyColor);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.set(this.lighting.fogColor);
+      this.scene.fog.near = this.lighting.fogNear;
+      this.scene.fog.far = this.lighting.fogFar;
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(this.lighting.hemiSkyHex);
+      this.hemiLight.groundColor.setHex(this.lighting.hemiGroundHex);
+      this.hemiLight.intensity = this.lighting.hemiIntensity;
+    }
+    if (this.dirLight) {
+      this.dirLight.color.setHex(this.lighting.dirHex);
+      this.dirLight.intensity = this.lighting.dirIntensity;
+      this.dirLight.position.set(...this.lighting.dirPosition);
+    }
+    if (this.fillLight) {
+      this.fillLight.color.setHex(this.lighting.fillHex);
+      this.fillLight.intensity = this.lighting.fillIntensity;
+    }
+    this.syncNightStarfield(this.lighting.showStars);
   }
 
   private buildArena() {
@@ -3324,10 +3412,10 @@ export class FPSEngine {
       const strength=whiteoutIntensity(this.environmentTime)*whiteoutExposure(this.pos.x,this.pos.z);
       const nvg=this.aiming&&this.adsProgress>.5&&this.sightDef.overlay==="nvg";
       // NVG helps in snow, but never extends sight as far as thermal heat signatures.
-      this.scene.fog.near=THREE.MathUtils.lerp(this.map.theme.fogNear,nvg?16:9,strength);
-      this.scene.fog.far=THREE.MathUtils.lerp(this.map.theme.fogFar,nvg?82:42,strength);
+      this.scene.fog.near=THREE.MathUtils.lerp(this.lighting.fogNear,nvg?16:9,strength);
+      this.scene.fog.far=THREE.MathUtils.lerp(this.lighting.fogFar,nvg?82:42,strength);
       if(this.scene.background instanceof THREE.Color)
-        this.scene.background.set(this.map.theme.sky).lerp(new THREE.Color("#e2edf4"),strength*.48);
+        this.scene.background.set(this.lighting.skyColor).lerp(new THREE.Color(this.timeOfDay==="night"?"#2c3e55":"#e2edf4"),strength*.48);
       if(this.whiteoutSnow)updateWhiteoutSnow(this.whiteoutSnow,strength,this.environmentTime,this.pos.x,this.pos.y+2,this.pos.z);
     }
     const objects = this.map.environment ?? [];
@@ -3606,6 +3694,127 @@ export class FPSEngine {
     return tex;
   }
 
+  /** Procedural first-person surface pattern matching each non-default weapon finish's art brief. */
+  private createWeaponSkinTexture(skin: { id: string; color: string; emissive?: string }): THREE.CanvasTexture | null {
+    if (skin.id === "default") return null;
+    if (skin.id === "carbon") return this.createCarbonTexture();
+    const canvas = document.createElement("canvas");
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext("2d")!;
+    const base = new THREE.Color(skin.color);
+    const bright = base.clone().lerp(new THREE.Color(0xffffff), 0.22);
+    const dark = base.clone().multiplyScalar(0.55);
+    const accent = skin.emissive ? new THREE.Color(skin.emissive) : bright.clone().lerp(new THREE.Color(0xffffff), 0.35);
+
+    const fillBase = `#${bright.getHexString()}`;
+    const fillDark = `#${dark.getHexString()}`;
+    const fillAccent = `#${accent.getHexString()}`;
+
+    if (skin.id === "shop_void" || skin.id === "shop_voltage" || skin.id === "shop_royal" || skin.id === "neon") {
+      // Glowing geometric circuit traces over dark metallic plates
+      ctx.fillStyle = fillDark; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = fillBase;
+      for (let y = 0; y < 256; y += 64) for (let x = 0; x < 256; x += 64) {
+        ctx.fillRect(x + 2, y + 2, 60, 60);
+      }
+      ctx.strokeStyle = fillAccent; ctx.lineWidth = 2.5;
+      const traces: [number, number, number, number, number, number][] = [
+        [0, 32, 84, 32, 116, 64], [116, 64, 256, 64, 256, 64],
+        [0, 148, 52, 148, 92, 108], [92, 108, 188, 108, 224, 144],
+        [44, 0, 44, 92, 76, 124], [172, 0, 172, 68, 204, 100],
+        [128, 144, 128, 212, 168, 256], [28, 220, 104, 220, 136, 188],
+      ];
+      for (const [x0, y0, x1, y1, x2, y2] of traces) {
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.fillStyle = fillAccent;
+        ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (skin.id === "inferno" || skin.id === "shop_emberline") {
+      // Forged volcanic charcoal plates with molten glowing ember veins
+      ctx.fillStyle = fillDark; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = fillBase;
+      for (let i = 0; i < 18; i++) {
+        const px = (i * 53) % 256, py = (i * 89) % 256;
+        ctx.fillRect(px - 22, py - 14, 44, 28);
+      }
+      ctx.strokeStyle = fillAccent; ctx.lineWidth = 3.2;
+      const veins: [number, number][][] = [
+        [[0, 42], [46, 64], [92, 52], [146, 98], [204, 82], [256, 112]],
+        [[0, 168], [58, 142], [118, 178], [176, 152], [228, 198], [256, 184]],
+        [[72, 0], [88, 54], [64, 122], [108, 184], [84, 256]],
+        [[186, 0], [164, 76], [198, 138], [172, 210], [202, 256]],
+      ];
+      for (const pts of veins) {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+        ctx.stroke();
+      }
+    } else if (skin.id === "arctic" || skin.id === "shop_frostbite") {
+      // Crystalline glacier-shard splinter camo
+      ctx.fillStyle = fillBase; ctx.fillRect(0, 0, 256, 256);
+      const shards: [number, number, number, number, number, number, string][] = [
+        [0, 0, 112, 28, 54, 120, fillDark], [120, 0, 256, 44, 180, 110, fillAccent],
+        [40, 96, 168, 72, 124, 196, fillDark], [168, 108, 256, 142, 208, 240, fillDark],
+        [0, 160, 94, 186, 36, 256, fillAccent], [96, 196, 212, 188, 146, 256, fillAccent],
+      ];
+      for (const [x1, y1, x2, y2, x3, y3, col] of shards) {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath(); ctx.fill();
+      }
+    } else if (skin.id === "shop_aurora") {
+      // Iridescent polar ribbon gradient with soft cyan highlights
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, fillDark);
+      grad.addColorStop(0.35, fillBase);
+      grad.addColorStop(0.68, fillAccent);
+      grad.addColorStop(1, "#6366f1");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = 4;
+      for (let y = 24; y < 256; y += 44) {
+        ctx.beginPath();
+        for (let x = 0; x <= 256; x += 16) {
+          const wy = y + Math.sin((x / 256) * Math.PI * 2) * 14;
+          if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+    } else if (skin.id === "gold") {
+      // Brushed gilded receiver with warm metallic grain
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, "#b8861b");
+      grad.addColorStop(0.5, "#f3c95b");
+      grad.addColorStop(1, "#9b6d11");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = "rgba(255,244,196,0.25)"; ctx.lineWidth = 1.5;
+      for (let y = 0; y < 256; y += 6) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+      }
+    } else {
+      // Tactical anodized micro-hex plate for crimson, emerald, dune, cobalt alloy, etc.
+      ctx.fillStyle = fillBase; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = fillDark; ctx.lineWidth = 2;
+      const step = 32;
+      for (let row = 0; row < 10; row++) {
+        for (let col = 0; col < 10; col++) {
+          const cx = col * step + (row % 2 ? step / 2 : 0);
+          const cy = row * (step * 0.86);
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (Math.PI / 3) * i + Math.PI / 6;
+            const hx = cx + Math.cos(a) * 14, hy = cy + Math.sin(a) * 14;
+            if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath(); ctx.stroke();
+        }
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2); tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private buildViewmodel() {
     // Direct rebuilds supersede pending visual handoffs.
     this.swapViewmodelPending = false;
@@ -3655,9 +3864,9 @@ export class FPSEngine {
     // dark without an environment map. We fake shading by using a lighter main colour
     // and darker accent parts.
     const baseCol = new THREE.Color(skin.color);
-    // Lighten the base colour toward a mid steel-grey so the weapon reads against any
-    // background (the raw skin colour #2b2f36 is too dark to see in-game).
-    let lightCol = this.weaponId===ORBITAL_REAPER_ID?new THREE.Color(0xb578ff):baseCol.clone().lerp(new THREE.Color(0xaab4c0), skin.id === "gold" ? 0.16 : 0.7);
+    // Lighten the base colour just enough to read cleanly against dark/bright map backdrops
+    // without washing out unlocked weapon finishes.
+    let lightCol = this.weaponId===ORBITAL_REAPER_ID?new THREE.Color(0xb578ff):baseCol.clone().lerp(new THREE.Color(0xaab4c0), skin.id === "default" ? 0.55 : skin.id === "gold" ? 0.14 : 0.28);
     // ---- Per-weapon body tint (Issue 7 + Issue c round 2) ----
     // Each weapon gets a VIBRANT unique hue so the player can tell at a glance
     // which weapon they're holding, even within the same category. Previously the
@@ -3676,6 +3885,8 @@ export class FPSEngine {
         rifle_dm: 0x4a2a1a,       // warm brown (battle rifle)
         rifle_burst: 0x1a3a4a,    // teal
         rifle_heavy: 0x3a1a1a,    // dark red
+        rifle_falcon: 0x4b5842,   // olive-drab marksman chassis
+        rifle_hydra: 0x2a4d5c,    // twin-barrel slate-cyan
         smg_kp: 0x1a3a2a,         // dark teal
         smg_vector: 0x2a1a3a,     // dark purple
         smg_compact: 0x2a3a1a,    // olive
@@ -3683,16 +3894,23 @@ export class FPSEngine {
         shotgun_auto: 0x1a1a1a,   // matte black
         shotgun_combat: 0x1a2a2a, // gunmetal
         pistol_side: 0x2a2a2a,    // dark grey
+        pistol_ghost: 0x23303d,   // tactical blue-black
         pistol_magnum: 0x5a3a1a,  // gold-brown (revolver)
         pistol_bastion: 0x3a3531, // heavy satin gunmetal: bronze cylinder and grip details stand out
         pistol_burst: 0x1a2a3a,   // blue-grey
         pistol_machine: 0x3a1a1a, // dark red
+        pdw_mamba: 0x2f4b38,      // venom green-slate
+        pdw_sentinel: 0x3f4352,   // anodized charcoal-indigo
         dmr_scout: 0x1a3a1a,      // dark green
         dmr_heavy: 0x1a1a2a,      // dark indigo
+        dmr_cyclone: 0x2c4a52,    // storm teal
+        dmr_whisper: 0x2e2e36,    // matte suppressor charcoal
         lmg_hv: 0x3a2a2a,         // dark warm grey
         lmg_light: 0x1a2a1a,      // military green
+        lmg_heavy: 0x4b3528,      // forged bronze-iron
         sniper_lr: 0x0a1a2a,      // dark blue-black
         sniper_scout: 0x1a2a2a,   // grey-blue (lighter than Longshot)
+        sniper_heavy: 0x3b2c2a,   // heavy anti-materiel oxide
         launcher_rocket: 0x2a3a1a,// olive green
         launcher_breach: 0x4d4034, // steel brown
         launcher_swarm: 0x364753,  // gunmetal blue
@@ -3701,6 +3919,17 @@ export class FPSEngine {
         wonder_hellfire: 0xe54512,
         wonder_singularity: 0x302164,
         wonder_turret: 0x4d565c,
+        wonder_stormweaver: 0x2a6a8e, // arc-storm cobalt
+        wonder_cluster: 0x8a4522,     // ordnance amber-rust
+        wonder_riot_shield: 0x354659, // reinforced tactical steel
+        wonder_phasebreaker: 0x1f7688,// railgun plasma cyan
+        wonder_chrono: 0x5c4a8a,      // chronometric violet
+        wonder_seismic: 0x7c4f2b,     // tectonic bronze
+        wonder_phantom: 0x2e3b5c,     // holo-decoy twilight
+        wonder_whiteout: 0x7ab4cc,    // cryo-glacier blue
+        wonder_ripper: 0x8b2e3b,      // sawblade crimson-steel
+        wonder_juggernaut: 0x525b66,  // exo-mech titanium
+        wonder_harbinger: 0x3c5268,   // tactical drone slate-blue
       };
       const tint = weaponTints[this.weaponId];
       if (tint !== undefined) {
@@ -3715,25 +3944,29 @@ export class FPSEngine {
     this.weaponMat = new THREE.MeshBasicMaterial({
       color: lightCol,
     }) as unknown as THREE.MeshStandardMaterial; // keep type for muzzle flash tinting
-    if (skin.id === "carbon") {
-      this.prestigeTexture = this.createCarbonTexture();
-      const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
-      material.map = this.prestigeTexture;
-      material.color.set(0xffffff);
-      material.needsUpdate = true;
+    if (!skin.prestige && !isDefaultSkin && !selectedWonderFinish) {
+      const skinTex = this.createWeaponSkinTexture(skin);
+      if (skinTex) {
+        this.prestigeTexture = skinTex;
+        const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
+        material.map = skinTex;
+        material.color.set(0xffffff);
+        material.needsUpdate = true;
+      }
     }
     if (skin.prestige || (["wonder_singularity","wonder_stormweaver"].includes(this.weaponId) && isDefaultSkin&&!selectedWonderFinish)) {
       // Only explicitly selected Prestige skins override an existing cosmetic.
       // Event Horizon defaults to the Eventide cosmic pattern; explicit skins
       // take precedence. Hellfire stays red/orange instead of toxic green.
+      this.prestigeTexture?.dispose();
       this.prestigeTexture = this.createPrestigeTexture(skin.prestige ?? "cosmic");
       const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
       material.map = this.prestigeTexture;
       material.color.set(0xffffff);
       material.needsUpdate = true;
     }
-    if (emissiveCol && !skin.prestige) {
-      // For glowing skins, tint the basic material toward the emissive colour.
+    if (emissiveCol && !skin.prestige && !this.prestigeTexture) {
+      // For glowing skins without a procedural pattern, tint toward the emissive colour.
       (this.weaponMat as unknown as THREE.MeshBasicMaterial).color.lerp(emissiveCol, 0.4);
     }
     // Wonder-only cosmetics override ordinary camos on the receiver and barrel.
@@ -3885,10 +4118,10 @@ export class FPSEngine {
       const st = this.sightDef.type;
       const sightAttachmentId = currentAtts.sight;
       let bastionFront:THREE.Mesh | null=null;
-      if (st === "acog" || st === "hunter" || st === "thermal" || st === "nvg" || st === "sniper_scope") {
+      if (st === "acog" || st === "hunter" || st === "thermal" || st === "nvg" || st === "sniper_scope" || st === "rangefinder" || st === "hybrid") {
         // Magnified tube scope
-        const tubeLen = (st === "hunter" || st === "sniper_scope") ? 0.16 : 0.12;
-        const tubeRad = (st === "hunter" || st === "sniper_scope") ? 0.045 : 0.04;
+        const tubeLen = (st === "hunter" || st === "sniper_scope" || st === "rangefinder") ? 0.16 : 0.12;
+        const tubeRad = (st === "hunter" || st === "sniper_scope" || st === "rangefinder") ? 0.045 : 0.04;
         const scope = new THREE.Mesh(new THREE.CylinderGeometry(tubeRad, tubeRad, tubeLen, 16, 1, true), accentMat);
         scope.rotation.x = Math.PI / 2;
         scopeGroup.add(scope);
@@ -3906,7 +4139,7 @@ export class FPSEngine {
         const mount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.04), accentMat);
         mount.position.y = -tubeRad;
         scopeGroup.add(mount);
-      } else if (st === "red_dot" || st === "holo") {
+      } else if (st === "red_dot" || st === "holo" || st === "threat_reflex") {
         // Reflex optics are distinct physical attachments, not screen-space lens
         // pictures. Their housings, windows and mounts inherit the weapon ADS pose.
         const compactReflex = sightAttachmentId === "sight_compact_reflex";
@@ -4367,6 +4600,14 @@ export class FPSEngine {
     } else if (id === "flashbang") {
       add(new THREE.CylinderGeometry(.073,.073,.21,12),steel,[0,0,0]);
       add(new THREE.CylinderGeometry(.081,.081,.02,12),dark,[0,.113,0]);
+    } else if (id === "smoke") {
+      add(new THREE.CylinderGeometry(.075,.075,.22,12),dark,[0,0,0]);
+      add(new THREE.CylinderGeometry(.078,.078,.04,12),steel,[0,.03,0]);
+      add(new THREE.CylinderGeometry(.082,.082,.02,12),cyan,[0,.115,0]);
+    } else if (id === "stim") {
+      add(new THREE.CylinderGeometry(.032,.032,.19,10),steel,[0,0,0]);
+      add(new THREE.CylinderGeometry(.028,.028,.09,10),new THREE.MeshBasicMaterial({color:0x4ade80}),[0,.01,0]);
+      add(new THREE.ConeGeometry(.018,.05,8),steel,[0,.115,0]);
     } else if (id === "knives") {
       add(new THREE.BoxGeometry(.034,.12,.035),dark,[0,-.07,0]);
       add(new THREE.ConeGeometry(.025,.17,4),steel,[0,.07,0]);
@@ -4635,7 +4876,8 @@ export class FPSEngine {
     const visualWeaponId = this.viewmodelWeaponId || this.weaponId;
     const wDef = weaponById(visualWeaponId);
     const isMagnifiedSight = this.sightDef.type === "acog" || this.sightDef.type === "hunter" ||
-      this.sightDef.type === "thermal" || this.sightDef.type === "nvg" || this.sightDef.type === "sniper_scope";
+      this.sightDef.type === "thermal" || this.sightDef.type === "nvg" || this.sightDef.type === "sniper_scope" ||
+      this.sightDef.type === "rangefinder" || this.sightDef.type === "hybrid";
     // A sniper using iron sights must use the same close, unobstructed iron-sight
     // framing as other weapons. The old category-only check retained the scope
     // camera distance after the Hunting Rifle's default scope was replaced.
@@ -5725,7 +5967,7 @@ export class FPSEngine {
     const cp=Math.cos(this.pitch);
     const dir: Vec3=[Math.sin(this.yaw)*cp,Math.sin(this.pitch),Math.cos(this.yaw)*cp];
     const origin: Vec3=[this.pos.x,this.pos.y+EYE_HEIGHT*.86,this.pos.z];
-    if (id === "frag" || id === "flashbang")
+    if (id === "frag" || id === "flashbang" || id === "smoke")
       return tacticalGrenadePath(origin,dir,this.map.cover,this.map.id);
     return calculateThrowPath(origin,dir,id as "knives"|"poison_dart"|"taser"|"mine",(at,v,d)=>
       closestCoverHit(this.coverForRay(at,v,d),at,v,d,rayBox)?.distance ?? null, this.pos.y+.12);
@@ -5763,6 +6005,17 @@ export class FPSEngine {
       this.socket?.emit("message",{t:"useEquipment"});
       return;
     }
+    if(def.type==="stim") {
+      this.health = Math.min(MAX_HEALTH, this.health + STIM_HEAL_AMOUNT);
+      this.equipmentFlashUntil = 0;
+      this.equipmentFlashAudioUntil = 0;
+      this.equipmentAdsBlockedUntil = 0;
+      this.poisonByVictim.delete(this.selfId);
+      this.stimBoostUntil = Math.max(this.stimBoostUntil, performance.now() + STIM_BOOST_MS);
+      this.playEquipmentCue("stim", "deploy", [this.pos.x, this.pos.y + 1, this.pos.z]);
+      this.spawnEquipmentVisual([this.pos.x, this.pos.y + 1, this.pos.z], 0x4ade80);
+      return;
+    }
     if(def.type==="cover"&&place){
       for(const item of [...this.deployedCovers.values()])
         if(item.cover.ownerId===this.selfId)this.removeDeployCover(item.cover.id);
@@ -5788,6 +6041,11 @@ export class FPSEngine {
       const targets=[...this.combatants.values()].filter(c=>c.alive && c.id!==this.selfId &&
         blastCanDamage(this.selfId,this.opts.team,c.id,c.team,this.opts.mode) &&
         !(c.spawnProtectedUntil && c.spawnProtectedUntil>Date.now()));
+      if(def.type==="smoke"){
+        this.addSpecialSmoke("equip_smoke_"+(++this.localWonderSequence),impact,def.radius,performance.now()+SMOKE_GRENADE_DURATION_MS);
+        this.spawnEquipmentVisual(impact,0xcbd5e1);
+        return;
+      }
       if(def.type==="knife" || def.type==="poison" || def.type==="taser"){
         let first:{c:Combatant;index:number}|null=null;
         for(const c of targets){
@@ -5822,7 +6080,7 @@ export class FPSEngine {
           const d=blastExposureDistance(impact,eye,def.radius,(_from,to)=>
             this.hasLineOfSight([impact[0],impact[1]+.3,impact[2]],to));
           if(d!==null){
-            const duration=flashDurationMs(d),now=performance.now();
+            const duration=Math.round(flashDurationMs(d)*tacticalDebuffMultiplier(this.activePerkId)),now=performance.now();
             this.equipmentFlashAudioUntil=Math.max(this.equipmentFlashAudioUntil,now+duration);
             const visualMs=Math.round(duration*flashFacingExposure(eye,this.yaw,impact));
             if(visualMs>0)this.equipmentFlashUntil=Math.max(this.equipmentFlashUntil,now+visualMs);
@@ -6127,10 +6385,10 @@ export class FPSEngine {
         streak.position.copy(movement).multiplyScalar(-length*.5);
       }else streak.visible=false;
       last.copy(root.position);
-      if(age<durationMs)requestAnimationFrame(tick);
+      if(age<durationMs)this.scheduleTrackedRaf(tick);
       else {dispose();onImpact?.();}
     };
-    requestAnimationFrame(tick);
+    this.scheduleTrackedRaf(tick);
   }
 
   private spawnEquipmentVisual(pos: Vec3, color: number, burst = true) {
@@ -6541,6 +6799,7 @@ export class FPSEngine {
     // Treat a mid-match leave as a loss (the player didn't win by leaving).
     const won = false;
     return {
+      matchRunId: this.matchRunId,
       kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won,
       score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: false, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
@@ -6613,7 +6872,7 @@ export class FPSEngine {
     }
   }
   private specialAmmoKey(weaponId:string,attachmentId:string){return weaponId+":"+attachmentId;}
-  private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??1;}
+  private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??2;}
   private specialAttachmentNames(){return this.equippedSpecialAttachments().map(a=>a.name);}
   private updateSpecialSmoke(now:number){
     for(const [id,cloud] of this.specialSmokeVisuals){
@@ -6745,12 +7004,12 @@ export class FPSEngine {
       const near=[origin[0]+seg[0]*t,origin[1]+seg[1]*t,origin[2]+seg[2]*t];
       if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!this.hasLineOfSight(origin,point))continue;
       const old=this.offlineSuppressionProgress.get(c.id)??{value:0,lastAt:now};
-      const value=Math.min(100,Math.max(0,old.value-(now-old.lastAt)*.022)+17);
+      const value=Math.min(100,Math.max(0,old.value-(now-old.lastAt)*.022)+22);
       this.offlineSuppressionProgress.set(c.id,{value,lastAt:now});
       if(value>=100&&(this.botSuppressionUntil.get(c.id)??0)<=now){
-        this.botSuppressionUntil.set(c.id,now+620);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
-        if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+260);
-        this.spawnTacticalStatusVisual(c.id,"stun",620);
+        this.botSuppressionUntil.set(c.id,now+820);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
+        if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+340);
+        this.spawnTacticalStatusVisual(c.id,"stun",820);
         suppressedAny=true;
       }
     }
@@ -7838,9 +8097,12 @@ export class FPSEngine {
     this.socket = this.opts.roomConnect ? acquireRoomSocket() : ioClient(socketUrl, {
       path: socketPath,
       transports: ["polling", "websocket"],
+      withCredentials: true,
       reconnection: true, reconnectionAttempts: 8, reconnectionDelay: 1000, timeout: 10000,
     });
-    if (typeof window !== "undefined") (window as any).__socket = this.socket;
+    if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
+      (window as any).__socket = this.socket;
+    }
     const listen = (event: string, listener: (...args: any[]) => void) => {
       this.socket.on(event, listener);
       this.socketCleanup.push(() => this.socket?.off(event, listener));
@@ -7911,7 +8173,7 @@ export class FPSEngine {
 
   private onServerMessage(msg: S2C) {
     switch (msg.t) {
-      case "joined":
+      case "joined": {
         this.selfId = msg.selfId;
         this.scoreLimit = msg.config.scoreLimit;
         this.configuredTimeLimitSec = msg.config.timeLimit;
@@ -7939,6 +8201,7 @@ export class FPSEngine {
           this.cameraFeetY=assignedSpawn[1];
         }
         break;
+      }
       case "clusterVolley":
         this.addClusterVolley({...msg.volley,launchedAt:gravityClientTime(msg.volley.launchedAt,msg.serverNow,Date.now())},false);
         break;
@@ -7947,7 +8210,7 @@ export class FPSEngine {
         // The next authoritative snapshot refreshes the same expiry.
         this.onlineBurning.set(msg.victimId,Date.now()+Math.max(0,msg.durationMs));
         break;
-      case "snapshot":
+      case "snapshot": {
         if(msg.droppedWeapons){
           const live=new Set(msg.droppedWeapons.map(d=>d.id));
           for(const drop of msg.droppedWeapons)this.addDroppedWeapon(drop.id,drop.weaponId,drop.pos,drop.loadout,drop.expiresAt);
@@ -8219,6 +8482,7 @@ export class FPSEngine {
           }
         }
         break;
+      }
       case "shieldBashPush":
         if(msg.victimId===this.selfId && this.alive){
           // The authoritative server collision-checked the shove. Apply it to
@@ -8684,6 +8948,18 @@ export class FPSEngine {
           msg.effect==="taser"||msg.effect==="stun"?"stun":"flash",msg.durationMs);
         break;
       case "equipmentFx": {
+        if(msg.equipmentId==="stim"){
+          if(msg.ownerId===this.selfId){
+            this.health=Math.min(MAX_HEALTH,this.health+STIM_HEAL_AMOUNT);
+            this.equipmentFlashUntil=0;
+            this.equipmentFlashAudioUntil=0;
+            this.equipmentAdsBlockedUntil=0;
+            this.stimBoostUntil=Math.max(this.stimBoostUntil,performance.now()+STIM_BOOST_MS);
+          }
+          this.playEquipmentCue("stim","deploy",msg.position);
+          this.spawnEquipmentVisual(msg.position,0x4ade80);
+          break;
+        }
         if(msg.mineState==="placed" && msg.mineId){
           const existing=this.remoteEquipmentMines.get(msg.mineId);
           if(existing)this.removeMineMarker(existing);
@@ -8849,14 +9125,15 @@ export class FPSEngine {
         }
         break;
       case "matchEnd":
-        this.finalizeMatch(msg.standings, msg.winnerTeam, msg.teamScores, msg.modeStats);
+        this.finalizeMatch(msg.standings, msg.winnerTeam, msg.teamScores, msg.modeStats, msg.onlineMatchToken);
         break;
       case "chat":
         break;
       case "error":
         console.warn("[server error]", msg.message);
         break;
-      case "roomJoined":
+      case "roomJoined": {
+        if (msg.config.timeOfDay) this.applyTimeOfDay(msg.config.timeOfDay);
         this.operation=operationById(msg.config.operationId) ? createOperationState(msg.config.operationId!) : undefined;
         this.ctfResetDurationMs = ctfResetMs(msg.config.ctfFlagResetMs);
         // Same semantics as "joined" but for the room-lobby flow.
@@ -8890,6 +9167,7 @@ export class FPSEngine {
         this.emitLobbyState();
         console.log("[FPS] roomJoined:", msg.roomName, "team:", msg.team, "state:", msg.state, "host:", msg.isHost);
         break;
+      }
       case "lobbySnapshot":
         // Lobby roster update (join/leave). Refresh the overlay's player list.
         this.lobbyPlayers = msg.players;
@@ -8899,7 +9177,7 @@ export class FPSEngine {
         this.lobbyIsHost = msg.hostSocketId === this.selfId;
         this.emitLobbyState();
         break;
-      case "matchStarted":
+      case "matchStarted": {
         // A queued kit also applies when a fresh round starts before the player dies.
         if(this.pendingLoadout)this.equipQueuedLoadout();
         // Server transitioned the room from lobby → playing. Hide the lobby
@@ -8993,6 +9271,7 @@ export class FPSEngine {
         }
         this.emitLobbyState();
         break;
+      }
       case "roomError":
         console.warn("[room error]", msg.message);
         this.opts.onRoomError?.(msg.message);
@@ -9888,7 +10167,7 @@ export class FPSEngine {
       return;
     }
     if(kind==="cryo"){
-      const module=wonderModuleEffects(w.id,this.wonderModuleId),cosine=Math.cos(.20*module.radiusMul);
+      const mod=wonderModuleEffects(w.id,this.wonderModuleId),cosine=Math.cos(.20*mod.radiusMul);
       const end:Vec3=[origin[0]+dir[0]*this.eff.range,origin[1]+dir[1]*this.eff.range,origin[2]+dir[2]*this.eff.range];
       this.spawnWonderBeam(origin,end,"cryo");
       for(const target of enemies()){
@@ -9896,16 +10175,16 @@ export class FPSEngine {
         if(!wonderConeHit(origin,dir,point,this.eff.range,cosine)||!this.hasLineOfSight(origin,point))continue;
         this.applyDamageLocal(target,this.eff.damage,false,w.id);
         if(target.alive){
-          this.botCryoSlowUntil.set(target.id,performance.now()+CRYO_SLOW_MS*module.durationMul);
-          this.frozenUntil.set(target.id,performance.now()+CRYO_SLOW_MS*module.durationMul);
+          this.botCryoSlowUntil.set(target.id,performance.now()+CRYO_SLOW_MS*mod.durationMul);
+          this.frozenUntil.set(target.id,performance.now()+CRYO_SLOW_MS*mod.durationMul);
         }
       }
       return;
     }
     if(kind==="ricochet"){
-      const module=wonderModuleEffects(w.id,this.wonderModuleId);
+      const mod=wonderModuleEffects(w.id,this.wonderModuleId);
       const visited=new Set<string>();
-      for(const segment of ripperSegments(origin,dir,this.map.cover,this.eff.range,module.targets||4)){
+      for(const segment of ripperSegments(origin,dir,this.map.cover,this.eff.range,mod.targets||4)){
         const vector:Vec3=[segment.to[0]-segment.from[0],segment.to[1]-segment.from[1],segment.to[2]-segment.from[2]];
         const distance=Math.hypot(...vector);
         if(distance<.05)continue;
@@ -11523,11 +11802,12 @@ export class FPSEngine {
   }
 
   private deliverMatchEnd(result: MatchEndResult) {
-    this.matchFinishingLabel = result.won ? "VICTORY" : "MATCH COMPLETE";
+    const payload: MatchEndResult = { matchRunId: this.matchRunId, ...result };
+    this.matchFinishingLabel = payload.won ? "VICTORY" : "MATCH COMPLETE";
     this.emitHud(performance.now()); // Final standings are available before the results screen.
     this.finaleTimer = setTimeout(() => {
       this.finaleTimer = null;
-      if (!this.disposed) this.opts.onMatchEnd(result);
+      if (!this.disposed) this.opts.onMatchEnd(payload);
     }, MATCH_FINALE_DURATION_MS);
   }
 
@@ -11581,7 +11861,7 @@ export class FPSEngine {
     });
   }
 
-  private finalizeMatch(standings: any, winnerTeam: string | null, teamScores?: { red: number; blue: number }, modeStats?: MatchEndResult["modeStats"]) {
+  private finalizeMatch(standings: any, winnerTeam: string | null, teamScores?: { red: number; blue: number }, modeStats?: MatchEndResult["modeStats"], onlineMatchToken?: string) {
     if (this.matchEnded) return;
     // A score-limit matchEnd may arrive without another periodic snapshot.
     // Apply the server's definitive scores and each player's final K/D first.
@@ -11629,6 +11909,7 @@ export class FPSEngine {
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
+      onlineMatchToken,
       kills: me?.kills ?? this.kills, deaths: me?.deaths ?? this.deaths, headshots: this.headshots, assists:me?.assists??0, won: !!won,
       score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: true, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
@@ -12804,8 +13085,8 @@ export class FPSEngine {
     // Thermal/NVG: brighten the scene lights while ADS with NVG; thermal uses a HUD overlay only.
     if (this.hemiLight && this.dirLight) {
       const isNvgAds = this.aiming && this.sightDef.overlay === "nvg";
-      const targetHemi = isNvgAds ? 2.4 : 0.9 * this.map.theme.ambient;
-      const targetDir = isNvgAds ? 2.6 : 1.4;
+      const targetHemi = isNvgAds ? 2.4 : this.lighting.hemiIntensity;
+      const targetDir = isNvgAds ? 2.6 : this.lighting.dirIntensity;
       this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 8);
       this.dirLight.intensity += (targetDir - this.dirLight.intensity) * Math.min(1, dt * 8);
     }
@@ -12947,6 +13228,33 @@ export class FPSEngine {
     this.updateTacticalVisuals(now);
 
     if (!this.opts.online && !this.matchEnded) {
+      // Advance tick-driven offline poison DoTs so pause freezes them and dispose clears them cleanly.
+      if (this.offlinePoisonDots.length > 0) {
+        const remaining: typeof this.offlinePoisonDots = [];
+        for (const dot of this.offlinePoisonDots) {
+          dot.nextTickInSec -= dt;
+          while (dot.nextTickInSec <= 0 && dot.ticksRemaining > 0 && !this.matchEnded) {
+            dot.nextTickInSec += 0.5;
+            dot.ticksRemaining--;
+            if (dot.victimId === this.selfId) {
+              if (this.alive && this.deaths === dot.deathCount) {
+                this.takeDamage(2, dot.attacker.name, dot.attacker.team, false, "equipment_poison_dart", dot.attacker.pos);
+              } else {
+                dot.ticksRemaining = 0;
+              }
+            } else {
+              const victim = this.combatants.get(dot.victimId);
+              if (victim?.alive && victim.deaths === dot.victimDeaths) {
+                this.damageFromOfflineBotTactical(dot.attacker, victim, 2, "poison_dart");
+              } else {
+                dot.ticksRemaining = 0;
+              }
+            }
+          }
+          if (dot.ticksRemaining > 0) remaining.push(dot);
+        }
+        this.offlinePoisonDots = remaining;
+      }
       // Rebuild once, then keep positions current as each bot moves.
       this.actorIndex.rebuild(this.combatants.values());
       for (const c of this.combatants.values()) {
@@ -13486,6 +13794,7 @@ export class FPSEngine {
     if(this.mechActive)speedMul*=mechTuning(this.mechActive.moduleId).movement;
     else if(this.activePerkId === "lightweight") speedMul *= 1.12;
     if(this.localCryoSlowUntil>performance.now())speedMul*=CRYO_SLOW_FACTOR;
+    if(this.stimBoostUntil>performance.now())speedMul*=STIM_SPEED_MULTIPLIER;
     if(this.opts.mode==="survival")speedMul*=survivalMovementMultiplier(this.survivalUpgradeRanks,performance.now()-this.survivalLastKillAt);
     const carryingFlag=this.opts.mode==="ctf" && (this.ctfFlags.red.carrierId===this.selfId||this.ctfFlags.blue.carrierId===this.selfId);
     if(reaperMovement&&!carryingFlag)speedMul*=ORBITAL_REAPER_SPEED_MULTIPLIER;
@@ -14080,7 +14389,7 @@ export class FPSEngine {
     const candidate = targetIsSelf ? selfCombatant : target;
     const candidateDist=candidate?Math.hypot(candidate.pos[0]-c.pos[0],candidate.pos[2]-c.pos[2]):Infinity;
     const tgt=!flashBlinded && candidate?.alive &&
-      candidateDist<=Math.min(botDetectionRange(ai.difficulty,w.category),
+      candidateDist<=Math.min(botDetectionRange(ai.difficulty,w.category)*timeOfDayBotVisionMultiplier(this.timeOfDay),
         this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity) &&
       this.hasLineOfSight([c.pos[0],c.pos[1]+PLAYER_HEIGHT/2,c.pos[2]],
         [candidate.pos[0],candidate.pos[1]+PLAYER_HEIGHT/2,candidate.pos[2]],candidate.id==="__operation_escort__")
@@ -14625,17 +14934,14 @@ export class FPSEngine {
             this.spawnTacticalStatusVisual(nearest.c.id,"stun",TASER_ADS_BLOCK_MS);
           }
           if(def.type==="poison"&&nearest.c.alive){
-            const victimId=nearest.c.id,deathCount=this.deaths,victimDeaths=nearest.c.deaths;
-            for(let i=1;i<=9;i++)setTimeout(()=>{
-              if(this.disposed||this.matchEnded)return;
-              if(victimId===this.selfId){
-                if(this.alive&&this.deaths===deathCount)this.takeDamage(2,bot.name,bot.team,false,"equipment_poison_dart",bot.pos);
-              }else{
-                const victim=this.combatants.get(victimId);
-                if(victim?.alive && victim.deaths===victimDeaths)
-                  this.damageFromOfflineBotTactical(bot,victim,2,"poison_dart");
-              }
-            },i*500);
+            this.offlinePoisonDots.push({
+              attacker: bot,
+              victimId: nearest.c.id,
+              deathCount: this.deaths,
+              victimDeaths: nearest.c.deaths,
+              ticksRemaining: 9,
+              nextTickInSec: 0.5,
+            });
           }
         }
       }else{
@@ -14729,7 +15035,8 @@ export class FPSEngine {
       if(target?.alive)return target;
     }
     const awareness=this.operation?operationAwarenessMultiplier(this.operation):1;
-    const radius=Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness,
+    const nightVis=timeOfDayBotVisionMultiplier(this.timeOfDay);
+    const radius=Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness*nightVis,
       this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity);
     const escort=this.operationEscortTarget();
     const candidates = [...(this.actorIndex.size
@@ -14749,8 +15056,7 @@ export class FPSEngine {
       if (e.id === c.id || !e.alive || (this.opts.mode === "survival" && e.isBot)) continue;
       if (e.id!=="__operation_escort__"&&e.team === c.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
       const d = Math.hypot(e.pos[0] - c.pos[0], e.pos[2] - c.pos[2]);
-      if (d > Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness,
-        this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity)) continue;
+      if (d > radius) continue;
       const fromY = c.pos[1] + PLAYER_HEIGHT / 2;
       const toY = e.pos[1] + PLAYER_HEIGHT / 2;
       if (!this.hasLineOfSight([c.pos[0], fromY, c.pos[2]], [e.pos[0], toY, e.pos[2]],e.id==="__operation_escort__")) continue;
@@ -14935,6 +15241,9 @@ export class FPSEngine {
     weaponId="rifle_ar",attackerPos?:Vec3,
   ) {
     if (!this.alive || this.survivalDowned || (weaponId !== LAVA_DEATH_SOURCE && this.selfSpawnProtectedUntil > Date.now())) return;
+    if (!this.opts.online && weaponId !== LAVA_DEATH_SOURCE && isExplosiveDamageSource(weaponId, !!weaponById(weaponId).explosive)) {
+      dmg *= explosiveDamageMultiplier(this.activePerkId);
+    }
     if(!this.opts.online&&this.opts.mode==="survival"&&weaponId!==LAVA_DEATH_SOURCE)
       dmg*=survivalIncomingMultiplier(this.survivalUpgradeRanks,{
         healthFraction:this.health/MAX_HEALTH,
@@ -15043,6 +15352,26 @@ export class FPSEngine {
       pos: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, now: Date.now(),
     }, point => this.hasLineOfSight(
       [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z], point));
+  }
+
+  private measureRangefinderDistance(): number | null {
+    if (!this.alive || !this.aiming || this.adsProgress <= 0.5 || this.sightDef.overlay !== "rangefinder") return null;
+    const eye: Vec3 = [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z];
+    const cp = Math.cos(this.pitch);
+    const dir: Vec3 = [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp];
+    const maxRange = 240;
+    let best = closestCoverHit(this.coverForRay(eye, dir, maxRange), eye, dir, maxRange, rayBox)?.distance ?? maxRange;
+    if (dir[1] < -0.005) {
+      const groundT = (0 - eye[1]) / dir[1];
+      if (groundT > 0.2 && groundT < best) best = groundT;
+    }
+    for (const c of this.combatants.values()) {
+      if (!c.alive || c.id === this.selfId) continue;
+      const center: Vec3 = [c.pos[0], c.pos[1] + PLAYER_HEIGHT / 2, c.pos[2]];
+      const hit = rayCapsule(eye, dir, center, PLAYER_RADIUS, PLAYER_HEIGHT);
+      if (hit && hit.t > 0.2 && hit.t < best) best = hit.t;
+    }
+    return best < maxRange ? Math.round(best * 10) / 10 : null;
   }
 
   private emitHud(now: number) {
@@ -15277,6 +15606,7 @@ export class FPSEngine {
       aiming: this.aiming,
       sightType: weaponById(this.weaponId).category === "melee" ? "iron" : this.sightDef.type,
       sightAttachmentId: this.getCurrentAttachments().sight,
+      aimDistanceMeters: this.measureRangefinderDistance(),
       adsProgress: weaponById(this.weaponId).category === "melee" ? 0 : this.adsProgress,
       // `scoped` is true only when the player is meaningfully ADS-ing with a
       // sniper-class weapon (adsProgress past ~50% so the scope has actually
@@ -15559,6 +15889,9 @@ export class FPSEngine {
     for(const id of [...this.ballisticDecals.keys()])this.hideBrokenBallisticCover(id);
     this.ballisticMeshes.clear();this.ballisticOriginals.clear();
     cancelAnimationFrame(this.raf);
+    for (const handle of this.trackedRafs) cancelAnimationFrame(handle);
+    this.trackedRafs.clear();
+    this.offlinePoisonDots = [];
     this.timer.dispose();
     window.removeEventListener("resize", this.onResize);
     for (const cleanup of this.socketCleanup.splice(0)) cleanup();
@@ -15634,6 +15967,32 @@ export class FPSEngine {
     }
     this.nvgScopePass?.dispose();
     this.nvgScopePass = null;
+    // Safety sweep: dispose any remaining GPU geometries/materials/textures
+    // still attached to the scene graph (map walls, combatants, decals, props).
+    const disposedGeoms = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    this.scene.traverse((obj) => {
+      const anyObj = obj as unknown as {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      if (anyObj.geometry && !disposedGeoms.has(anyObj.geometry)) {
+        disposedGeoms.add(anyObj.geometry);
+        anyObj.geometry.dispose();
+      }
+      if (anyObj.material) {
+        const mats = Array.isArray(anyObj.material) ? anyObj.material : [anyObj.material];
+        for (const m of mats) {
+          if (!m || disposedMats.has(m)) continue;
+          disposedMats.add(m);
+          for (const value of Object.values(m as unknown as Record<string, unknown>)) {
+            if (value instanceof THREE.Texture) value.dispose();
+          }
+          m.dispose();
+        }
+      }
+    });
+    this.scene.clear();
     this.renderer.dispose();
     // Promptly free the graphics context between matches and dev remounts.
     this.renderer.forceContextLoss();

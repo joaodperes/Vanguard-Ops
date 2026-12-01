@@ -31,9 +31,10 @@ export function isAfterlightCityMap(mapId: MapId | string): boolean {
 }
 export function teamSizesForMap(mapId: MapId | string, mode: GameMode = "tdm"): readonly TeamSize[] {
   if (mode === "searchdestroy" || mode === "hardpoint") return [3,4,5];
+  if (mapId === "dustwater") return [3,4,5];
   // Frontier has no fixed objective geometry, so reuse the validated TDM
-  // capacity for each map. Dustwater's dedicated Frontier pool has five points.
-  if (mode === "frontier") return mapId === "dustwater" ? [3,4,5] : teamSizesForMap(mapId,"tdm");
+  // capacity for each map.
+  if (mode === "frontier") return teamSizesForMap(mapId,"tdm");
   if (mapId === "bunker") return mode === "ffa" || mode === "gungame" ? [3,4] : [3,5];
   if (isAfterlightCityMap(mapId)) return [5,7,9,16];
   // Castle is dense at 32 operatives: cap every supported mode at 12 per side / 24 total.
@@ -75,6 +76,9 @@ export interface RoomStatus {
   ready: string[];
 }
 
+import type { TimeOfDay } from "./time-of-day";
+export type { TimeOfDay } from "./time-of-day";
+
 export interface RoomSummary {
   id: string;
   name: string;
@@ -82,6 +86,7 @@ export interface RoomSummary {
   mode: GameMode;
   mapId: MapId;
   mapName: string;
+  timeOfDay?: TimeOfDay;
   teamSize: TeamSize;
   fillWithBots: boolean;
   hasPassword: boolean;
@@ -126,6 +131,7 @@ export interface CreateRoomConfig {
   survivalPlayers?: 1 | 2; // max human co-op partners, defaults to solo
   operationId?: string;
   survivalTier?: SurvivalTier; // default / hard / elite / nightmare
+  timeOfDay?: TimeOfDay;
 }
 
 // ---- Combat constants -------------------------------------------------------
@@ -1334,23 +1340,27 @@ export const CTF_MAP_IDS: readonly MapId[] = MAP_LIST.filter(m=>supportsMapMode(
   const rank=(id:string)=>{const i=priority.indexOf(id);return i<0?priority.length:i;};
   return rank(a)-rank(b);
 });
+const SEARCH_DESTROY_MAPS = new Set<string>(["dustwater", "compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold"]);
+const HARDPOINT_MAPS = new Set<string>(["dustwater", "whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
+const FRONTIER_MAPS = new Set<string>(["dustwater", "whiteout_depot", "emberhold", "compound", "shipyard", "skybridge"]);
+
 export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean => {
   const map = MAPS[id];
   if (!map) return false;
-  // S&D supports Dustwater (dedicated spawns) plus Verdant Ruins and Ridgefall
-  // using their regular team spawn pools and map-relative bomb sites.
   if (mode === "searchdestroy") {
-    if (id === "dustwater") { const pools=map.modeSpawns?.searchdestroy; return !!pools && pools.red.length>=3 && pools.blue.length>=3; }
-    return (id === "compound" || id === "skybridge") && map.spawns.red.length>=3 && map.spawns.blue.length>=3;
+    if (!SEARCH_DESTROY_MAPS.has(id)) return false;
+    const pools = map.modeSpawns?.searchdestroy ?? map.spawns;
+    return pools.red.length >= 3 && pools.blue.length >= 3;
   }
-  if (mode === "hardpoint") return id === "dustwater" || id === "whiteout_depot" || id === "floodgate";
-  // Frontier is intentionally limited to its three authored arenas.
+  if (mode === "hardpoint") {
+    if (!HARDPOINT_MAPS.has(id)) return false;
+    const pools = map.modeSpawns?.hardpoint ?? map.spawns;
+    return pools.red.length >= 3 && pools.blue.length >= 3;
+  }
   if (mode === "frontier") {
-    if (id === "dustwater") {
-      const pools = map.modeSpawns?.frontier;
-      return !!pools && pools.red.length >= 3 && pools.blue.length >= 3;
-    }
-    return (id === "whiteout_depot" || id === "emberhold") && map.spawns.red.length >= 3 && map.spawns.blue.length >= 3;
+    if (!FRONTIER_MAPS.has(id)) return false;
+    const pools = map.modeSpawns?.frontier ?? map.spawns;
+    return pools.red.length >= 3 && pools.blue.length >= 3;
   }
   return supportsMapMode(map,mode);
 };
@@ -1657,7 +1667,7 @@ export type S2C =
   | { t: "knifeAmmo"; charges: number; rechargeMs: number }
   | { t: "burnFx"; victimId: string; durationMs: number } // Immediate Dragon's Breath visuals; snapshots remain authoritative
   | { t: "shotFx"; origin: Vec3; dir: Vec3; weaponId: string; attackerId: string; skinId: string; suppressed: boolean; coverPower?: number; traceStop?: number; specialAttachmentId?: string; specialImpact?: Vec3; specialFlightMs?: number }
-  | { t: "matchEnd"; standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[]; winnerTeam: string | null; teamScores?: { red: number; blue: number }; modeStats?: { searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number; plants?:number; defuses?:number }; hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number } } }
+  | { t: "matchEnd"; standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[]; winnerTeam: string | null; teamScores?: { red: number; blue: number }; onlineMatchToken?: string; modeStats?: { searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number; plants?:number; defuses?:number }; hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number } } }
   | { t: "chat"; name: string; text: string; team: string }
   | { t: "error"; message: string }
   | { t: "reloadFx"; playerId: string }
@@ -1702,6 +1712,7 @@ export interface MatchConfig {
   denialScoreEnabled: boolean; // friendly tag recoveries earn a point when true
   operationId?: string;
   survivalTier?: SurvivalTier;
+  timeOfDay?: TimeOfDay;
 }
 
 export const DEFAULT_CONFIG = (mode: GameMode, botCount: number): MatchConfig => ({
@@ -1773,7 +1784,7 @@ export const GUN_GAME_PROGRESSION: string[] = [
   "smg_kp",
   "shotgun_br",
   "rifle_electron",
-  "pistol_side",
+  "pdw_mamba",
   "smg_vector",
   "shotgun_auto",
   "rifle_falcon",
@@ -1787,12 +1798,12 @@ export const GUN_GAME_PROGRESSION: string[] = [
   "sniper_lr",
   "dmr_whisper",
   "lmg_hv",
-  "pistol_burst",
+  "pistol_machine",
   "rifle_burst",
   "rifle_dm",
   "sniper_scout",
   "lmg_light",
-  "pistol_machine",
+  "pistol_side",
   "rifle_heavy",
   "dmr_scout",
   "sniper_heavy",

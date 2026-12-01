@@ -143,7 +143,7 @@ export function validateGameContent(overrides: ContentValidationInput = {}): str
       issues.push("attachment " + item.id + ": unknown sightType " + item.sightType);
     if (item?.bodyPenetration) {
       const boltHead = item.slot === "barrel" && !!item.exclusiveWeaponIds?.length &&
-        item.exclusiveWeaponIds.every(weaponId =>
+        item.exclusiveWeaponIds.every((weaponId: string) =>
           Array.isArray(w) && w.some(entry => entry?.id === weaponId && entry.special?.kind === "bolt"));
       if ((item.slot !== "magazine" && !boltHead) || !item.exclusiveWeaponIds?.length)
         issues.push("attachment " + item.id + ": penetrating projectiles require magazine ammunition or a bolt-weapon barrel and explicit weapon whitelist");

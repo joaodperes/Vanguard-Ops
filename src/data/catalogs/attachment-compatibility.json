@@ -4,7 +4,9 @@
       "sight_acog",
       "sight_hunter",
       "sight_thermal",
-      "sight_compact_reflex"
+      "sight_compact_reflex",
+      "sight_rangefinder",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_poison",
@@ -24,7 +26,9 @@
       "sight_red_dot",
       "sight_holo",
       "sight_acog",
-      "sight_compact_reflex"
+      "sight_compact_reflex",
+      "sight_threat_reflex",
+      "sight_hybrid"
     ],
     "grip": [
       "grip_vertical",
@@ -65,7 +69,8 @@
       "sight_hunter",
       "sight_thermal",
       "sight_acog",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -99,7 +104,8 @@
       "sight_hunter",
       "sight_thermal",
       "sight_acog",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ]
   },
   "sniper_heavy": {
@@ -107,7 +113,8 @@
       "sight_hunter",
       "sight_thermal",
       "sight_acog",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ],
     "barrel": [
       "barrel_suppressor",

@@ -1,8 +1,9 @@
 "use client";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import {
   Bomb, Crosshair, Flame, Gauge, Hand, Layers, Radio, Shield,
   Skull, Sparkles, CircleDot, Target, Wrench, Zap, Disc3, ScanFace,
+  CloudFog, Syringe,
   type LucideIcon,
 } from "lucide-react";
 import { EQUIPMENT, type EquipmentId } from "@/lib/equipment";
@@ -35,6 +36,8 @@ export const EQUIPMENT_GLYPHS: Record<EquipmentId, { Icon: LucideIcon; color: st
   knives:      { Icon: Target,    color: "#cbd5e1" },
   cover:       { Icon: Shield,    color: "#7dd3fc" },
   poison_dart: { Icon: Skull,     color: "#86efac" },
+  smoke:       { Icon: CloudFog,  color: "#94a3b8" },
+  stim:        { Icon: Syringe,   color: "#4ade80" },
 };
 
 /** Tactical-slot glyph. Falls back to the frag silhouette for unknown ids so a
@@ -95,7 +98,7 @@ export function AttachmentIcon({ id, name, className = "h-3.5 w-3.5" }: IconProp
   return (
     <span className="inline-flex items-center" aria-hidden data-special-icon={resolved ?? "unknown"}
       style={{ color: attachmentGlyphColor(resolved) }}>
-      <Icon className={className} />
+      {createElement(Icon, { className })}
     </span>
   );
 }

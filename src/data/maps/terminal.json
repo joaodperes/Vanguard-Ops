@@ -181,7 +181,11 @@
     },
     "templateMapId": "terminal",
     "modes": [
-      "tdm"
+      "ffa",
+      "tdm",
+      "survival",
+      "gungame",
+      "killconfirmed"
     ]
   },
   "theme": {

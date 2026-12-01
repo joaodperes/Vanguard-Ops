@@ -10,7 +10,7 @@ import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor
 import { survivalPauseActive, survivalFirstChoiceDeadline, remainingSurvivalUpgradeSeconds } from "./survival-pause";
 import { blastCanDamage, blastDistance, blastExposureDistance, blastUnobstructed } from "./explosion-damage-rules";
 import { coverPanels, coverPlacement, coverIdForBox, coverNextHp, coverExplosionDamage, coverBlastContact, DEPLOY_COVER_HP, DEPLOY_COVER_LIFETIME_MS, DEPLOY_COVER_PREFIX, type DeployedCover } from "./deployable-cover";
-import { rechargeTactical, spendTactical, reloadDurationMultiplier, recoilMultiplier, scavengerAmmoAmount, sprintDrainMultiplier, type TacticalStock } from "./perks";
+import { rechargeTactical, spendTactical, reloadDurationMultiplier, recoilMultiplier, scavengerAmmoAmount, sprintDrainMultiplier, explosiveDamageMultiplier, tacticalDebuffMultiplier, isExplosiveDamageSource, type TacticalStock } from "./perks";
 import { botPerkForMode, botPrimaryForMode, botWonderForMode, botSecondaryPrimary, botMovementPerkMultiplier, botAwarenessPerkMultiplier, botAttachmentsForMode, botActiveAttachments, botMagazineCapacity, emptyBotAttachments } from "./bot-loadouts";
 import {reactorObjective,objectiveDistance} from "./map-objectives";
 import {chooseSpawn,spawnClear} from "./spawn-selection";
@@ -45,7 +45,8 @@ import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineIn
 // alive as long as the dev server (the sandbox reaps detached processes).
 // ============================================================================
 import { canHearGunshot, friendlyOnRadar, radarExpiresAt, radarDurationMs } from "./radar";
-import { equipmentById } from "./equipment";
+import { normalizeTimeOfDay, timeOfDayBotVisionMultiplier } from "./time-of-day";
+import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT } from "./equipment";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, flashFacingExposure, taserMovementJitter, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
 import { botTacticalForArchetype, survivalBotTactical, botTacticalCanUse, planBotTacticalThrow } from "./bot-tactical";
 import { tacticalGrenadePath } from "./tactical-grenades";
@@ -115,14 +116,34 @@ import {
   botGroundHeight, botMoveBlocked as blocksBotMotion,
   resolveBotOverlap, botNextFeetY,
 } from "./bot-physics";
+import { createOnlineMatchToken, resolveSocketPlayerKey } from "./auth";
+import { SlidingWindowLimiter } from "./rate-limit";
+import {
+  MAX_ACTIVE_ROOMS,
+  clampPlayerMovementStep,
+  isAllowedSocketOrigin,
+  isReloadLocked,
+  sanitizeArenaPosition,
+  validateShotRay,
+} from "./server-authority";
 
 const httpServer: HttpServer = createServer();
 const io = new Server(httpServer, {
   path: "/",
-  cors: { origin: "*", methods: ["GET", "POST"] },
+  cors: {
+    origin: (origin, callback) => {
+      callback(null, isAllowedSocketOrigin(origin));
+    },
+    methods: ["GET", "POST"],
+    credentials: true,
+  },
   pingTimeout: 60000,
   pingInterval: 25000,
 });
+
+const socketMsgLimiter = new SlidingWindowLimiter(140, 1000);
+const socketChatLimiter = new SlidingWindowLimiter(5, 5000);
+const socketRoomCreateLimiter = new SlidingWindowLimiter(6, 60_000);
 
 // ---- Room / match state -----------------------------------------------------
 interface BotAI {
@@ -594,6 +615,7 @@ function roomSummary(r: Room): RoomSummary {
     mode: r.mode,
     mapId: r.map.id,
     mapName: r.map.name,
+    timeOfDay: r.config.timeOfDay,
     teamSize: r.teamSize,
     fillWithBots: r.fillWithBots,
     hasPassword: r.password !== null && r.password !== "",
@@ -727,6 +749,7 @@ function createLobbyRoom(
   const isGungame = mode === "gungame";
   config.operationId=isSurvival ? operationById(cfg.operationId)?.id : undefined;
   config.survivalTier = isSurvival ? normalizeSurvivalTier(cfg.survivalTier) : undefined;
+  config.timeOfDay = normalizeTimeOfDay(cfg.timeOfDay, map.id);
   // Round 19i: Apply custom match limits from the host's room config (FFA/TDM only).
   // Survival and Gun Game ignore custom limits (survival is endless; gungame uses
   // the progression length as the score limit).
@@ -812,7 +835,9 @@ function launchRoomRound(old: Room, socketId: string, advanceOperation=false): b
   const nextTeamSize=advance ? recommendedTeamSize(mapId,"survival") : roomTeamSizeForMap(old.mode,mapId,old.teamSize,old.players.size,old.capacity===2?2:1) ?? old.teamSize;
   const host = old.players.get(socketId)!;
   const cfg: CreateRoomConfig = {
-    ...old.config,operationId:advance?.id ?? old.config.operationId, mode: old.mode, mapId, teamSize:nextTeamSize, fillWithBots: old.fillWithBots,
+    ...old.config,
+    timeOfDay: advance ? undefined : old.config.timeOfDay,
+    operationId:advance?.id ?? old.config.operationId, mode: old.mode, mapId, teamSize:nextTeamSize, fillWithBots: old.fillWithBots,
     password: old.password, roomName:advance ? `Operations · ${advance.title}`:old.name, botDifficulty: old.botDifficulty,
     gungamePreset: old.gungamePreset, gungameMultiplier: old.gungameMultiplier,
     survivalPlayers: old.capacity === 2 ? 2 : 1,
@@ -1500,10 +1525,18 @@ function serverUseEquipment(room: Room, playerId: string): number | null {
   room.equipmentCharges.set(playerId,stock.charges);
   room.equipmentRechargeAt.set(playerId,stock.nextAt);
   if(def.type==="cover")return stock.charges;
+  if(def.type==="stim") {
+    player.health = Math.min(MAX_HEALTH, player.health + STIM_HEAL_AMOUNT);
+    room.poison.delete(playerId);
+    room.equipmentFlashUntil.delete(playerId);
+    room.equipmentAdsBlockedUntil.delete(playerId);
+    io.to(room.id).emit("message", { t: "equipmentFx", equipmentId: def.id, position: player.pos, ownerId: playerId } as S2C);
+    return stock.charges;
+  }
   const cp=Math.cos(player.pitch);
   const dir: Vec3=[Math.sin(player.yaw)*cp,Math.sin(player.pitch),Math.cos(player.yaw)*cp];
   const from: Vec3=[player.pos[0],player.pos[1]+EYE_HEIGHT*.86,player.pos[2]];
-  const path: TimedProjectilePath=def.id==="frag" || def.id==="flashbang"
+  const path: TimedProjectilePath=def.id==="frag" || def.id==="flashbang" || def.id==="smoke"
     ? tacticalGrenadePath(from,dir,room.map.cover,room.map.id)
     : calculateThrowPath(from,dir,def.id, (at,vector,distance)=> {
       const collision=closestCoverHit(coverForRay(room,at,vector,distance),at,vector,distance,rayBox);
@@ -1544,20 +1577,30 @@ function serverUseEquipment(room: Room, playerId: string): number | null {
           }
         }
         if(closest){const target:PlayerNet=closest.victim;
+          const victimPerk = room.loadouts.get(target.id)?.perkId;
+          const debuffMul = tacticalDebuffMultiplier(victimPerk);
           applyDamage(room,playerId,target,def.damage,false,`equipment_${def.id}`,false,def.type==="knife");
-          if(target.alive && def.type==="poison")room.poison.set(target.id,{attackerId:playerId,weaponId:`equipment_${def.id}`,expiresAt:Date.now()+4500,tickAt:Date.now()+500});
+          if(target.alive && def.type==="poison")room.poison.set(target.id,{attackerId:playerId,weaponId:`equipment_${def.id}`,expiresAt:Date.now()+Math.round(4500*debuffMul),tickAt:Date.now()+500});
           if(target.alive && def.type==="taser"){
-            const blockedUntil=Date.now()+TASER_ADS_BLOCK_MS;
+            const taserMs = Math.round(TASER_ADS_BLOCK_MS * debuffMul);
+            const blockedUntil=Date.now()+taserMs;
             room.equipmentAdsBlockedUntil.set(target.id,Math.max(room.equipmentAdsBlockedUntil.get(target.id)??0,blockedUntil));
             room.adsStartedAt.delete(target.id); // No stale ADS charge or Deadlock targeting
             if(target.isBot){
               const ai=room.bots.get(target.id)?.ai;
               if(ai)ai.aiming=false;
             }
-            io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"taser",victimId:target.id,durationMs:TASER_ADS_BLOCK_MS} as S2C);
-            if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"taser",durationMs:TASER_ADS_BLOCK_MS} as S2C);
+            io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"taser",victimId:target.id,durationMs:taserMs} as S2C);
+            if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"taser",durationMs:taserMs} as S2C);
           }
         }
+      } else if(def.type==="smoke") {
+        const smokeNow=Date.now();
+        for(const id of room.smokeClouds.keys())if(room.smokeClouds.get(id)!.expiresAt<=smokeNow)room.smokeClouds.delete(id);
+        while(room.smokeClouds.size>=8)room.smokeClouds.delete(room.smokeClouds.keys().next().value!);
+        const id=genId("smoke"),data={id,pos:impact,radius:def.radius,expiresAt:smokeNow+SMOKE_GRENADE_DURATION_MS,ownerId:playerId};
+        room.smokeClouds.set(id,{pos:impact,radius:data.radius,expiresAt:data.expiresAt,ownerId:playerId});
+        io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
       } else {
         if (def.type === "blast") destroyTurretsNear(room, impact, def.radius);
         // Blast occurs at landing, not at release. Flash affects the thrower
@@ -1571,7 +1614,8 @@ function serverUseEquipment(room: Room, playerId: string): number | null {
           if(dst===null)continue;
           if(def.type==="blast")applyDamage(room,playerId,victim,fragDamage(dst),false,`equipment_${def.id}`);
           if(def.type==="flash"){
-            const duration=flashDurationMs(dst);
+            const debuffMul = tacticalDebuffMultiplier(room.loadouts.get(victim.id)?.perkId);
+            const duration=Math.round(flashDurationMs(dst)*debuffMul);
             const visualMs=Math.round(duration*flashFacingExposure(
               [victim.pos[0],victim.pos[1]+1,victim.pos[2]],victim.yaw,impact));
             if(visualMs>0){
@@ -1773,8 +1817,8 @@ function tickBulletSpitters(room: Room, now: number) {
       Math.hypot(a.pos[0]-turret.pos[0],a.pos[2]-turret.pos[2]) -
       Math.hypot(b.pos[0]-turret.pos[0],b.pos[2]-turret.pos[2]))[0];
     if (!target) continue;
-    const module=wonderModuleEffects("wonder_turret",room.loadouts.get(turret.ownerId)?.wonderModuleId);
-    turret.nextShotAt = now + TURRET_INTERVAL_MS/(module.damageMul>1?1.33:module.damageMul<1?.75:1);
+    const mod=wonderModuleEffects("wonder_turret",room.loadouts.get(turret.ownerId)?.wonderModuleId);
+    turret.nextShotAt = now + TURRET_INTERVAL_MS/(mod.damageMul>1?1.33:mod.damageMul<1?.75:1);
     io.to(room.id).emit("message", { t: "turretFired", id,
       target: [target.pos[0],target.pos[1]+PLAYER_HEIGHT/2,target.pos[2]] } as S2C);
     const turretOrigin:Vec3=[turret.pos[0],turret.pos[1]+TURRET_MUZZLE_HEIGHT,turret.pos[2]];
@@ -2054,6 +2098,10 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
     return; // shield impact absorbs shot, no health hit event
   }
   let dmg = damage;
+  const victimPerk = room.loadouts.get(victim.id)?.perkId;
+  if (!fellInLava && isExplosiveDamageSource(weaponId, !!weaponById(weaponId).explosive)) {
+    dmg = applyDamageFactors(dmg, explosiveDamageMultiplier(victimPerk));
+  }
   const source=room.players.get(attackerId)??room.bots.get(attackerId);
   if(room.mode==="survival"&&victim.isBot&&!fellInLava&&source)
     dmg=applyDamageFactors(dmg,survivalFrontalArmor(victim.survivalRole,victim.yaw,victim.pos,source.pos,head));
@@ -2632,8 +2680,34 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
       ...(sharedModeStats.hardpoint?{hardpoint:{...sharedModeStats.hardpoint,
         playerObjectiveSeconds:Math.floor((room.hardpointPlayerObjectiveMs.get(socketId)??0)/1000)}}:{}),
     };
+    const playerKey = room.playerKeys.get(socketId);
+    const meStanding = standings.find((s) => s.id === socketId);
+    const placement = Math.max(1, standings.findIndex((s) => s.id === socketId) + 1);
+    const isFfaStyle = room.mode === "ffa" || room.mode === "gungame";
+    const playerWon = room.operation
+      ? winnerTeam === "blue"
+      : room.mode === "survival"
+        ? room.config.survivalTier === "default" && winnerTeam === "blue"
+        : isFfaStyle
+          ? standings[0]?.id === socketId
+          : winnerTeam !== null && winnerTeam === player?.team;
+    const onlineMatchToken = playerKey
+      ? createOnlineMatchToken({
+          nonce: `${room.id}:${room.roundNumber ?? 1}:${socketId}:${Date.now()}`,
+          playerKey,
+          mode: room.mode,
+          kills: meStanding?.kills ?? player?.kills ?? 0,
+          deaths: meStanding?.deaths ?? player?.deaths ?? 0,
+          assists: meStanding?.assists ?? room.assists.get(socketId) ?? 0,
+          score: meStanding?.score ?? 0,
+          won: playerWon,
+          placement,
+          participants: standings.length,
+          survivalWaves: room.mode === "survival" ? survivalWavesCleared(room.wave, room.waveActive) : 0,
+        })
+      : undefined;
     io.to(socketId).emit("message",{t:"matchEnd",standings,winnerTeam,
-      teamScores:{...room.teamScores},modeStats:playerModeStats} as S2C);
+      teamScores:{...room.teamScores},onlineMatchToken,modeStats:playerModeStats} as S2C);
   }
   room.resultsReady = new Set();
   room.mapVotes = {};
@@ -3324,7 +3398,8 @@ function nearestEnemy(room: Room, p: PlayerNet): PlayerNet | null {
   // If no visible enemy exists, the bot falls back to wandering. This makes bots
   // feel less psychic — you can break LoS to escape them.
   const awareness=room.operation?operationAwarenessMultiplier(room.operation):1;
-  const radius=Math.min(botDetectionRange(room.bots.get(p.id)?.ai.difficulty??"normal",weaponById(p.weaponId).category)*botAwarenessPerkMultiplier(room.loadouts.get(p.id)?.perkId)*awareness,
+  const nightVis=timeOfDayBotVisionMultiplier(room.config.timeOfDay);
+  const radius=Math.min(botDetectionRange(room.bots.get(p.id)?.ai.difficulty??"normal",weaponById(p.weaponId).category)*botAwarenessPerkMultiplier(room.loadouts.get(p.id)?.perkId)*awareness*nightVis,
     room.map.id==="whiteout_depot"?whiteoutVisibility(room.environmentTime,p.pos):Infinity);
   const escort=operationEscortTarget(room);
   const candidates=[...(room.actorIndex?.near(p.pos[0],p.pos[2],radius)
@@ -3336,8 +3411,7 @@ function nearestEnemy(room: Room, p: PlayerNet): PlayerNet | null {
     const priorityDistance=e.id===OPERATION_ESCORT_TARGET_ID?d*.78:d;
     if (priorityDistance >= bestD) continue;
     // Only acquire targets within the bot's engagement range AND with clear LoS.
-    if (d > Math.min(botDetectionRange(room.bots.get(p.id)?.ai.difficulty??"normal",weaponById(p.weaponId).category)*botAwarenessPerkMultiplier(room.loadouts.get(p.id)?.perkId)*awareness,
-      room.map.id==="whiteout_depot"?whiteoutVisibility(room.environmentTime,p.pos):Infinity)) continue;
+    if (d > radius) continue;
     const fromY = p.pos[1] + PLAYER_HEIGHT / 2;
     const toY = e.pos[1] + PLAYER_HEIGHT / 2;
     if (!hasLineOfSight(room, [p.pos[0], fromY, p.pos[2]], [e.pos[0], toY, e.pos[2]],e.id===OPERATION_ESCORT_TARGET_ID)) continue;
@@ -3391,8 +3465,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const compatible=msg.specialMode==="grenade"?weapon.id==="rifle_falcon":
           (weapon.id==="rifle_burst"||weapon.id==="rifle_hydra");
         if(!kit||!activeAtts||attachmentId!==expected||activeAtts.barrel!==expected||!compatible||room.mode==="gungame"||weapon.disabled||weapon.id!==p.weaponId||(room.downed.has(p.id)&&msg.weaponId!==(room.loadouts.get(p.id)?.secondaryWeaponId??"pistol_side")))return;
-        if(Math.hypot(msg.origin[0]-p.pos[0],msg.origin[1]-p.pos[1],msg.origin[2]-p.pos[2])>3||Math.hypot(...msg.dir)<.8||Math.hypot(...msg.dir)>1.2)return;
-        const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??1;
+        if(!validateShotRay(msg.origin,msg.dir,p.pos))return;
+        const now=Date.now(),key=p.id+":"+weapon.id+":"+expected,remaining=room.specialAmmo.get(key)??2;
         if(remaining<=0)return;
         room.specialAmmo.set(key,remaining-1);p.lastShotAt=now;clearSpawnProtection(room,p);
         io.to(p.id).emit("message",{t:"specialAmmo",weaponId:weapon.id,attachmentId:expected,remaining:remaining-1} as S2C);
@@ -3436,14 +3510,25 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         io.to(room.id).emit("message",{t:"shotFx",origin:msg.origin,dir,weaponId:weapon.id,attackerId:p.id,skinId:msg.skinId,suppressed:false,specialAttachmentId:expected,specialImpact:impact,specialFlightMs:flightMs} as S2C);
         return;
       }
-      // Reject malformed rays before spending ammo/charges or creating FX.
-      // All accepted clients send normalized, finite camera aim vectors.
-      if (![...msg.origin,...msg.dir].every(Number.isFinite)) return;
-      const shotVectorLength=Math.hypot(...msg.dir);
-      if (shotVectorLength<0.8||shotVectorLength>1.2)return;
+      // Reject malformed or spoofed shot rays on ALL weapons (normal, special,
+      // and wonder) before spending ammo/charges or creating FX.
+      if (!validateShotRay(msg.origin, msg.dir, p.pos)) return;
       if (weapon.disabled || (weapon.id===ORBITAL_REAPER_ID&&!room.orbitalHolders.has(p.id)) || weapon.id !== p.weaponId || (room.downed.has(p.id) && msg.weaponId !== (room.loadouts.get(p.id)?.secondaryWeaponId ?? "pistol_side"))) return;
       // Melee collision is resolved by the shared server-owned frontal arc.
       const now = Date.now();
+      // Enforce authoritative reload lockout for magazine-fed weapons.
+      // Incremental-reload weapons (shotguns/revolvers with reloadPerRound) can
+      // legitimately interrupt a shell-by-shell reload by firing.
+      if (weapon.stats.reloadPerRound) {
+        room.reloadingPlayers.delete(p.id);
+      } else if (
+        weapon.category !== "melee" &&
+        !usesWonderCharges(weapon) &&
+        !isThrowingKnife(weapon.id) &&
+        isReloadLocked(room.reloadingPlayers.get(p.id), now)
+      ) {
+        return;
+      }
       // Quiver mode truly fires automatically; server honours its faster
       // cadence rather than retaining the single-bolt recovery interval.
       const equippedLoadout=room.loadouts.get(p.id);
@@ -3508,12 +3593,6 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         // reclaiming one should not hit a second hidden fire-rate throttle.
         !(weapon.special?.kind === "bolt" && crossbowReloadControlsCadence(cadenceEff.magSize)) &&
         !weaponShotReady(now,p.lastShotAt,interval,weapon.category === "melee" ? 1 : .8)) return;
-      // Validate the muzzle origin for new special weapons before doing any effects.
-      if (weapon.special || weapon.wonder) {
-        if (![...msg.origin, ...msg.dir].every(Number.isFinite)) return;
-        if (Math.hypot(msg.origin[0] - p.pos[0], msg.origin[1] - p.pos[1], msg.origin[2] - p.pos[2]) > 3) return;
-        if (Math.abs(Math.hypot(...msg.dir) - 1) > 0.2) return;
-      }
       if (shieldBlocksFire(p.weaponId,!!p.riotShieldRaised,p.riotShieldHp??RIOT_SHIELD_HP)) return;
       // A deployed Chrono Anchor is recalled without spending a second charge.
       if(weapon.wonder?.kind==="chrono"){
@@ -3540,19 +3619,19 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           return;
         }
       }
-      const module=weapon.wonder?wonderModuleEffects(weapon.id,room.loadouts.get(p.id)?.wonderModuleId):wonderModuleEffects("","");
+      const mod=weapon.wonder?wonderModuleEffects(weapon.id,room.loadouts.get(p.id)?.wonderModuleId):wonderModuleEffects("","");
       if (usesWonderCharges(weapon) && weapon.wonder) {
         const key = p.id + ":" + weapon.id;
         const state = room.wonderCharges.get(key) ?? drainedWonderCharges(weapon.wonder,now);
         room.wonderCharges.set(key,state);
         if(weapon.wonder.kind==="flame"){
-          const paid=spendHellfireFuelOnShot(state,{...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*module.rechargeMul},now,
+          const paid=spendHellfireFuelOnShot(state,{...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*mod.rechargeMul},now,
             room.hellfireUntil.get(p.id)??0,HELLFIRE_FUEL_STEP_MS);
           if(!paid)return;
           room.wonderCharges.set(key,paid.state);
           room.hellfireUntil.set(p.id,paid.paidThrough);
         }else{
-          const tunedRules={...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*module.rechargeMul};
+          const tunedRules={...weapon.wonder,rechargeMs:weapon.wonder.rechargeMs*mod.rechargeMul};
           const next=spendWonderCharge(state,tunedRules,now);
           if(!next)return;
           room.wonderCharges.set(key,next);
@@ -3635,7 +3714,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       if (room.mode === "gungame") attsForShot = { sight: null, barrel: null, grip: null, magazine: null };
       const baseEff = loadout && attsForShot ? computeEffectiveStats(weapon, attsForShot as Record<AttachmentSlot, string | null>) : weapon.stats;
 
-      const eff={...baseEff,damage:baseEff.damage*module.damageMul,range:baseEff.range*module.rangeMul};
+      const eff={...baseEff,damage:baseEff.damage*mod.damageMul,range:baseEff.range*mod.rangeMul};
       if(weapon.category!=="melee" && weapon.wonder?.kind!=="flame" && weapon.wonder?.kind!=="turret")
         publishBotNoise(room,{sourceId:p.id,pos:p.pos,at:now,kind:"gunshot",
           suppressed:attsForShot?.barrel==="barrel_suppressor"});
@@ -3725,18 +3804,18 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         return;
       }
       if(weapon.wonder?.kind==="chrono"){
-        const anchor={pos:[...p.pos] as Vec3,expiresAt:now+CHRONO_ANCHOR_MS*module.durationMul};
+        const anchor={pos:[...p.pos] as Vec3,expiresAt:now+CHRONO_ANCHOR_MS*mod.durationMul};
         room.chronoAnchors.set(p.id,anchor);
         io.to(room.id).emit("message",{t:"chronoAnchor",playerId:p.id,pos:anchor.pos,expiresAt:anchor.expiresAt} as S2C);
         return;
       }
       if(weapon.wonder?.kind==="decoy"){
-        const count=module.targets===2?2:1;
+        const count=mod.targets===2?2:1;
         for(let n=0;n<count;n++){
           const id=genId("phantom");
           const desired=phantomSpawnPosition(p.pos,p.yaw,n===1?1.5:0);
           const pos:Vec3=botMoveBlocked(room,p.pos,desired,p.pos[1])?[...p.pos]:desired;
-          const decoy={id,ownerId:p.id,pos,spawnPos:[...pos] as Vec3,yaw:p.yaw,createdAt:now,expiresAt:now+PHANTOM_DURATION_MS*module.durationMul,count};
+          const decoy={id,ownerId:p.id,pos,spawnPos:[...pos] as Vec3,yaw:p.yaw,createdAt:now,expiresAt:now+PHANTOM_DURATION_MS*mod.durationMul,count};
           room.phantomDecoys.set(id,decoy);
           io.to(room.id).emit("message",{t:"phantomDecoy",...decoy} as S2C);
         }
@@ -3763,7 +3842,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           if(!hasLineOfSight(room,[feet[0],feet[1]+1,feet[2]],[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
           applyDamage(room,p.id,target,eff.damage,false,weapon.id);
           if(!target.alive)continue;
-          const candidate=seismicPushPosition(feet,target.pos,4.5*module.knockbackMul);
+          const candidate=seismicPushPosition(feet,target.pos,4.5*mod.knockbackMul);
           if(!botMoveBlocked(room,target.pos,candidate,target.pos[1])){
             target.pos=clampToArena(room,candidate);room.actorIndex?.update(target);
             io.to(room.id).emit("message",{t:"shieldBashPush",victimId:target.id,pos:target.pos} as S2C);
@@ -3773,7 +3852,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         return;
       }
       if(weapon.wonder?.kind==="cryo"){
-        const range=eff.range,cosine=Math.cos(.20*module.radiusMul);
+        const range=eff.range,cosine=Math.cos(.20*mod.radiusMul);
         const end:Vec3=[msg.origin[0]+shotDir[0]*range,msg.origin[1]+shotDir[1]*range,msg.origin[2]+shotDir[2]*range];
         io.to(room.id).emit("message",{t:"wonderBeam",from:msg.origin,to:end,kind:"cryo"} as S2C);
         for(const target of allCombatantsWithEscort(room)){
@@ -3782,16 +3861,16 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           if(!wonderConeHit(msg.origin,shotDir,point,range,cosine)||!hasLineOfSight(room,msg.origin,point))continue;
           applyDamage(room,p.id,target,eff.damage,false,weapon.id);
           if(!target.alive)continue;
-          room.cryoSlowUntil.set(target.id,now+CRYO_SLOW_MS*module.durationMul);
+          room.cryoSlowUntil.set(target.id,now+CRYO_SLOW_MS*mod.durationMul);
           // All players see the ice coating, not only the slowed victim.
-          io.to(room.id).emit("message",{t:"wonderFrozen",victimId:target.id,durationMs:CRYO_SLOW_MS*module.durationMul} as S2C);
-          if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"cryo",durationMs:CRYO_SLOW_MS*module.durationMul} as S2C);
+          io.to(room.id).emit("message",{t:"wonderFrozen",victimId:target.id,durationMs:CRYO_SLOW_MS*mod.durationMul} as S2C);
+          if(!target.isBot)io.to(target.id).emit("message",{t:"equipmentStatus",effect:"cryo",durationMs:CRYO_SLOW_MS*mod.durationMul} as S2C);
         }
         blastMaterialCover(room,end,2.2,eff.damage*.9,weapon.id);
         return;
       }
       if(weapon.wonder?.kind==="ricochet"){
-        const bounces=module.targets||4;
+        const bounces=mod.targets||4;
         const segments=ripperSegments(msg.origin,shotDir,room.map.cover,eff.range,bounces);
         const hitIds=new Set<string>();
         for(const segment of segments){
@@ -3828,7 +3907,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             (room.config.friendlyFire||room.mode==="ffa"||room.mode==="gungame"||c.team!==p.team)&&
             Math.hypot(c.pos[0]-msg.origin[0],c.pos[2]-msg.origin[2])<=eff.range&&
             hasLineOfSight(room,msg.origin,[c.pos[0],c.pos[1]+1.05,c.pos[2]]))
-          .slice(0,module.targets||SMART_MAX_TAGS);
+          .slice(0,mod.targets||SMART_MAX_TAGS);
         if(victims.length){
           for(const victim of victims){
             io.to(room.id).emit("message",{t:"wonderBeam",from:msg.origin,
@@ -3851,7 +3930,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         for(const victim of allCombatantsWithEscort(room)){
           if(victim.id===p.id||!victim.alive||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&victim.team===p.team))continue;
           const target:Vec3=[victim.pos[0],victim.pos[1]+1,victim.pos[2]];
-          if(wonderConeHit(msg.origin,dir,target,eff.range,Math.cos(70*Math.PI/180*module.radiusMul))&&
+          if(wonderConeHit(msg.origin,dir,target,eff.range,Math.cos(70*Math.PI/180*mod.radiusMul))&&
               Math.abs(target[1]-msg.origin[1])<=2.3&&hasLineOfSight(room,msg.origin,target))
             applyDamage(room,p.id,victim,eff.damage,false,weapon.id);
         }
@@ -3890,7 +3969,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
                 hits.set(victim.id,count+1);
               }
               if(!room.ended)serverStormChain(room,p.id,p.team,victim,
-                STORM_DIRECT_DAMAGE,Math.max(1,Math.floor(STORM_CHAIN_JUMPS*module.chainMul)),now,chains);
+                STORM_DIRECT_DAMAGE,Math.max(1,Math.floor(STORM_CHAIN_JUMPS*mod.chainMul)),now,chains);
             }
           }else{
             serverPlaceStormMine(room,p.id,p.team,
@@ -3949,8 +4028,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           // Resolve travel from the actual floor-safe point, not the unbounded ray distance.
           const id = genId("gravity");
           const activatesAt = now + gravityTravelMs(Math.hypot(impact[0] - msg.origin[0], impact[1] - msg.origin[1], impact[2] - msg.origin[2]));
-          const radius = weapon.wonder.radius*module.radiusMul;
-          const expiresAt = activatesAt + GRAVITY_WELL_DURATION_MS*module.durationMul;
+          const radius = weapon.wonder.radius*mod.radiusMul;
+          const expiresAt = activatesAt + GRAVITY_WELL_DURATION_MS*mod.durationMul;
           room.gravityWells.set(id, {
             ownerId: p.id, ownerTeam: p.team, weaponId: weapon.id, pos: impact,
             radius, damage: eff.damage, activatesAt, expiresAt,
@@ -3960,8 +4039,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             pos: impact, radius, activatesAt, expiresAt, serverNow:now,
           } as S2C);
         } else {
-        destroyTurretsNear(room, impact, projectileSplashRadius(weapon)*module.radiusMul);
-        const splashRadius = projectileSplashRadius(weapon)*module.radiusMul;
+        destroyTurretsNear(room, impact, projectileSplashRadius(weapon)*mod.radiusMul);
+        const splashRadius = projectileSplashRadius(weapon)*mod.radiusMul;
         // Rockets keep trajectory near misses, but blast LOS now starts
         // at the closest travelled point and cannot pass through hard cover.
         for (const e of allCombatantsWithEscort(room)) {
@@ -4423,7 +4502,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   // decision. Only refreshed visible positions can enter the memory.
   const candidateDist=candidate?Math.hypot(candidate.pos[0]-bot.pos[0],candidate.pos[2]-bot.pos[2]):Infinity;
   const target=!flashBlinded && candidate?.alive &&
-    candidateDist<=Math.min(botDetectionRange(ai.difficulty,weapon.category)*botAwarenessPerkMultiplier(perk),
+    candidateDist<=Math.min(botDetectionRange(ai.difficulty,weapon.category)*botAwarenessPerkMultiplier(perk)*timeOfDayBotVisionMultiplier(room.config.timeOfDay),
       room.map.id==="whiteout_depot"?whiteoutVisibility(room.environmentTime,bot.pos):Infinity) &&
     hasLineOfSight(room,[bot.pos[0],bot.pos[1]+PLAYER_HEIGHT/2,bot.pos[2]],
       [candidate.pos[0],candidate.pos[1]+PLAYER_HEIGHT/2,candidate.pos[2]])
@@ -4959,9 +5038,8 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   ai.lastPosZ = bot.pos[2];
 }
 
-function clampToArena(room: Room, pos: Vec3): Vec3 {
-  const lim = room.map.size - 1;
-  return [Math.max(-lim, Math.min(lim, pos[0])), Math.max(0, pos[1]), Math.max(-lim, Math.min(lim, pos[2]))];
+function clampToArena(room: Room, pos: Vec3, fallback: Vec3 = [0, 0, 0]): Vec3 {
+  return sanitizeArenaPosition(pos, fallback, room.map.size);
 }
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = b - a;
@@ -5098,16 +5176,16 @@ function applyLmgSuppression(room:Room,shooter:PlayerNet,origin:Vec3,dir:Vec3,ra
     if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!hasLineOfSight(room,origin,point))continue;
     const prev=room.suppressionProgress.get(target.id)??{value:0,lastAt:now};
     const decayed=Math.max(0,prev.value-Math.max(0,now-prev.lastAt)*.022);
-    const value=Math.min(100,decayed+17);
+    const value=Math.min(100,decayed+22);
     room.suppressionProgress.set(target.id,{value,lastAt:now});
     if(value>=100&&(room.suppressionUntil.get(target.id)??0)<=now){
-      const until=now+620;room.suppressionUntil.set(target.id,until);
+      const until=now+820;room.suppressionUntil.set(target.id,until);
       room.suppressionProgress.set(target.id,{value:0,lastAt:now});
-      if(target.isBot){const ai=room.bots.get(target.id)?.ai;if(ai)ai.nextShotAt=Math.max(ai.nextShotAt,now+260);}
-      else io.to(target.id).emit("message",{t:"suppressionStatus",durationMs:620} as S2C);
+      if(target.isBot){const ai=room.bots.get(target.id)?.ai;if(ai)ai.nextShotAt=Math.max(ai.nextShotAt,now+340);}
+      else io.to(target.id).emit("message",{t:"suppressionStatus",durationMs:820} as S2C);
       // No HUD gauge for suppression: the suppressed target itself carries the
       // visible cue, which is all the shooter needs to confirm the burst landed.
-      io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"stun",victimId:target.id,durationMs:620} as S2C);
+      io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"stun",victimId:target.id,durationMs:820} as S2C);
     }
   }
 }
@@ -5122,9 +5200,145 @@ function smokeBlocksSight(room:Room,from:Vec3,to:Vec3,now=Date.now()){
   return false;
 }
 
+function purgePlayerStateFromRoom(room: Room, playerId: string): void {
+  const pendingRespawn = room.respawnTimers.get(playerId);
+  if (pendingRespawn !== undefined) {
+    clearTimeout(pendingRespawn as unknown as ReturnType<typeof setTimeout>);
+    room.respawnTimers.delete(playerId);
+  }
+  room.players.delete(playerId);
+  room.sockets.delete(playerId);
+  room.scores.delete(playerId);
+  room.assists.delete(playerId);
+  room.damageContributions.delete(playerId);
+  for (const contributors of room.damageContributions.values()) {
+    contributors.delete(playerId);
+  }
+  room.tagConfirmations.delete(playerId);
+  room.tagDenials.delete(playerId);
+  room.loadouts.delete(playerId);
+  room.pendingLoadouts.delete(playerId);
+  room.playerKeys.delete(playerId);
+  room.orbitalHolders.delete(playerId);
+  room.downed.delete(playerId);
+  room.survivalRanks.delete(playerId);
+  room.survivalOffers.delete(playerId);
+  room.survivalSelfReviveUntil.delete(playerId);
+  room.survivalSelfReviveUsedWave.delete(playerId);
+  room.survivalRerolls.delete(playerId);
+  room.survivalLastKillAt.delete(playerId);
+  room.survivalLastHeadshotKillAt.delete(playerId);
+  room.gungameProgress.delete(playerId);
+  room.sprintState.delete(playerId);
+  room.sprintLastAt.delete(playerId);
+  room.environmentCooldown.delete(playerId);
+  room.specialHeat.delete(playerId);
+  room.cdpHits.delete(playerId);
+  room.chronoAnchors.delete(playerId);
+  room.cryoSlowUntil.delete(playerId);
+  room.playerMechs.delete(playerId);
+  room.adsStartedAt.delete(playerId);
+  room.lastMotionAt.delete(playerId);
+  room.smartTags.delete(playerId);
+  room.hellfireUntil.delete(playerId);
+  room.boltReadyAt.delete(playerId);
+  room.boltCharges.delete(playerId);
+  room.poison.delete(playerId);
+  room.burning.delete(playerId);
+  room.equipmentCharges.delete(playerId);
+  room.equipmentLastAt.delete(playerId);
+  room.equipmentRechargeAt.delete(playerId);
+  room.equipmentFlashUntil.delete(playerId);
+  room.specialFlashAt.delete(playerId);
+  room.suppressionProgress.delete(playerId);
+  room.suppressionUntil.delete(playerId);
+  room.bayonetChargeAt.delete(playerId);
+  room.bayonetCharges.delete(playerId);
+  room.equipmentAdsBlockedUntil.delete(playerId);
+  room.quickMeleeAt.delete(playerId);
+  room.throwingKnives.delete(playerId);
+  room.reloadingPlayers.delete(playerId);
+  room.autoBloom.delete(playerId);
+  room.shotPosture.delete(playerId);
+  room.lastDamagedAt.delete(playerId);
+  room.burstState.delete(playerId);
+  room.hardpointPlayerObjectiveMs.delete(playerId);
+  room.searchDestroyPlayerActions.delete(playerId);
+  room.frontierAmmoRemaining?.delete(playerId);
+  playerStepByRoom.get(room)?.delete(playerId);
+  const keyPrefix = playerId + ":";
+  for (const key of [...room.wonderCharges.keys()]) {
+    if (key.startsWith(keyPrefix)) room.wonderCharges.delete(key);
+  }
+  for (const key of [...room.akimboLastHandShot.keys()]) {
+    if (key.startsWith(keyPrefix)) room.akimboLastHandShot.delete(key);
+  }
+  for (const key of [...room.specialAmmo.keys()]) {
+    if (key.startsWith(keyPrefix)) room.specialAmmo.delete(key);
+  }
+  delete room.mapVotes?.[playerId];
+  room.resultsReady?.delete(playerId);
+}
+
+/**
+ * Unified room-departure cleanup used by `disconnect`, `leaveRoom`,
+ * `leaveMatch`, and cross-room transitions (`createRoom`/`joinRoom`).
+ * Ensures CTF flags, S&D bombs, bayonet charges, mines, timers, and all
+ * per-player state maps are always released consistently.
+ */
+function removePlayerFromRoom(socket: any): void {
+  const roomId = socketToRoom.get(socket.id);
+  if (!roomId) return;
+  socketToRoom.delete(socket.id);
+
+  const room = rooms.get(roomId);
+  if (!room) {
+    socket.leave?.(roomId);
+    return;
+  }
+  if (room.hostSocketId === socket.id) {
+    disbandRoom(room, "The host left the room. Returning to the server browser.");
+    return;
+  }
+
+  const departingPos = [...(room.players.get(socket.id)?.pos ?? [0, 0, 0])] as Vec3;
+  if (room.mode === "ctf") dropCarriedFlag(room, socket.id, departingPos);
+  if (room.mode === "searchdestroy" && room.searchDestroyState) {
+    releaseSearchDestroyPlayer(room.searchDestroyState, socket.id, departingPos);
+  }
+  if (room.bayonetCharges.has(socket.id)) finishServerBayonetCharge(room, socket.id, "end");
+  removeMinesOwnedBy(room, socket.id);
+  purgePlayerStateFromRoom(room, socket.id);
+  if (room.survivalOffers.size === 0) room.survivalUpgradeDeadline = null;
+  if (room.players.size === 0) room.survivalMenuPaused = false;
+
+  socket.leave?.(roomId);
+  scheduleEmptyRoomCleanup(room);
+  broadcastRoomStatus(room);
+  if (room.state === "lobby") {
+    if (room.players.size === 0) {
+      endMatch(room);
+    } else {
+      broadcastLobbySnapshot(room);
+    }
+  } else if (room.state === "playing") {
+    if (room.fillWithBots && !room.ended && room.mode !== "survival") {
+      spawnBots(room);
+    }
+    if (room.players.size === 0 && !room.ended) {
+      endMatch(room);
+    }
+  }
+}
+
 // ---- Connection handling ----------------------------------------------------
 io.on("connection", (socket) => {
+  socket.on("ping", (timestamp?: number) => {
+    socket.emit("pong", typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : Date.now());
+  });
   socket.on("message", async (msg: C2S) => {
+    if (!msg || typeof msg !== "object" || typeof (msg as { t?: unknown }).t !== "string") return;
+    if (!socketMsgLimiter.consume(socket.id).allowed) return;
     try {
       await handle(socket, msg);
     } catch (e) {
@@ -5132,60 +5346,7 @@ io.on("connection", (socket) => {
     }
   });
   socket.on("disconnect", () => {
-    const roomId = socketToRoom.get(socket.id);
-    if (!roomId) return;
-    const room = rooms.get(roomId);
-    if (room && room.hostSocketId === socket.id) {
-      disbandRoom(room, "The host left the room. Returning to the server browser.");
-      socketToRoom.delete(socket.id);
-      return;
-    }
-    if (room) {
-      if (room.mode === "ctf") dropCarriedFlag(room, socket.id, [...(room.players.get(socket.id)?.pos ?? [0,0,0])] as Vec3);
-      if(room.mode==="searchdestroy"&&room.searchDestroyState){
-        const departing=room.players.get(socket.id);
-        releaseSearchDestroyPlayer(room.searchDestroyState,socket.id,[...(departing?.pos??[0,0,0])] as Vec3);
-      }
-      if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
-        room.survivalOffers.delete(socket.id);
-        if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
-        if(room.players.size===0)room.survivalMenuPaused=false;
-       room.orbitalHolders.delete(socket.id);
-      room.downed.delete(socket.id);
-      room.survivalSelfReviveUntil.delete(socket.id);
-      room.survivalSelfReviveUsedWave.delete(socket.id);
-      room.sockets.delete(socket.id);
-      room.scores.delete(socket.id);
-      room.loadouts.delete(socket.id);
-        room.pendingLoadouts.delete(socket.id);
-        room.playerKeys.delete(socket.id);
-      delete room.mapVotes?.[socket.id]; room.resultsReady?.delete(socket.id);
-      scheduleEmptyRoomCleanup(room);
-      socket.leave(roomId);
-      broadcastRoomStatus(room);
-      if (room.state === "lobby") {
-        // In lobby: refresh the player list for the remaining players. If the
-        // room is now empty, clean it up. No bot top-up in lobby (bots haven't
-        // spawned yet).
-        if (room.players.size === 0) {
-          endMatch(room);
-        } else {
-          broadcastLobbySnapshot(room);
-        }
-      } else if (room.state === "playing") {
-        // Bot-filled rooms: top the bots back up so the match stays populated.
-        if (room.fillWithBots && !room.ended && room.mode !== "survival") {
-          spawnBots(room);
-        }
-        if (room.players.size === 0 && !room.ended) {
-          // end room when empty
-          endMatch(room);
-        }
-      }
-    }
-    socketToRoom.delete(socket.id);
+    removePlayerFromRoom(socket);
   });
 });
 
@@ -5241,31 +5402,7 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "leaveMatch": {
-      const roomId = socketToRoom.get(socket.id);
-      if (!roomId) return;
-      const room = rooms.get(roomId);
-      if (room && room.hostSocketId === socket.id) {
-        disbandRoom(room, "The host left the room. Returning to the server browser.");
-        socketToRoom.delete(socket.id);
-        break;
-      }
-      if (room) {
-        if (room.mode === "ctf") dropCarriedFlag(room, socket.id, [...(room.players.get(socket.id)?.pos ?? [0,0,0])] as Vec3);
-        if(room.mode==="searchdestroy"&&room.searchDestroyState){
-          const departing=room.players.get(socket.id);
-          releaseSearchDestroyPlayer(room.searchDestroyState,socket.id,[...(departing?.pos??[0,0,0])] as Vec3);
-        }
-        if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
-        room.survivalOffers.delete(socket.id);
-        if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
-        if(room.players.size===0)room.survivalMenuPaused=false;
-       room.orbitalHolders.delete(socket.id);
-        room.scores.delete(socket.id);
-        socket.leave(roomId);
-        if (room.players.size === 0 && !room.ended) endMatch(room);
-      }
-      socketToRoom.delete(socket.id);
+      removePlayerFromRoom(socket);
       break;
     }
     case "state": {
@@ -5275,11 +5412,14 @@ async function handle(socket: any, msg: C2S) {
       if (room.state !== "playing") return;
       const p = room.players.get(socket.id);
       if (!p || !p.alive) return;
+      if (typeof msg.yaw !== "number" || !Number.isFinite(msg.yaw) || typeof msg.pitch !== "number" || !Number.isFinite(msg.pitch)) return;
       const moveNow=Date.now();
       const bayonetCharge=room.bayonetCharges.get(socket.id);
       if(bayonetCharge)p.yaw=clampBayonetChargeYaw(bayonetCharge.yaw,msg.yaw,BAYONET_CHARGE_TURN_LIMIT);
       if(!room.downed.has(socket.id)){
-       let next=clampToArena(room,msg.pos);
+       const rawElapsed = Math.max(16, moveNow - (room.lastMotionAt.get(socket.id) ?? moveNow - 50));
+       let next = clampToArena(room, msg.pos, p.pos);
+       next = clampPlayerMovementStep(p.pos, next, rawElapsed);
        const activeMech=room.playerMechs.get(socket.id);
        if(activeMech){
          const tuning=mechTuning(activeMech.moduleId);
@@ -5826,6 +5966,7 @@ async function handle(socket: any, msg: C2S) {
       if(room.mode==="frontier"&&msg.slot==="melee"&&w.category!=="melee")return;
       p.weaponId = newWeaponId;
       p.riotShieldRaised=false;
+      room.reloadingPlayers.delete(socket.id);
       room.smartTags.delete(socket.id);
       room.hellfireUntil.delete(socket.id);
       // No broadcast here — the next snapshot (20Hz) carries the new weaponId.
@@ -5836,7 +5977,9 @@ async function handle(socket: any, msg: C2S) {
       if (!room) return;
       const p = room.players.get(socket.id);
       if (!p) return;
-      const text = (msg.text || "").slice(0, 120);
+      if (!socketChatLimiter.consume(socket.id).allowed) return;
+      const text = String(msg.text || "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 120);
+      if (!text) return;
       io.to(room.id).emit("message", { t: "chat", name: p.name, text, team: p.team } as S2C);
       break;
     }
@@ -5856,7 +5999,22 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "createRoom": {
-      const loadout = await validatedMatchLoadout(msg.playerKey, msg.loadout);
+      if (!socketRoomCreateLimiter.consume(socket.id).allowed) {
+        socket.emit("message", { t: "roomError", message: "Too many rooms created recently. Please wait a moment." } as S2C);
+        break;
+      }
+      if (rooms.size >= MAX_ACTIVE_ROOMS) {
+        socket.emit("message", { t: "roomError", message: "Server room limit reached. Join an existing room or try again shortly." } as S2C);
+        break;
+      }
+      const auth = await resolveSocketPlayerKey(socket.handshake?.headers?.cookie, msg.playerKey);
+      if (socket.connected === false) return;
+      if (auth.authRequired || !auth.playerKey) {
+        socket.emit("message", { t: "roomError", message: "Sign in to host a room with this account." } as S2C);
+        break;
+      }
+      const verifiedPlayerKey = auth.playerKey;
+      const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const cfg = msg.config;
       if(cfg.operationId!==undefined&&!operationConfigValid(cfg)){
@@ -5882,7 +6040,7 @@ async function handle(socket: any, msg: C2S) {
         const tier=normalizeSurvivalTier(cfg.survivalTier);
         if (tier !== "default") {
           try {
-            const progress=await getSurvivalProgress(msg.playerKey);
+            const progress=await getSurvivalProgress(verifiedPlayerKey);
             if (!survivalUnlocked(tier,progress)) {
               socket.emit("message",{t:"roomError",message:"Clear the preceding Survival milestone to unlock this tier."} as S2C);
               break;
@@ -5893,8 +6051,10 @@ async function handle(socket: any, msg: C2S) {
           }
         }
       }
+      // Leave any existing room first so a socket can never belong to two rooms.
+      if (socketToRoom.has(socket.id)) removePlayerFromRoom(socket);
       const room = createLobbyRoom(socket.id, msg.name, loadout, cfg);
-      room.playerKeys.set(socket.id, msg.playerKey);
+      room.playerKeys.set(socket.id, verifiedPlayerKey);
       socketToRoom.set(socket.id, room.id);
       socket.join(room.id);
       const host = room.players.get(socket.id)!;
@@ -5911,14 +6071,21 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "joinRoom": {
-      const loadout = await validatedMatchLoadout(msg.playerKey, msg.loadout);
+      const auth = await resolveSocketPlayerKey(socket.handshake?.headers?.cookie, msg.playerKey);
+      if (socket.connected === false) return;
+      if (auth.authRequired || !auth.playerKey) {
+        socket.emit("message", { t: "roomError", message: "Sign in to join a room with this account." } as S2C);
+        break;
+      }
+      const verifiedPlayerKey = auth.playerKey;
+      const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const targetRoom=rooms.get(msg.roomId);
       if (targetRoom?.mode==="survival") {
         const tier=normalizeSurvivalTier(targetRoom.config.survivalTier);
         if(tier!=="default") {
           try {
-            if(!survivalUnlocked(tier,await getSurvivalProgress(msg.playerKey))) {
+            if(!survivalUnlocked(tier,await getSurvivalProgress(verifiedPlayerKey))) {
               socket.emit("message",{t:"roomError",message:"Unlock this Survival tier before joining this room."} as S2C);
               break;
             }
@@ -5928,12 +6095,16 @@ async function handle(socket: any, msg: C2S) {
           }
         }
       }
+      // Leave any DIFFERENT room before joining the new target room; keep same-room
+      // rejoin intact (joinLobbyRoom handles idempotent reconnects).
+      const prevRoomId = socketToRoom.get(socket.id);
+      if (prevRoomId && prevRoomId !== msg.roomId) removePlayerFromRoom(socket);
       const { room, error } = joinLobbyRoom(socket.id, msg.name, loadout, msg.roomId, msg.password ?? null, msg.team);
       if (!room || error) {
         socket.emit("message", { t: "roomError", message: error ?? "Could not join room." } as S2C);
         return;
       }
-      room.playerKeys.set(socket.id, msg.playerKey);
+      room.playerKeys.set(socket.id, verifiedPlayerKey);
       socketToRoom.set(socket.id, room.id);
       socket.join(room.id);
       const me = room.players.get(socket.id)!;
@@ -5975,40 +6146,7 @@ async function handle(socket: any, msg: C2S) {
       break;
     }
     case "leaveRoom": {
-      const roomId = socketToRoom.get(socket.id);
-      if (!roomId) return;
-      const room = rooms.get(roomId);
-      if (room && room.hostSocketId === socket.id) {
-        disbandRoom(room, "The host left the room. Returning to the server browser.");
-        socketToRoom.delete(socket.id);
-        break;
-      }
-      if (room) {
-        if (room.mode === "ctf") dropCarriedFlag(room, socket.id, [...(room.players.get(socket.id)?.pos ?? [0,0,0])] as Vec3);
-        if(room.bayonetCharges.has(socket.id))finishServerBayonetCharge(room,socket.id,"end");
-      room.players.delete(socket.id); removeMinesOwnedBy(room, socket.id);
-        room.survivalOffers.delete(socket.id);
-        if(room.survivalOffers.size===0)room.survivalUpgradeDeadline=null;
-        if(room.players.size===0)room.survivalMenuPaused=false;
-       room.orbitalHolders.delete(socket.id);
-        room.sockets.delete(socket.id);
-        room.scores.delete(socket.id);
-        room.loadouts.delete(socket.id);
-        room.pendingLoadouts.delete(socket.id);
-        room.playerKeys.delete(socket.id);
-        socket.leave(roomId);
-        delete room.mapVotes?.[socket.id]; room.resultsReady?.delete(socket.id);
-        scheduleEmptyRoomCleanup(room);
-        broadcastRoomStatus(room);
-        if (room.state === "lobby") {
-          if (room.players.size === 0) endMatch(room);
-          else broadcastLobbySnapshot(room);
-        } else if (room.state === "playing") {
-          if (room.fillWithBots && !room.ended && room.mode !== "survival") spawnBots(room);
-          if (room.players.size === 0 && !room.ended) endMatch(room);
-        }
-      }
-      socketToRoom.delete(socket.id);
+      removePlayerFromRoom(socket);
       break;
     }
   }
@@ -6042,20 +6180,31 @@ export async function startGameServer(port = 3003) {
   globalAny.__vanguardGameServerStarted = true;
   globalAny.__vanguardGameServerInstance = {
     owner: startGameServer,
-    shutdown: () => new Promise<void>((resolve) => io.close(() => resolve())),
+    shutdown: () =>
+      new Promise<void>((resolve) => {
+        for (const room of rooms.values()) {
+          if (room.tick) clearInterval(room.tick);
+          room.tick = null;
+          if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
+          room.cleanupTimer = undefined;
+          for (const timer of room.respawnTimers.values()) {
+            clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
+          }
+          room.respawnTimers.clear();
+          room.ended = true;
+        }
+        rooms.clear();
+        socketToRoom.clear();
+        io.close(() => resolve());
+      }),
   };
 
-  // Install global safety nets so that NO single unexpected async error can
-  // take down the whole Next.js process. These MUST be inside this function
-  // (which is only called at runtime, not during build) so the Edge Runtime
-  // static analyzer never sees `process.on` and flags the build.
+  // Log unhandled rejections cleanly without masking fatal synchronous
+  // uncaughtException errors that indicate corrupted process state.
   if (!globalAny.__vanguardGameServerErrorHooksInstalled) {
     try {
-      process.on("uncaughtException", (err) => {
-        console.error("[VANGUARD] Uncaught exception (suppressed to keep server alive):", err);
-      });
       process.on("unhandledRejection", (reason) => {
-        console.error("[VANGUARD] Unhandled rejection (suppressed to keep server alive):", reason);
+        console.error("[VANGUARD] Unhandled promise rejection:", reason);
       });
       globalAny.__vanguardGameServerErrorHooksInstalled = true;
     } catch {

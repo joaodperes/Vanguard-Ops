@@ -57,6 +57,7 @@ const modules:WonderModule[]=[
   {"id":"emergency_ejection","wonderWeaponId":"wonder_juggernaut","name":"Emergency Ejection","description":"Keep at least 30 health on safe ejection, but mech operation ends 20% sooner.","cost":2,"durationMul":0.8},
   {"id":"silent_survey","wonderWeaponId":"wonder_harbinger","name":"Silent Survey","description":"Drone scans 25% farther, but its rounds deal 35% less damage.","cost":1,"scanMul":1.25,"damageMul":0.65},
   {"id":"hunter_killer","wonderWeaponId":"wonder_harbinger","name":"Hunter-Killer","description":"Drone rounds hit 40% harder but scan and firing radii shrink 25%.","cost":1,"scanMul":0.75,"damageMul":1.4},
+  {"id":"extended_loiter","wonderWeaponId":"wonder_harbinger","name":"Extended Loiter","description":"Reinforced drone airframe lasts 40% longer with 35% more durability, but recharges 25% slower.","cost":1,"durationMul":1.4,"durabilityMul":1.35,"rechargeMul":1.25},
 ];
 export const WONDER_MODULES:readonly WonderModule[]=modules;
 export const wonderModulesFor=(wonderWeaponId:string)=>WONDER_MODULES.filter(m=>m.wonderWeaponId===wonderWeaponId);
@@ -86,14 +87,14 @@ export function validWonderModule(wonderWeaponId:string,moduleId:string):boolean
  return !moduleId||!!WONDER_MODULES.find(m=>m.id===moduleId&&m.wonderWeaponId===wonderWeaponId);
 }
 export function wonderModuleEffects(wonderWeaponId:string,moduleId?:string){
- const module=WONDER_MODULES.find(m=>m.id===moduleId&&m.wonderWeaponId===wonderWeaponId);
+ const mod=WONDER_MODULES.find(m=>m.id===moduleId&&m.wonderWeaponId===wonderWeaponId);
  return {
-  damageMul:module?.damageMul??1,radiusMul:module?.radiusMul??1,
-  rangeMul:module?.rangeMul??1,mobilityMul:module?.mobilityMul??1,
-  durationMul:module?.durationMul??1,rechargeMul:module?.rechargeMul??1,
-  targets:module?.targets??0,
-  pullMul:module?.pullMul??1,knockbackMul:module?.knockbackMul??1,
-  scanMul:module?.scanMul??1,chainMul:module?.chainMul??1,armMul:module?.armMul??1,durabilityMul:module?.durabilityMul??1,
+  damageMul:mod?.damageMul??1,radiusMul:mod?.radiusMul??1,
+  rangeMul:mod?.rangeMul??1,mobilityMul:mod?.mobilityMul??1,
+  durationMul:mod?.durationMul??1,rechargeMul:mod?.rechargeMul??1,
+  targets:mod?.targets??0,
+  pullMul:mod?.pullMul??1,knockbackMul:mod?.knockbackMul??1,
+  scanMul:mod?.scanMul??1,chainMul:mod?.chainMul??1,armMul:mod?.armMul??1,durabilityMul:mod?.durabilityMul??1,
  };
 }
 /** All prices and special-effect IDs live in the shared catalog, not client input. */

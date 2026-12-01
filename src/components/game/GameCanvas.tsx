@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { FPSEngine, type HudState, type MatchEndResult, type LobbyState } from "@/lib/fps-engine";
-import { teamSizeAllowed, type LoadoutWire, type GameMode, type MapId, type MapDef, type BotDifficulty } from "@/lib/game-protocol";
+import { teamSizeAllowed, type LoadoutWire, type GameMode, type MapId, type MapDef, type BotDifficulty, type TimeOfDay } from "@/lib/game-protocol";
 import type { RoomConnect } from "@/lib/game-store";
 import type { SurvivalTier } from "@/lib/survival";
 import { SURVIVAL_UPGRADES, survivalUpgradeValueText, type SurvivalUpgradeId } from "@/lib/survival-upgrades";
@@ -34,6 +34,7 @@ interface Props {
   scoreLimit: number;
   timeLimitMin: number;
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   roomConnect?: RoomConnect | null;
   onMatchEnd: (r: MatchEndResult) => void;
   onExit: () => void;
@@ -41,7 +42,7 @@ interface Props {
   onPracticeSample?: (sample: PracticeSample) => void;
 }
 
-export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId, survivalTier = "default", online, firingRange = false, tutorial = false, previewMap, playerName, playerKey, scoreLimit, timeLimitMin, mapId, roomConnect, onMatchEnd, onExit, onExitWithStats, onPracticeSample }: Props) {
+export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId, survivalTier = "default", online, firingRange = false, tutorial = false, previewMap, playerName, playerKey, scoreLimit, timeLimitMin, mapId, timeOfDay, roomConnect, onMatchEnd, onExit, onExitWithStats, onPracticeSample }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FPSEngine | null>(null);
   const [engineInstance, setEngineInstance] = useState<FPSEngine | null>(null);
@@ -78,6 +79,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
       engine = new FPSEngine(containerRef.current, {
       mode, botCount, online, firingRange, previewMap, loadout: mode==="frontier"?frontierLoadoutForPreset(loadout,"scout"):loadout, playerName, playerKey, team: "ffa", socketPort: 3003,
       mapId,
+      timeOfDay,
       gungamePreset: roomConnect?.config?.gungamePreset,
       gungameMultiplier: roomConnect?.config?.gungameMultiplier,
       sensitivity: initialSettings.sensitivity,

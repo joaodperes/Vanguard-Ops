@@ -1214,7 +1214,7 @@ function ScopeOrCrosshair({
   // a sniper-class weapon (regardless of which sight attachment is equipped).
   // When set, we force the sniper-scope overlay + mil-dot reticle.
   const isSniperScoped = !!hud.scoped;
-  const isMagnified = sightType === "acog" || sightType === "hunter" || sightType === "thermal" || sightType === "nvg" || sightType === "sniper_scope";
+  const isMagnified = sightType === "acog" || sightType === "hunter" || sightType === "thermal" || sightType === "nvg" || sightType === "sniper_scope" || sightType === "rangefinder" || sightType === "hybrid";
   // Show the scope overlay only when meaningfully ADS (>0.5) AND the setting is on.
   // The dedicated `scoped` flag also triggers it for snipers with non-scope sights.
   const showScope = scopeOverlay && (isMagnified || isSniperScoped) && adsP > 0.5;
@@ -1222,6 +1222,9 @@ function ScopeOrCrosshair({
   // Reticle color per sight type. Snipers (scoped flag) use the dark sniper crosshair.
   const reticleColor =
     sightType === "thermal" ? "#ffb347" :
+    sightType === "threat_reflex" ? "#ff9f2e" :
+    sightType === "rangefinder" ? "#38bdf8" :
+    sightType === "hybrid" ? "#34d399" :
     sightType === "nvg" ? "#7dff8a" :
     sightType === "red_dot" ? "#ff3b3b" :
     sightType === "holo" ? "#22ff66" :
@@ -1247,8 +1250,13 @@ function ScopeOrCrosshair({
           {/* Optic housing is rendered on the 3D weapon. Only the illuminated reticle stays screen-centred. */}
           {/* Red-dot and laser optics use a crisp dot; holographic optics use a ring-and-dot reticle.
               Reticle opacity follows engine ADS progress exactly in both directions. */}
-          {(sightType === "red_dot" || sightType === "holo" || sightType === "laser") && adsP > 0.01 ? (
-            sightType === "holo" ? (
+          {(sightType === "red_dot" || sightType === "holo" || sightType === "laser" || sightType === "threat_reflex") && adsP > 0.01 ? (
+            sightType === "threat_reflex" ? (
+              <svg className="absolute" style={{transform:"translate(-50%,-50%)",opacity:adsP,filter:"drop-shadow(0 0 4px " + reticleColor + ")"}} width="22" height="22" viewBox="0 0 22 22">
+                <polygon points="11,2 20,11 11,20 2,11" fill="none" stroke={reticleColor} strokeWidth="1.2"/>
+                <circle cx="11" cy="11" r="1.4" fill="#fff3d6"/>
+              </svg>
+            ) : sightType === "holo" ? (
               <svg className="absolute" style={{transform:"translate(-50%,-50%)",opacity:adsP,filter:"drop-shadow(0 0 3px " + reticleColor + ")"}} width="18" height="18" viewBox="0 0 18 18">
                 <circle cx="9" cy="9" r="4.1" fill="none" stroke={reticleColor} strokeWidth="1.15"/>
                 <circle cx="9" cy="9" r="1.15" fill={reticleColor}/>
@@ -1317,6 +1325,32 @@ function ScopeOrCrosshair({
               <path d="M-3,1 L0,-3 L3,1" fill="none" stroke={reticleColor} strokeWidth="0.75" strokeLinecap="round" strokeLinejoin="round"/>
               <line x1="-30" y1="0" x2="-15" y2="0" stroke={reticleColor} strokeWidth="0.4" />
               <line x1="15" y1="0" x2="30" y2="0" stroke={reticleColor} strokeWidth="0.4" />
+            </>
+          ) : sightType === "hybrid" ? (
+            <>
+              {/* Hybrid 2.5x: crisp dual-ring tactical reticle + center chevron */}
+              <circle cx="0" cy="0" r="24" fill="none" stroke={reticleColor} strokeWidth="0.6" strokeDasharray="6 4" />
+              <line x1="-88" y1="0" x2="-24" y2="0" stroke={reticleColor} strokeWidth="0.55" />
+              <line x1="24" y1="0" x2="88" y2="0" stroke={reticleColor} strokeWidth="0.55" />
+              <line x1="0" y1="-88" x2="0" y2="-24" stroke={reticleColor} strokeWidth="0.55" />
+              <line x1="0" y1="24" x2="0" y2="88" stroke={reticleColor} strokeWidth="0.55" />
+              <path d="M-4,2 L0,-2.5 L4,2" fill="none" stroke={reticleColor} strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round"/>
+              <circle cx="0" cy="0" r="1.0" fill={reticleColor} />
+            </>
+          ) : sightType === "rangefinder" ? (
+            <>
+              {/* Rangefinder 5x: ballistic stadia reticle + live crosshair distance telemetry */}
+              <line x1="-90" y1="0" x2="-10" y2="0" stroke={reticleColor} strokeWidth="0.55" />
+              <line x1="10" y1="0" x2="90" y2="0" stroke={reticleColor} strokeWidth="0.55" />
+              <line x1="0" y1="-90" x2="0" y2="-10" stroke={reticleColor} strokeWidth="0.55" />
+              <line x1="0" y1="10" x2="0" y2="90" stroke={reticleColor} strokeWidth="0.55" />
+              {[18, 34, 50].map((y, idx) => (
+                <line key={y} x1={-(9 - idx * 2)} y1={y} x2={9 - idx * 2} y2={y} stroke={reticleColor} strokeWidth="0.6" />
+              ))}
+              <circle cx="0" cy="0" r="1.5" fill={reticleColor} />
+              <text x="16" y="-14" fill={reticleColor} fontSize="7.5" fontFamily="monospace" fontWeight="700">
+                {hud.aimDistanceMeters != null ? `${hud.aimDistanceMeters.toFixed(1)}m` : "---.-m"}
+              </text>
             </>
           ) : sightType === "hunter" || sightType === "sniper_scope" || isSniperScoped ? (
             <>

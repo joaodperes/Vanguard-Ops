@@ -20,7 +20,7 @@ export function roomSend(message: C2S) { socket?.emit("message", message); }
 export function acquireRoomSocket(): Socket {
   if (socket) return socket;
   const { socketUrl, socketPath } = resolveGameServerConnection(window.location);
-  socket = io(socketUrl, { path: socketPath, transports: ["polling", "websocket"],
+  socket = io(socketUrl, { path: socketPath, transports: ["polling", "websocket"], withCredentials: true,
     reconnection: true, reconnectionAttempts: 8, reconnectionDelay: 1000, timeout: 10000 });
   socket.on("message", (message: S2C) => {
     if (message.t === "roomError" && useGame.getState().screen === "results") toast.error(message.message);
@@ -44,8 +44,8 @@ export function acquireRoomSocket(): Socket {
       state.setRoomConnect({ kind: "join", roomId: message.matchId, roomName: message.roomName,
         password: previous?.password ?? previous?.config?.password ?? null });
       // Quick Play can pick another arena. Rebuild its geometry before playing.
-      if (message.mapId !== state.playConfig.mapId || message.mode !== state.playConfig.mode || message.config?.operationId !== state.playConfig.operationId) {
-        useGame.setState({ playConfig: { ...state.playConfig, mode: message.mode, mapId: message.mapId,operationId:message.config?.operationId },
+      if (message.mapId !== state.playConfig.mapId || message.mode !== state.playConfig.mode || message.config?.operationId !== state.playConfig.operationId || message.config?.timeOfDay !== state.playConfig.timeOfDay) {
+        useGame.setState({ playConfig: { ...state.playConfig, mode: message.mode, mapId: message.mapId, operationId: message.config?.operationId, timeOfDay: message.config?.timeOfDay },
           roundSerial: state.roundSerial + 1 });
       }
     }
@@ -55,6 +55,7 @@ export function acquireRoomSocket(): Socket {
         password: state.roomConnect?.password ?? state.roomConnect?.config?.password ?? null });
       useGame.setState({ screen: "playing", matchResult: null, roundSerial: state.roundSerial + 1,
         playConfig: { ...state.playConfig, online: true, mode: message.mode, mapId: message.mapId,
+          timeOfDay: message.config.timeOfDay,
           scoreLimit: message.config.scoreLimit, timeLimit: message.config.timeLimit / 60,
           operationId:message.config.operationId,survivalTier: message.config.survivalTier } });
     }
