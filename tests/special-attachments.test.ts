@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
-import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,computeEffectiveStats,weaponById} from "../src/lib/game-data";
-import {burstShotIntervalMs,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
+import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,heatVentDurationMs,computeEffectiveStats,weaponById} from "../src/lib/game-data";
+import {burstShotIntervalMs,HYPERBURST_INTRA_BURST_MULTIPLIER,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -46,9 +46,19 @@ describe("Special attachment compatibility",()=>{
     expect(compatibleAttachments("shotgun_br","magazine")).toContain("mag_slug");
   });
   test("Hyperburst accelerates Reaver BR burst shots and improves grouping",()=>{
-    expect(burstShotIntervalMs(6,"assault",true)).toBeLessThan(burstShotIntervalMs(6,"assault"));
+    const stock=burstShotIntervalMs(6,"assault"),hyper=burstShotIntervalMs(6,"assault",true);
+    expect(hyper).toBeLessThan(stock);
+    // Fast enough to be felt, not merely measurable: a 3-round burst lands in
+    // well under half the stock time.
+    expect(hyper*2).toBeLessThan(stock);
+    expect(HYPERBURST_INTRA_BURST_MULTIPLIER).toBeGreaterThan(3);
     const a=ATTACHMENTS.find(x=>x.id==="barrel_hyperburst")!;
     expect(a.effects.spread).toBeLessThan(0);expect(a.effects.recoil).toBeLessThan(0);
+    // The effective-stats flag drives both the client and the server cadence.
+    const atts={sight:null,barrel:"barrel_hyperburst",grip:null,magazine:null};
+    expect(computeEffectiveStats(weaponById("rifle_burst"),atts).hyperburst).toBe(true);
+    expect(computeEffectiveStats(weaponById("rifle_burst"),
+      {...atts,barrel:null}).hyperburst).toBeFalsy();
   });
 
   test("Overdrive boosts Hailstorm fire rate and adds attachment-gated heat/vent behavior",()=>{
@@ -61,6 +71,13 @@ describe("Special attachment compatibility",()=>{
     expect(heat!.heatPerShot).toBeGreaterThan(0);
     expect(heat!.overheatAt).toBeGreaterThan(heat!.resumeAt);
     expect(heat!.ventSeconds).toBeGreaterThan(0);
+    // Overdrive must heat SLOWER than the old 4.8/shot conversion, or the extra
+    // fire rate is paid for with a strictly worse weapon.
+    expect(heat!.heatPerShot).toBeLessThan(4.8);
+    // Roughly double the old time-on-trigger before the gauge maxes out
+    // (100/(4.8 * ~13.5/s) was ~1.5s, which felt worse than the stock LMG).
+    const secondsToOverheat=heat!.overheatAt/(heat!.heatPerShot*stats.fireRate);
+    expect(secondsToOverheat).toBeGreaterThan(2.8);
     expect(effectiveHeatConfig(weapon,{...atts,grip:null})).toBeNull();
   });
   test("Feedback Loop returns a no-damage arc and uses a half-second taser duration",()=>{
@@ -124,6 +141,22 @@ describe("Special attachment compatibility",()=>{
     expect(compatibleAttachments("rifle_electron","grip")).toContain("grip_precision_charge");
     expect(compatibleAttachments("sniper_lr","barrel")).toContain("barrel_explosive_payload");
     expect(compatibleAttachments("pistol_arc","grip")).toContain("grip_feedback_loop");
+  });
+  test("venting scales with stored heat, overheats and the Precision Charge emitter",()=>{
+    const config=effectiveHeatConfig(weaponById("rifle_electron"),{sight:null,barrel:null,grip:null,magazine:null})!;
+    const cold=heatVentDurationMs(config,0.1),warm=heatVentDurationMs(config,0.6),hot=heatVentDurationMs(config,1);
+    expect(warm).toBeGreaterThan(cold);
+    expect(hot).toBeGreaterThan(warm);
+    // Overheating is punished beyond the plain linear ramp.
+    expect(hot/heatVentDurationMs(config,0.99)).toBeGreaterThan(1.5);
+    // Precision Charge coils hold their temperature longer.
+    expect(heatVentDurationMs(config,0.6,{precisionCharge:true})).toBeGreaterThan(warm);
+    // Quickdraw still shortens it, and the result stays inside a sane window.
+    expect(heatVentDurationMs(config,0.6,{perkMultiplier:0.8})).toBeLessThan(warm);
+    for(const f of [0,0.25,0.5,1,1.2]){
+      const ms=heatVentDurationMs(config,f);
+      expect(ms).toBeGreaterThanOrEqual(600);expect(ms).toBeLessThanOrEqual(6500);
+    }
   });
   test("bayonet charge and suppression are limited to selected ARs and LMGs",()=>{
     expect(compatibleAttachments("rifle_ar","grip")).toContain("grip_bayonet_charge");

@@ -40,7 +40,7 @@ import {buildWhiteoutSnow,updateWhiteoutSnow} from "./whiteout-weather";
 // ============================================================================
 import { clusterShots, clusterPositionAt, clusterDamage, clusterLifetime, CLUSTER_ID, CLUSTER_MAX_DAMAGE, type ClusterVolley } from "./cluster-grenades";
 import { RIOT_SHIELD_ID, RIOT_SHIELD_HP, RIOT_SHIELD_RECHARGE_MS, rayRiotShield, damageRiotShield, shieldBlocksFire, hitRiotShield, tickRiotShield, accelerateRiotShield, riotShieldCooldownMs, riotBashProfile, RIOT_BASH_KNOCKBACK } from "./riot-shield";
-import { usesWonderCharges } from "./game-data";
+import { usesWonderCharges, heatVentDurationMs } from "./game-data";
 import { createRiotShieldModel, applyRiotShieldDamageVisual } from "./riot-shield-model";
 import { shieldPanel } from "./riot-shield";
 import * as THREE from "three";
@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { equipmentById, type EquipmentId } from "@/lib/equipment";
@@ -245,7 +245,12 @@ export interface HudState {
   akimboHandMagSize?: number;
   reloading: boolean;
   heat?: number;
+  /** Precision Charge shares the heat bar: 0..1 while ADS-charging. */
   precisionCharge?: number;
+  /** Remaining cooldown after a full-charge (lethal) shot, in ms. */
+  precisionChargeCooldownMs?: number;
+  /** A fully charged Electron shot is available right now. */
+  precisionChargeReady?: boolean;
   overheated?: boolean;
   boltCharges?: number;
   knifeRechargeMs?: number;
@@ -256,17 +261,25 @@ export interface HudState {
   scavengerPacksNearby?: number;
   matchEnding?: string;
   quickMeleeAt?: number;
+  equipmentId?: string;
   equipmentName?: string;
   equipmentCharges?: number;
   equipmentRechargeMs?: number;
   flashRemainingMs?: number;
   taserRemainingMs?: number;
   suppressionRemainingMs?: number;
+  /** Stable catalog id of the special action bound to V, if any. */
+  specialActionId?: string;
+  /** Multi-line description of special hardware kept off the tactical cluster. */
   specialAttachmentName?: string;
   specialActionLabel?: string;
-  specialHudLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
+  /** Flash Breacher rearm timer (ms) and whether its flash is on cooldown. */
+  flashBreacherRearmMs?: number;
+  /** 0..1 recharge completed, for the V icon's cooldown pie. Used by the
+   *  bayonet charge (which has no charges, only a 6 s cooldown). */
+  specialCooldownProgress?: number;
   weaponName: string;
   weaponId: string;
   alive: boolean;
@@ -1263,6 +1276,14 @@ export class FPSEngine {
   private offlineSuppressionProgress = new Map<string,{value:number;lastAt:number}>();
   private botSuppressionUntil = new Map<string,number>();
   private localSpecialFlashAt = -10000;
+  /** Electron Precision Charge lockout: a maximum-charge shot must cool down
+   * before another can be fired (matches the Annihilator's trade-off). */
+  private precisionChargeLockedUntil = -Infinity;
+  /** 0..1 smoothing for the reload pose so ADS can interrupt it visibly. */
+  private reloadPoseWeight = 0;
+  /** Mounted special-attachment hardware whose status material changes per frame. */
+  private specialHardware: {group:THREE.Group;status:THREE.MeshBasicMaterial;statusLight:THREE.PointLight|null;modeCaps:THREE.Mesh[];weaponId:string}|null = null;
+  /** Wall-clock (performance.now) when the bayonet charge becomes usable again. */
   private localBayonetReadyAt = 0;
   private bayonetChargeActive = false;
   private bayonetChargeYaw = 0;
@@ -4039,6 +4060,14 @@ export class FPSEngine {
         }else if(!this.laserEmitter)this.laserEmitter=rayOrigin;
       }
     }
+    // ---- Shoulder hardware (special barrel / grip conversions) ----
+    // Special attachments physically change the gun. An MGL-1 is an
+    // under-barrel tube with an orange muzzle cap, the smoke launcher is a
+    // stubby canister, the Flash Breacher is a lamp with a charge light, and
+    // the Hyperburst adds a stacked capacitor. Each piece carries its own
+    // status material so fire-mode, rearm and suppression state are readable
+    // on the weapon body itself instead of only in the HUD.
+    this.buildSpecialAttachmentHardware(currentAtts, muzzleZ, addPart, accentMat);
 
     // Permanent right-hand contact at the trigger. The left hand has its own
     // camera-space rig, so it can leave the handguard during reloads and throws.
@@ -4097,6 +4126,132 @@ export class FPSEngine {
     this.positionViewmodel();
     // Rebuild the active sight's laser together with every weapon model change.
     this.rebuildLaserIndicator();
+  }
+
+  /** Special barrel/grip conversions are real hardware on the receiver.
+   *
+   * Battlefield/Infinite Warfare-style readability: the player must be able to
+   * tell from the weapon alone (a) that a launcher/lamp/charge unit is fitted
+   * and (b) whether its fire mode or rearm state changed. The meshes below are
+   * rebuilt with the viewmodel, then their status materials/lights are updated
+   * every frame by `updateSpecialAttachmentVisuals()`.
+   */
+  private buildSpecialAttachmentHardware(
+    atts: Record<AttachmentSlot,string|null>, muzzleZ:number,
+    addPart: (mesh: THREE.Object3D, baseX:number, baseY:number, baseZ:number)=>void,
+    accentMat: THREE.Material,
+  ) {
+    const makeStatus=(color:number)=>new THREE.MeshBasicMaterial({color});
+    const tube=(radius:number,length:number)=>new THREE.CylinderGeometry(radius,radius,length,12);
+    const mountY=-.055;
+    const mountZ=Math.max(-.34,muzzleZ*.52);
+    if(atts.barrel==="barrel_mgl_falcon"){
+      const group=new THREE.Group();
+      const body=new THREE.Mesh(tube(.045,.26),accentMat);
+      body.rotation.x=Math.PI/2;group.add(body);
+      const cradle=new THREE.Mesh(new THREE.BoxGeometry(.07,.05,.15),accentMat);
+      cradle.position.set(0,.045,.02);group.add(cradle);
+      // Rotating cylinder: visually distinct from a plain handguard.
+      for(const offset of [-.055,.055]){
+        const disc=new THREE.Mesh(tube(.049,.02),accentMat);
+        disc.rotation.x=Math.PI/2;disc.position.z=offset;group.add(disc);
+      }
+      const cap=makeStatus(0xff9a32);
+      const capMesh=new THREE.Mesh(new THREE.CircleGeometry(.043,16),cap);
+      capMesh.position.z=-.131;capMesh.rotation.y=Math.PI;group.add(capMesh);
+      const status=makeStatus(0xffd166);
+      const led=new THREE.Mesh(new THREE.SphereGeometry(.012,8,6),status);
+      led.position.set(.046,-.02,.05);group.add(led);
+      addPart(group,0,mountY,mountZ-.06);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[capMesh],weaponId:"barrel_mgl_falcon"};
+      return;
+    }
+    if(atts.barrel==="barrel_smoke_launcher"){
+      const group=new THREE.Group();
+      const body=new THREE.Mesh(tube(.038,.20),accentMat);
+      body.rotation.x=Math.PI/2;group.add(body);
+      const collar=new THREE.Mesh(new THREE.BoxGeometry(.062,.045,.11),accentMat);
+      collar.position.set(0,.04,.01);group.add(collar);
+      // Canister band colour doubles as the fire-mode tell.
+      const status=makeStatus(0x9aa3ad);
+      const band=new THREE.Mesh(tube(.041,.035),status);
+      band.rotation.x=Math.PI/2;band.position.z=-.05;group.add(band);
+      const muzzle=new THREE.Mesh(new THREE.CircleGeometry(.034,14),makeStatus(0xcfd6de));
+      muzzle.position.z=-.101;muzzle.rotation.y=Math.PI;group.add(muzzle);
+      addPart(group,0,mountY,mountZ-.05);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[],weaponId:"barrel_smoke_launcher"};
+      return;
+    }
+    if(atts.barrel==="barrel_flash_breacher"){
+      const group=new THREE.Group();
+      const housing=new THREE.Mesh(new THREE.BoxGeometry(.10,.055,.12),accentMat);
+      group.add(housing);
+      const cowl=new THREE.Mesh(tube(.03,.045),accentMat);
+      cowl.rotation.x=Math.PI/2;cowl.position.z=-.075;group.add(cowl);
+      const lens=new THREE.Mesh(new THREE.CircleGeometry(.027,14),makeStatus(0xf4f7ff));
+      lens.position.z=-.099;lens.rotation.y=Math.PI;group.add(lens);
+      // Amber while rearming, green when the flash is available (synchronised
+      // every frame from the same rearm timer the HUD reads).
+      const status=makeStatus(0xef4444);
+      const led=new THREE.Mesh(new THREE.SphereGeometry(.016,10,8),status);
+      led.position.set(0,-.038,.028);group.add(led);
+      addPart(group,0,mountY-.005,mountZ-.04);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[],weaponId:"barrel_flash_breacher"};
+      return;
+    }
+    if(atts.barrel==="barrel_hyperburst"){
+      const group=new THREE.Group();
+      // Stacked ramped capacitors: the silhouette change that identifies the
+      // Reaver BR conversion at a glance.
+      for(let i=0;i<3;i++){
+        const coil=new THREE.Mesh(tube(.052-i*.006,.032),accentMat);
+        coil.rotation.x=Math.PI/2;
+        coil.position.set(0,.012+i*.032,-.02-i*.03);
+        group.add(coil);
+      }
+      const status=makeStatus(0x2dd4bf);
+      const strip=new THREE.Mesh(new THREE.BoxGeometry(.012,.05,.10),status);
+      strip.position.set(.046,0,-.04);group.add(strip);
+      addPart(group,0,.005,mountZ+.01);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[],weaponId:"barrel_hyperburst"};
+      return;
+    }
+    if(atts.grip==="grip_bayonet_charge" && this.weaponId!=="wonder_seismic"){
+      // Long fixed blade under the muzzle; it also reads as the charge weapon.
+      const blade=new THREE.Group();
+      const steel=new THREE.Mesh(new THREE.BoxGeometry(.014,.11,.038),accentMat);
+      steel.position.set(0,-.055,-.02);blade.add(steel);
+      const tip=new THREE.Mesh(new THREE.ConeGeometry(.019,.06,4),accentMat);
+      tip.rotation.x=-Math.PI/2;tip.position.set(0,-.055,-.069);blade.add(tip);
+      const guard=new THREE.Mesh(new THREE.BoxGeometry(.05,.014,.03),accentMat);
+      blade.add(guard);
+      addPart(blade,.012,mountY+mountY,muzzleZ+.075);
+      this.specialHardware=null;
+      return;
+    }
+    this.specialHardware=null;
+  }
+
+  /** Per-frame status for the mounted special hardware: fire mode, flash
+   * rearm and suppression charge. Cheap: only material colours change. */
+  private updateSpecialAttachmentVisuals(now:number){
+    const hardware=this.specialHardware;
+    if(!hardware)return;
+    const status=hardware.status;
+    const mode=this.specialFireMode;
+    if(hardware.weaponId==="barrel_flash_breacher"){
+      // Red = charging/rearming, green = flash available.
+      const rearm=Math.max(0,this.localSpecialFlashAt+FLASH_BREACHER_REARM_MS-now);
+      status.color.setHex(rearm>0?(rearm<1800&&Math.sin(now*.02)>0?0x7f1d1d:0xef4444):0x22c55e);
+    }else if(hardware.weaponId==="barrel_mgl_falcon"){
+      status.color.setHex(mode?0xff9a32:0x7dd3fc);
+      const cap=hardware.modeCaps[0];
+      if(cap)(cap.material as THREE.MeshBasicMaterial).color.setHex(mode?0xff9a32:0x64748b);
+    }else if(hardware.weaponId==="barrel_smoke_launcher"){
+      status.color.setHex(mode?0xcfd6de:0x64748b);
+    }else if(hardware.weaponId==="barrel_hyperburst"){
+      status.color.setHex(this.burstShotsLeft>0?0xf0abfc:0x2dd4bf);
+    }
   }
 
   /** One shared left-hand rig: it holds each firearm during regular gameplay,
@@ -4327,6 +4482,11 @@ export class FPSEngine {
    * one timeline. New fire/ADS/equipment/swap inputs can cancel the latter. */
   private visualReloadActive(now:number):boolean {
     if(this.weaponId==="sniper_scout" && now<this.boltActionUntil)return true;
+    // Raising the sights stops the reload animation for EVERY weapon, including
+    // incremental shotgun shell loads and the bolt-action cycle. The support
+    // hand releases the shell and returns to the grip; the timer itself is not
+    // refunded, so the player still has to wait for the magazine to be filled.
+    if(this.manualAiming||this.aiming)return false;
     if(this.reloading)return true;
     return visualReloadRecoveryActive(
       now,this.fpReloadRecoveryUntil,
@@ -4368,7 +4528,7 @@ export class FPSEngine {
       progress = (now - a.startedAt) / a.duration;
       pose = sampleDeployMotion(progress, a.kind);
       propId = a.id;
-    } else if (this.visualReloadActive(now)) {
+    } else if (this.visualReloadActive(now) && !(this.aiming || this.manualAiming)) {
       const def = weaponById(this.weaponId);
       const boltCycling = this.weaponId==="sniper_scout" && !this.reloading && now<this.boltActionUntil;
       const style = boltCycling ? "bolt_action" :
@@ -4434,6 +4594,7 @@ export class FPSEngine {
   // Hipfire stays offset to the right; on touch devices it is slightly more central
   // so the weapon remains clear of the bottom-right action buttons.
   private positionViewmodel() {
+    this.updateSpecialAttachmentVisuals(performance.now());
     // Handoff at the midpoint, with the old weapon already out of view.
     // Gameplay weaponId/stats/readiness were switched by the caller immediately.
     if (this.swapViewmodelPending &&
@@ -4502,7 +4663,15 @@ export class FPSEngine {
     // Melee is a one-handed upright hold on the right, not a rifle held below
     // the camera. This also exposes the hammer/axe head during idle movement.
     const meleePose = this.touchMode ? { x: 0.25, y: -0.11, z: -0.47 } : { x: 0.35, y: -0.085, z: -0.49 };
+    // Alternating fire mode is a POSE change, not only a HUD label. A rifle with
+    // the MGL-1 or the smoke launcher rolled onto its alternate round is canted
+    // inward and pushed toward the centre so the under-barrel tube leads the
+    // sight picture — the same read Battlefield / Infinite Warfare give when a
+    // launcher is brought up instead of the primary muzzle.
+    const alternateFirePose = this.specialFireMode && !this.aiming ?
+      {x:hipTarget.x-.09,y:hipTarget.y+.035,z:hipTarget.z+.03} : null;
     let target = wDef.category === "melee" ? meleePose : (this.aiming ? adsTarget : hipTarget);
+    if(alternateFirePose)target=alternateFirePose;
     if(this.weaponId===RIOT_SHIELD_ID)target=this.shieldRaised()?{x:.4,y:-.6,z:-.35}:hipTarget;
     this.updateRiotModels();
     // Subtle head-bob while moving on the ground (skipped while aiming for stability).
@@ -4566,6 +4735,13 @@ export class FPSEngine {
     let reloadDipY=0,reloadPitch=0,reloadRoll=0;
     let hideFixedMagazine=false;
     const now=performance.now();
+    // 0 = ordinary firing grip, 1 = full reload pose. A raised sight drives the
+    // target to 0 so the reload animation stops instead of fighting the ADS.
+    const reloadPoseWeightTarget = !this.reloading || this.aiming || this.manualAiming ? 0 : 1;
+    this.reloadPoseWeight += (reloadPoseWeightTarget - this.reloadPoseWeight) *
+      (reloadPoseWeightTarget === 0 ? 0.35 : 1);
+    if (this.reloadPoseWeight < 0.002) this.reloadPoseWeight = 0;
+
     if (this.equipmentAction) {
       const a=this.equipmentAction;
       const pose=sampleDeployMotion((now-a.startedAt)/a.duration,a.kind);
@@ -4576,10 +4752,17 @@ export class FPSEngine {
       const style=boltCycling?"bolt_action":reloadMotionFor(this.weaponId,def.category,def.special?.kind);
       const actionStart=boltCycling?this.boltActionStartedAt:this.reloadStartedAt;
       const actionDuration=boltCycling?1050:this.reloadDurationMs;
+      // The support arm/live-prop track is gated separately from the weapon dip.
+      // Without this, ADS visually stops the gun dipping but the arm keeps
+      // feeding shells, so the hand detaches from the grip during the interruption.
       const pose=sampleReloadMotion((now-actionStart)/Math.max(1,actionDuration),
         style,this.fpShellContacts??undefined,this.shellSequenceFor(style));
-      reloadDipY=pose.dip;reloadPitch=pose.pitch;reloadRoll=pose.roll;
-      hideFixedMagazine=pose.hideFixedMagazine;
+      // A single constant dip (not the animated pose) after an ADS interruption:
+      // the gun stays in the firing grip while the support hand finishes.
+      if(this.reloadPoseWeight>=1){
+        reloadDipY=pose.dip;reloadPitch=pose.pitch;reloadRoll=pose.roll;
+        hideFixedMagazine=pose.hideFixedMagazine;
+      }
     }
 
     // Weapon-specific strike: stabbing, vertical chopping, horizontal axe,
@@ -5964,7 +6147,21 @@ export class FPSEngine {
    * The local victim also receives a high-contrast HUD effect.
    */
   private spawnTacticalStatusVisual(victimId:string,effect:"stun"|"flash",durationMs:number):void {
-    if(victimId===this.selfId||!this.combatants.has(victimId))return;
+    if(victimId===this.selfId)return;
+    // The Armory battery has no live combatants: draw the halo on the static
+    // dummy at the player's aim point instead so the effect is testable.
+    if(!this.combatants.has(victimId)){
+      const aim=this.aimDir(0),range=14;
+      const cover=closestCoverHit(this.coverForRay([this.camera.position.x,this.camera.position.y,this.camera.position.z],aim,range),
+        [this.camera.position.x,this.camera.position.y,this.camera.position.z],aim,range,rayBox);
+      const distance=Math.min(range,cover?.distance??range);
+      const point=new THREE.Vector3(
+        this.camera.position.x+aim[0]*distance*.92,
+        this.camera.position.y+aim[1]*distance*.92,
+        this.camera.position.z+aim[2]*distance*.92);
+      this.spawnStatusHaloAt(point,effect,durationMs);
+      return;
+    }
     const old=this.tacticalStatusVisuals.get(victimId);
     if(old?.effect===effect){
       old.expiresAt=Math.max(old.expiresAt,performance.now()+durationMs);
@@ -5988,6 +6185,74 @@ export class FPSEngine {
     this.scene.add(group);
     this.tacticalStatusVisuals.set(victimId,{group,expiresAt:performance.now()+durationMs,effect});
   }
+  /** One-shot muzzle-lamp cone so the Flash Breacher's effect is visible even
+   *  when the only target nearby is a bot that does not report back. */
+  private spawnFlashCone(){
+    const aim=this.aimDir(0),dir=new THREE.Vector3(aim[0],aim[1],aim[2]).normalize();
+    const origin=this.camera.position.clone();
+    const cone=new THREE.Mesh(
+      new THREE.ConeGeometry(1.15,5.2,18,1,true),
+      new THREE.MeshBasicMaterial({color:0xfff7d6,transparent:true,opacity:.5,
+        side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending}));
+    // Cone points down -Y by default: aim +Y along the view direction.
+    cone.position.copy(origin).addScaledVector(dir,2.6);
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),dir);
+    this.scene.add(cone);
+    const light=new THREE.PointLight(0xfff2c4,3.2,9);
+    light.position.copy(origin).addScaledVector(dir,1.2);
+    this.scene.add(light);
+    const startedAt=performance.now();
+    const tick=()=>{
+      const t=(performance.now()-startedAt)/FLASH_BREACHER_FLASH_MS;
+      if(t>=1||this.disposed){
+        this.scene.remove(cone);this.scene.remove(light);
+        (cone.material as THREE.MeshBasicMaterial).dispose();
+        cone.geometry.dispose();
+        return;
+      }
+      (cone.material as THREE.MeshBasicMaterial).opacity=.5*(1-t);
+      light.intensity=3.2*(1-t);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** Halo + arcs at an arbitrary world point (Armory battery / ranged dummy). */
+  private spawnStatusHaloAt(point:THREE.Vector3,effect:"stun"|"flash",durationMs:number):void {
+    const color=effect==="stun"?0x42e8ff:0xfff5b0;
+    const group=new THREE.Group();
+    const halo=new THREE.Mesh(new THREE.TorusGeometry(.55,.04,7,24),
+      new THREE.MeshBasicMaterial({color,transparent:true,opacity:.75,depthWrite:false,side:THREE.DoubleSide}));
+    halo.position.y=.22;halo.rotation.x=Math.PI/2;group.add(halo);
+    for(let k=0;k<5;k++){
+      const points:THREE.Vector3[]=[];
+      for(let i=0;i<7;i++){
+        const angle=k*Math.PI*2/5+Math.sin(i*3+k)*.18,radius=.4+(i%2)*.17;
+        points.push(new THREE.Vector3(Math.cos(angle)*radius,-.62+i*.22,Math.sin(angle)*radius));
+      }
+      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({color,transparent:true,opacity:.9,depthWrite:false})));
+    }
+    group.position.copy(point);
+    this.scene.add(group);
+    const startedAt=performance.now();
+    const tick=()=>{
+      if(this.disposed){this.scene.remove(group);return;}
+      const t=(performance.now()-startedAt)/Math.max(120,durationMs);
+      if(t>=1){
+        this.scene.remove(group);
+        group.traverse(o=>{if(o instanceof THREE.Line||o instanceof THREE.Mesh){
+          o.geometry.dispose();(o.material as THREE.Material).dispose();}});
+        return;
+      }
+      group.scale.setScalar(1+t*.35);
+      group.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Line)
+        (o.material as THREE.Material & {opacity:number}).opacity=.85*(1-t);});
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
   private removeTacticalStatusVisual(victimId:string):void {
     const fx=this.tacticalStatusVisuals.get(victimId);
     if(!fx)return;
@@ -6316,15 +6581,16 @@ export class FPSEngine {
     if(id==="grip_bayonet_charge")return "Bayonet Charge";
     return null;
   }
+  /** Fire-mode hint for the V cluster. The catalog "Special" tag is an Armory
+   * label only, so this never falls back to the bare word "Special" in combat. */
+  /** Short fire-mode word used as the cluster label fallback. */
   private specialHudLabel():string|null{
-    const atts=this.getCurrentAttachments();
     const action=this.currentSpecialActionAttachment();
-    if(action==="grip_fan_hammer")return "V · Fan";
-    if(action==="barrel_mgl_falcon"||action==="barrel_smoke_launcher")return "V · Alt Fire";
-    if(action==="grip_bayonet_charge")return "V · Bayonet";
-    if(atts.barrel==="barrel_flash_breacher")return "ADS · Flash";
-    if(atts.grip==="grip_suppression")return "Sustained Fire · Suppression";
-    return this.equippedSpecialAttachments().length?"Special":null;
+    if(action==="grip_fan_hammer")return "Fan";
+    if(action==="barrel_mgl_falcon")return "Grenade";
+    if(action==="barrel_smoke_launcher")return "Smoke";
+    if(action==="grip_bayonet_charge")return "Bayonet";
+    return null;
   }
   touchSpecialAction(){
     const id=this.currentSpecialActionAttachment();
@@ -6354,20 +6620,48 @@ export class FPSEngine {
       const remaining=cloud.expiresAt-now;
       if(remaining<=0){this.scene.remove(cloud.group);cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});this.specialSmokeVisuals.delete(id);continue;}
       cloud.group.rotation.y+=.00012*Math.max(0,now-cloud.born);
-      const fade=Math.min(1,remaining/850);
-      cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){const m=o.material as THREE.MeshBasicMaterial;m.opacity=.12+.12*fade;}});
+      // Only the last 1.2s fades; the cloud stays near-opaque for its lifetime.
+      const fade=Math.min(1,remaining/1200);
+      cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){
+        const m=o.material as THREE.MeshBasicMaterial;
+        m.opacity=(o.userData.coreSmoke? .94 : .82)*fade;
+      }});
     }
   }
+  /** Dense smoke screen. Opaque, many-layered puffs fill the volume so the
+   * cloud actually denies sightlines instead of reading as faint haze: the
+   * old 13 sphere pass at 0.22 opacity was see-through from every angle. */
   private addSpecialSmoke(id:string,pos:Vec3,radius:number,expiresAt:number){
     if(this.specialSmokeVisuals.has(id))return;
     const group=new THREE.Group();
-    for(let i=0;i<13;i++){
-      const mesh=new THREE.Mesh(new THREE.SphereGeometry(.55+Math.random()*.55,9,7),
-        new THREE.MeshBasicMaterial({color:0x777d82,transparent:true,opacity:.22,depthWrite:false}));
-      const angle=Math.random()*Math.PI*2,spread=Math.sqrt(Math.random())*radius*.72;
-      mesh.position.set(Math.cos(angle)*spread,(Math.random()-.5)*2.1,Math.sin(angle)*spread);
-      mesh.scale.set(1.25+Math.random()*.8,.85+Math.random()*.8,1.25+Math.random()*.8);group.add(mesh);
+    const puffs=46;
+    for(let i=0;i<puffs;i++){
+      const material=new THREE.MeshBasicMaterial({
+        color:i%3===0?0xa6adb3:0x82898f,transparent:true,
+        opacity:.86+Math.random()*.12,depthWrite:false,
+      });
+      const mesh=new THREE.Mesh(new THREE.SphereGeometry(.85+Math.random()*1.15,10,8),material);
+      const angle=Math.random()*Math.PI*2;
+      const spread=Math.sqrt(Math.random())*radius*.86;
+      mesh.position.set(Math.cos(angle)*spread,(Math.random()-.35)*2.6,Math.sin(angle)*spread);
+      mesh.scale.set(1.35+Math.random()*.7,.95+Math.random()*.7,1.35+Math.random()*.7);
+      // Opaque cores must not disappear as one another: draw order noise keeps
+      // the silhouette broken up like real particulate smoke.
+      mesh.renderOrder=1+(i%5);
+      group.add(mesh);
     }
+    // Inner volume: one large soft sphere guarantees the middle of the cloud is
+    // never a hole the player can aim through.
+    const coreMat=new THREE.MeshBasicMaterial({color:0x8b9298,transparent:true,opacity:.94,depthWrite:false});
+    const core=new THREE.Mesh(new THREE.SphereGeometry(radius*.78,18,14),coreMat);
+    core.position.y=.6;core.renderOrder=0;core.userData.coreSmoke=true;group.add(core);
+    // A player standing INSIDE the cloud would otherwise look out through the
+    // gaps between puffs. This back-facing shell guarantees the screen fills
+    // the whole field of view from the middle of the volume too.
+    const inner=new THREE.Mesh(new THREE.SphereGeometry(radius*.94,20,14),
+      new THREE.MeshBasicMaterial({color:0x8b9298,transparent:true,opacity:.9,
+        side:THREE.BackSide,depthWrite:false}));
+    inner.position.y=.6;inner.renderOrder=0;inner.userData.coreSmoke=true;group.add(inner);
     group.position.set(...pos);this.scene.add(group);
     this.specialSmokeVisuals.set(id,{group,born:performance.now(),expiresAt,radius});
   }
@@ -6386,7 +6680,9 @@ export class FPSEngine {
       if(t<1)continue;
       this.scene.remove(flight.mesh);flight.mesh.geometry.dispose();(flight.mesh.material as THREE.Material).dispose();this.specialGrenadeFlights.splice(i,1);
       if(flight.attachmentId==="barrel_smoke_launcher"){
-        if(flight.offline)this.addSpecialSmoke("offline_smoke_"+(++this.localWonderSequence),flight.to,5.25,now+6500);
+        // Same radius/duration the server authorises, so the offline cloud is
+        // neither smaller nor shorter-lived than the online one.
+        if(flight.offline)this.addSpecialSmoke("offline_smoke_"+(++this.localWonderSequence),flight.to,6.2,now+7800);
       }else{
         this.spawnExplosion(new THREE.Vector3(...flight.to),undefined,3.35,flight.weaponId);
         if(flight.offline){
@@ -6403,7 +6699,15 @@ export class FPSEngine {
     }
   }
   private tickOfflineFlashBreacher(now:number){
-    if(this.opts.online||!this.aiming||this.getCurrentAttachments().barrel!=="barrel_flash_breacher"||now-this.localSpecialFlashAt<7000)return;
+    // The lamp is a charge, not a per-target refresh: if nothing fills the
+    // sightline the flash stays armed, so the rearm timer only starts once a
+    // flash has actually been emitted. ADS with a target in the cone is the
+    // trigger — without it the lamp would be a permanent blind aura.
+    if(this.opts.online||!this.aiming||this.getCurrentAttachments().barrel!=="barrel_flash_breacher"||
+      now-this.localSpecialFlashAt<FLASH_BREACHER_REARM_MS)return;
+    // The flash must be observable in the Armory/Firing Range: the cone shows
+    // momentarily where the lamp fired, and the victim gets the blind halo.
+    this.spawnFlashCone();
     const origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
     let best:Combatant|null=null,bestT=8;
     for(const c of this.combatants.values()){
@@ -6412,14 +6716,28 @@ export class FPSEngine {
       if(!hit||hit.t<0||hit.t>bestT||!this.hasLineOfSight(origin,[c.pos[0],c.pos[1]+1,c.pos[2]]))continue;
       best=c;bestT=hit.t;
     }
-    if(!best)return;
-    this.localSpecialFlashAt=now;this.botFlashUntil.set(best.id,now+720);
+    if(!best){
+      // Armory testing: with no bot in the cone the lamp still fires and the
+      // dummy at the aim point takes the flash, so the effect is verifiable.
+      this.localSpecialFlashAt=now;
+      this.spawnTacticalStatusVisual("__armory_dummy","flash",FLASH_BREACHER_FLASH_MS);
+      return;
+    }
+    // Use the shared blind duration so the offline Lamp matches the server rule
+    // (server: round(850 * facingExposure)).
+    const exposure=flashFacingExposure([best.pos[0],best.pos[1]+1,best.pos[2]],best.yaw??this.yaw,
+      [this.pos.x,this.pos.y,this.pos.z]);
+    const blindMs=Math.max(120,Math.round(FLASH_BREACHER_FLASH_MS*exposure));
+    this.localSpecialFlashAt=now;this.botFlashUntil.set(best.id,now+blindMs);
     if(best.ai){best.ai.targetId=null;best.ai.lastSighting=null;best.ai.lastAlert=null;best.ai.nextDecisionAt=0;}
-    this.spawnTacticalStatusVisual(best.id,"flash",720);
+    this.spawnTacticalStatusVisual(best.id,"flash",blindMs);
   }
   private applyOfflineLmgSuppression(origin:Vec3,dir:Vec3,range:number,now:number){
     if(this.opts.online||weaponById(this.weaponId).category!=="lmg"||this.getCurrentAttachments().grip!=="grip_suppression")return;
+    // No HUD gauge: when a burst actually suppresses a bot, the bot itself
+    // flashes the stun halo, so the effect is visible without any read-out.
     const end:Vec3=[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range];
+    let suppressedAny=false;
     for(const c of this.combatants.values()){
       if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
       const point=[c.pos[0],c.pos[1]+1.05,c.pos[2]] as Vec3,seg=[end[0]-origin[0],end[1]-origin[1],end[2]-origin[2]];
@@ -6432,8 +6750,14 @@ export class FPSEngine {
       if(value>=100&&(this.botSuppressionUntil.get(c.id)??0)<=now){
         this.botSuppressionUntil.set(c.id,now+620);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
         if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+260);
+        this.spawnTacticalStatusVisual(c.id,"stun",620);
+        suppressedAny=true;
       }
     }
+    // Armory battery: an LMG sweeping fire that never passes a body near a
+    // target still shows the cue on the dummy, so the conversion is testable.
+    if(!suppressedAny&&!this.combatants.size)
+      this.spawnTacticalStatusVisual("__armory_dummy","stun",620);
   }
   private fireSpecialAltShot(w:WeaponDef){
     const attachmentId=this.currentSpecialActionAttachment();
@@ -6478,15 +6802,16 @@ export class FPSEngine {
    }
    private startBayonetChargeVisuals(){
      this.endBayonetChargeVisuals();
+     // Charging is communicated by the thrust pose, the blade and the FOV kick.
+     // The old concentric torus "speed rings" were removed: they cluttered the
+     // centre of the screen and obscured what the charge was about to hit.
      const tunnel=new THREE.Group();
-     for(let i=0;i<6;i++){
-       const ring=new THREE.Mesh(new THREE.TorusGeometry(.48+i*.13,.035,8,36),
-         new THREE.MeshBasicMaterial({color:i%2?0x9ac4d8:0xe6f4ff,transparent:true,opacity:.22,depthWrite:false,blending:THREE.AdditiveBlending}));
-       ring.position.set(0,0,-.85-i*.58);ring.rotation.z=i*.32;ring.userData.spin=(i%2?1:-1)*(.5+i*.12);tunnel.add(ring);
-     }
-     const swirl=new THREE.Mesh(new THREE.CylinderGeometry(.8,1.45,3.8,24,1,true),
-       new THREE.MeshBasicMaterial({color:0x9bb7cc,transparent:true,opacity:.055,side:THREE.BackSide,depthWrite:false}));
-     swirl.rotation.x=Math.PI/2;swirl.position.z=-2.2;tunnel.add(swirl);
+     // A very light forward vignette admits motion without drawing circles.
+     const sweep=new THREE.Mesh(new THREE.PlaneGeometry(1.9,1.2),
+       new THREE.MeshBasicMaterial({color:0x9bb7cc,transparent:true,opacity:.035,depthWrite:false,
+         side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));
+     sweep.position.set(0,-.06,-1.35);tunnel.add(sweep);
+     tunnel.userData.sweep=sweep;
      this.camera.add(tunnel);this.bayonetTunnelGroup=tunnel;
      const blade=new THREE.Group();
      const steel=new THREE.Mesh(new THREE.ConeGeometry(.035,.46,4),
@@ -6505,7 +6830,11 @@ export class FPSEngine {
    }
    private updateBayonetChargeVisuals(dt:number){
      if(!this.bayonetChargeActive||!this.bayonetTunnelGroup)return;
-     this.bayonetTunnelGroup.children.forEach((ring,i)=>{ring.rotation.z+=(ring.userData.spin??.7)*dt;ring.position.z=-.85-i*.58+Math.sin(performance.now()*.004+i)*.08;});
+     const sweep=this.bayonetTunnelGroup.userData.sweep as THREE.Mesh|undefined;
+     if(!sweep)return;
+     const material=sweep.material as THREE.MeshBasicMaterial;
+     material.opacity=.03+Math.sin(performance.now()*.012)*.012;
+     sweep.position.x=Math.sin(performance.now()*.009)*.05;
    }
    private toggleSpecialFireMode(){
     const id=this.currentSpecialActionAttachment();
@@ -8320,6 +8649,9 @@ export class FPSEngine {
       case "smokeFx":
         this.addSpecialSmoke(msg.id,msg.pos,msg.radius,performance.now()+Math.max(0,msg.expiresAt-Date.now()));
         break;
+      case "specialDetonationFx":
+        this.spawnExplosion(new THREE.Vector3(...msg.pos),undefined,msg.radius);
+        break;
       case "bayonetChargeFx":
         if(msg.playerId===this.selfId){
           if(msg.to)this.pos.set(...msg.to);
@@ -8346,7 +8678,10 @@ export class FPSEngine {
         }
         break;
       case "equipmentStatusFx":
-        this.spawnTacticalStatusVisual(msg.victimId,msg.effect==="taser"?"stun":"flash",msg.durationMs);
+        // Our own lamp report: the emitter went off, show the cooldown locally.
+        if(msg.effect==="flashEmitter"){this.localSpecialFlashAt=performance.now();break;}
+        this.spawnTacticalStatusVisual(msg.victimId,
+          msg.effect==="taser"||msg.effect==="stun"?"stun":"flash",msg.durationMs);
         break;
       case "equipmentFx": {
         if(msg.mineState==="placed" && msg.mineId){
@@ -10137,12 +10472,18 @@ export class FPSEngine {
     const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeldMs):1;
     const precisionHeatBonus=precisionChargeActive?precisionChargeHeatBonus(precisionHeldMs):0;
     const heatConfig = effectiveHeatConfig(w,currentAttachments);
+    // A maximum-charge shot is spent: the emitter must cool before it can fire
+    // again, exactly like a reload. Lockout is refunded only when the shot is.
+    if(heatConfig&&precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs)&&
+      this.precisionChargeLockedUntil>now)return;
     if (heatConfig) {
       const state = this.heatStates.get(w.id) ?? freshHeat();
       const next = addHeat(state, heatConfig, now, precisionHeatBonus);
       if (!next) return; // locked by overheat; no bullets or energy consumed
       this.heatStates.set(w.id, next);
     }
+    if(heatConfig&&precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs))
+      this.precisionChargeLockedUntil=now+PRECISION_CHARGE_LOCKOUT_MS;
     if (w.wonder?.kind === "turret" && this.opts.online) {
       if (this.turretDeployPending) return;
       const current = tickWonderCharges(
@@ -10395,6 +10736,20 @@ export class FPSEngine {
             if(distance!==null)this.applyDamageLocal(target,explosivePayloadSplashDamage(distance),false,w.id);
           }
           this.damageLocalBallisticCoverExplosion(blastCenter,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,w.id);
+        }
+        // A drill round also detonates on the material surface it punched through,
+        // not only when a body was on the far side of the panel.
+        const drill=this.offlineCoverStoppedAt(origin,pdir);
+        if(drill!==null&&this.getCurrentAttachments().magazine==="mag_drillcharge"){
+          const detonation:Vec3=[origin[0]+pdir[0]*drill,origin[1]+pdir[1]*drill,origin[2]+pdir[2]*drill];
+          for(const target of this.combatants.values()){
+            if(!target.alive||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+            const distance=blastExposureDistance(detonation,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
+            if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
+          }
+          this.damageLocalBallisticCoverExplosion(detonation,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,w.id);
+          this.spawnExplosion(new THREE.Vector3(...detonation),undefined,DRILLCHARGE_BLAST_RADIUS);
         }
         if(victim && this.getCurrentAttachments().magazine==="mag_drillcharge"){
           const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
@@ -11403,6 +11758,22 @@ export class FPSEngine {
     invalidateMapCoverIndex(this.map);
   }
 
+  /** Distance at which the current shot's material trace was stopped by cover,
+   * or null when the round was not absorbed by a surface inside its range.
+   * Used by drill rounds to detonate on the panel instead of only in a body. */
+  private offlineCoverStoppedAt(origin:Vec3,dir:Vec3):number|null{
+    const range=maxWeaponHitRange(this.eff.range,this.eff);
+    const trace=traceCoverPenetration(this.coverForRay(origin,dir,range),origin,dir,range,
+      this.eff.coverPenetration??0,this.weaponId==="wonder_phasebreaker");
+    if(!Number.isFinite(trace.blockedAt)||trace.blockedAt>range||!trace.blockedBox)return null;
+    // Identical rule to the server: a drill round only detonates on a soft
+    // surface it can punch through, never on concrete or unlabelled solids.
+    const box=trace.blockedBox;
+    if(box.kind!=="cover"||box.environmentId||
+      !box.material||!["glass","thin_wood","light_cover","sheet_metal"].includes(box.material))return null;
+    return Math.max(.05,trace.blockedAt-.06);
+  }
+
   private damageLocalBallisticCover(origin:Vec3,dir:Vec3,range:number,power:number,damage:number,stopAt=Infinity){
     if(this.opts.online)return; // only the server may destroy cover in a network match
     this.damageDeployCoverRay(origin,dir,range,damage,stopAt);
@@ -11773,7 +12144,12 @@ export class FPSEngine {
       this.reloading = true;
       this.fpReloadRecoveryUntil=0;
       this.reloadStartedAt = performance.now();
-      this.reloadDurationMs = heatConfig.ventSeconds * 1000 * reloadDurationMultiplier(this.activePerkId);
+      // Vent time is proportional to the current heat (and longer after an
+      // overheat, and longer still with the Precision Charge emitter).
+      this.reloadDurationMs = heatVentDurationMs(heatConfig,heat/(heatConfig.overheatAt||100),{
+        precisionCharge:this.getCurrentAttachments().grip==="grip_precision_charge",
+        perkMultiplier:reloadDurationMultiplier(this.activePerkId),
+      });
       this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
       this.sound.play("reload", { volume: 0.55 });
       this.socket?.emit("message", { t: "reload" });
@@ -12252,6 +12628,9 @@ export class FPSEngine {
       !this.sprinting;
     if(this.aiming){if(!wasAiming)this.precisionChargeStartedAt=aimNow;}
     else this.precisionChargeStartedAt=-Infinity;
+    // The HUD charge window reopens only after a full-charge lockout has cooled.
+    if(this.precisionChargeStartedAt<this.precisionChargeLockedUntil)
+      this.precisionChargeStartedAt=this.precisionChargeLockedUntil;
     this.tickOfflineFlashBreacher(performance.now());
     if(this.mechActive){
       const now=performance.now();
@@ -12329,7 +12708,7 @@ export class FPSEngine {
           // Ordinary bursts use their weapon-specific burst interval.
           this.burstNextAt = now + (fanHammerShot
             ? weaponFireIntervalMs(FAN_HAMMER_FIRE_RATE)
-            : burstShotIntervalMs(this.eff.fireRate, w.category, this.getCurrentAttachments().barrel === "barrel_hyperburst"));
+            : burstShotIntervalMs(this.eff.fireRate, w.category, !!this.eff.hyperburst));
         } else {
           this.fanHammerBurstActive=false;
           // Burst complete — enforce a longer inter-burst delay (the weapon's stated fireRate).
@@ -13224,6 +13603,12 @@ export class FPSEngine {
     const lim = this.map.size - 1;
     next.x = Math.max(-lim, Math.min(lim, next.x));
     next.z = Math.max(-lim, Math.min(lim, next.z));
+    // A bayonet charge that runs into geometry stops there and enters its
+    // cooldown, exactly like hitting a body. Without this the player slid along
+    // the wall for the rest of the charge while the pose kept playing.
+    const chargeBlockedByGeometry = this.bayonetChargeActive && !this.opts.online &&
+      (Math.hypot(next.x-oldPos.x,next.z-oldPos.z) <
+        Math.hypot(desiredHorizontalX-oldPos.x,desiredHorizontalZ-oldPos.z)*.55);
     // Don't keep accumulating velocity into a wall; removes wall-hugging
     // jitter and makes direction changes immediately responsive.
     if (Math.abs(next.x - desiredHorizontalX) > 0.001) this.vel.x = 0;
@@ -13243,6 +13628,9 @@ export class FPSEngine {
     if (next.y < 0) { next.y = 0; this.vel.y = 0; this.onGround = true; }
     this.pos.copy(next);
     if(this.bayonetChargeActive&&!this.opts.online){
+      // Keep the rest of the move update running: only the charge ends here.
+      if(chargeBlockedByGeometry)this.finishBayonetCharge("blocked");
+      else {
       const chargeLen=Math.hypot(next.x-oldPos.x,next.z-oldPos.z);
       if(chargeLen>.001){
         const origin:Vec3=[oldPos.x,oldPos.y+1.05,oldPos.z],dir:Vec3=[this.bayonetChargeDir.x,0,this.bayonetChargeDir.z];
@@ -13255,6 +13643,7 @@ export class FPSEngine {
           bestT=ray.t;hit=target;
         }
         if(hit){this.pos.set(origin[0]+dir[0]*Math.max(0,bestT-.65),this.pos.y,origin[2]+dir[2]*Math.max(0,bestT-.65));this.applyDamageLocal(hit,100,false,this.weaponId);this.finishBayonetCharge("hit");}
+      }
       }
     }
 
@@ -14725,6 +15114,10 @@ export class FPSEngine {
       akimboHandMagSize:this.isAkimboActive()?akimboHandCapacity(this.eff.magSize):undefined,
       heat: effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
       precisionCharge: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?precisionChargeProgress(this.aiming?Math.max(0,now-this.precisionChargeStartedAt):0):undefined,
+      precisionChargeCooldownMs: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?Math.max(0,this.precisionChargeLockedUntil-now):undefined,
+      precisionChargeReady: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"
+        ? this.precisionChargeLockedUntil<=now && this.aiming && this.precisionChargeLockedUntil>-Infinity
+          && precisionChargeProgress(Math.max(0,now-this.precisionChargeStartedAt))>=1 : undefined,
       overheated: this.heatStates.get(this.weaponId)?.locked ?? false,
       boltCharges: this.weaponId === "crossbow_reclaimer" ? this.boltCharges : undefined,
       knifeRechargeMs: isThrowingKnife(this.weaponId)?throwingKnifeRemainingMs(this.throwingKnifeState,now,this.opts.mode==="gungame"):undefined,
@@ -14743,11 +15136,22 @@ export class FPSEngine {
       flashRemainingMs: Math.max(0,this.equipmentFlashUntil-now),
       taserRemainingMs: Math.max(0,this.equipmentAdsBlockedUntil-now),
       suppressionRemainingMs:Math.max(0,this.localSuppressionUntil-now),
+      equipmentId: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? undefined : equipmentById(this.opts.loadout.equipmentId).id,
+      // Only attachments the player triggers with V belong in the V cluster.
+      // The Flash Breacher (auto on ADS) and the Suppression System (passive)
+      // deliberately have NO HUD entry: their state is read from the world —
+      // the lamp's red/green light and the stun halo on a suppressed target.
+      specialActionId:this.currentSpecialActionAttachment()??undefined,
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
-      specialActionLabel:this.specialActionLabel()||undefined,
-      specialHudLabel:this.specialHudLabel()||undefined,
+      // The cluster label IS the fire-mode text, which is what the user reads:
+      // "Fan the Hammer", "Alt Fire", "Bayonet Charge". No separate SPECIAL tag.
+      specialActionLabel:this.specialActionLabel()||this.specialHudLabel()||undefined,
       specialMode:this.specialFireMode,
       specialAmmo:(()=>{const id=this.currentSpecialActionAttachment();return id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"?this.specialAmmoFor(this.weaponId,id):undefined;})(),
+      flashBreacherRearmMs:this.getCurrentAttachments().barrel==="barrel_flash_breacher"
+        ? Math.max(0,this.localSpecialFlashAt+FLASH_BREACHER_REARM_MS-now) : undefined,
+      specialCooldownProgress:this.currentSpecialActionAttachment()==="grip_bayonet_charge"
+        ? Math.max(0,Math.min(1,1-(this.localBayonetReadyAt-now)/BAYONET_CHARGE_COOLDOWN_MS)) : undefined,
       reloading: this.reloading,
       weaponName: weaponById(this.weaponId).name,
       weaponId: this.weaponId,

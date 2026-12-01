@@ -1,6 +1,6 @@
 "use client";
 import {useSettings} from "@/lib/settings-store";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { HudState, ScoreRow } from "@/lib/fps-engine";
 import { formatMatchClock } from "@/lib/match-clock";
 import { operationById, OPERATION_DEADLINE_SECONDS } from "@/lib/operations";
@@ -19,6 +19,7 @@ import { combatIdentity } from "@/lib/combat-identity";
 import { TEAM_IDENTITIES, teamIdentity } from "@/lib/team-identity";
 import { Heart, Zap, Trophy, Skull, Clock, LogOut, Users, UserRound, AlertTriangle, Crosshair as CrosshairIcon, Shield, ChevronUp, Siren, ChevronLeft, ChevronRight, Bomb } from "lucide-react";
 import { SEARCH_DESTROY_RULES } from "@/lib/game-mode-rules";
+import { EquipmentIcon, AttachmentIcon } from "./GearIcons";
 
 interface Props {
   hud: HudState;
@@ -693,24 +694,14 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
           ); })()}
           <CrosshairIcon className="w-3 h-3 text-amber-400" />
           {hud.weaponName}
-          {hud.specialAttachmentName && <div className="mt-1 text-[10px] font-semibold tracking-wider text-fuchsia-300">{hud.specialMode ? "ALT FIRE ACTIVE" : (hud.specialHudLabel ?? "SPECIAL")} · {hud.specialAttachmentName}{hud.specialAmmo !== undefined ? ` · ${hud.specialAmmo} LEFT` : ""}</div>}
         </div>
+        {/* Shoulder hardware (V) and the tactical gadget (G) share one row:
+            the fire-mode / special cluster sits LEFT of the tactical cluster,
+            and both are identified by their own gear icon instead of a letter.
+            The catalog "Special" tag is an Armory label only, so no bare
+            SPECIAL text is rendered in combat. */}
         {hud.heat !== undefined ? (
-          <div className="mt-1">
-            <div className={`text-lg font-black tracking-widest ${hud.overheated ? "text-rose-400" : "text-cyan-300"}`}>
-              {hud.overheated ? "OVERHEATED" : `HEAT ${Math.round(hud.heat)}%`}
-            </div>
-            <div className="ml-auto h-2 w-44 overflow-hidden rounded-full bg-white/15">
-              <div className={`h-full transition-all duration-100 ${hud.overheated ? "bg-rose-500" : "bg-cyan-400"}`} style={{ width: `${hud.heat}%` }} />
-            </div>
-            {hud.precisionCharge !== undefined ? (
-              <div className="mt-1 w-44">
-                <div className="text-[10px] font-bold tracking-widest text-amber-200">PRECISION CHARGE {Math.round(hud.precisionCharge*100)}%</div>
-                <div className="h-1.5 overflow-hidden rounded bg-white/15"><div className="h-full bg-amber-300 transition-all duration-100" style={{width:`${hud.precisionCharge*100}%`}}/></div>
-              </div>
-            ) : null}
-            <div className="text-[10px] text-white/50 mt-1">{hud.precisionCharge !== undefined ? "ADS to charge · R to vent" : hud.weaponId === "lmg_hv" ? "Overdrive · R reloads" : "Unlimited energy · R to vent"}</div>
-          </div>
+          <HeatReadout hud={hud} />
         ) : hud.weaponId === "wonder_turret" ? (
           <div className="flex flex-col items-end">
             <span className={`text-lg font-black tracking-widest ${hud.ammo > 0 ? "text-emerald-300" : "text-violet-300"}`}>
@@ -737,7 +728,6 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
                 <span className="text-xs text-white/60">{isTouch ? "LEFT" : "LMB · LEFT"} <b className="text-white text-2xl tabular-nums">{hud.akimboLeftAmmo ?? 0}</b><span className="text-white/40">/{hud.akimboHandMagSize ?? 6}</span></span>
                 <span className="text-xs text-white/60">{isTouch ? "RIGHT" : "RMB · RIGHT"} <b className="text-white text-2xl tabular-nums">{hud.akimboRightAmmo ?? 0}</b><span className="text-white/40">/{hud.akimboHandMagSize ?? 6}</span></span>
               </div>
-              <div className="text-[10px] text-amber-300/70 mt-1">{isTouch ? "BOTH BUTTONS = BOTH GUNS · NO ADS" : "BOTH BUTTONS = SIMULTANEOUS SHOTS · NO ADS · R RELOAD"}</div>
             </div>
           )
         ) : (
@@ -758,10 +748,11 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
             : hud.riotShieldRaised?"FRONT COVER · P-9 LOWERED":"LEFT COVER · HOLD ADS TO BRACE"}
         </div>}
         {hud.wonderRechargeMs !== undefined && <div className="text-violet-300 text-[11px] mt-1">{hud.wonderRechargeMs > 0 ? `CHARGING · ${(hud.wonderRechargeMs / 1000).toFixed(1)}s` : hud.weaponId === "wonder_turret" ? "PLANT WITH FIRE" : "WONDER CHARGE READY"} · {hud.weaponId === "wonder_turret" ? "Placed turret lasts 25s" : "No reserve ammo"}</div>}
-        {hud.boltCharges !== undefined && <div className="text-emerald-300 text-[10px] mt-1">Recovered bolts: {hud.boltCharges} · proximity pickup</div>}
-        {hud.equipmentName && mode !== "gungame" && mode !== "frontier" && (
-          <div className={`text-[10px] mt-1 font-semibold ${hud.equipmentCharges ? "text-cyan-300" : "text-white/35"}`}>
-            G · {hud.equipmentName.toUpperCase()} {hud.equipmentCharges ?? 0} LEFT{(hud.equipmentRechargeMs??0)>0 ? ` · +1 IN ${((hud.equipmentRechargeMs??0)/1000).toFixed(1)}s` : ""}
+        {mode !== "gungame" && mode !== "frontier" &&
+          (hud.specialActionId || hud.specialAttachmentName || hud.equipmentName) && (
+          <div className="mt-1 flex flex-wrap items-start justify-end gap-x-4 gap-y-1">
+            <SpecialActionReadout hud={hud} isTouch={isTouch} />
+            {hud.equipmentName && <TacticalReadout hud={hud} isTouch={isTouch} />}
           </div>
         )}
         {hud.meleeWeaponId === "baton" && hud.weaponId !== "baton" && mode !== "gungame" && (
@@ -819,8 +810,8 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
             ) : (
               <>{mode === "frontier" && <span className="text-amber-300/70 text-[8px] font-bold">MAG/RES</span>}<span className={`tabular-nums font-bold text-xs ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{mode === "frontier" ? frontierCurrentMagazine : hud.ammo}</span><span className="text-white/40 text-[9px]">/{mode === "frontier" ? frontierReserve : hud.magSize}</span></>
             )}
-            {hud.boltCharges !== undefined && <span className="text-emerald-400 text-[9px]">+{hud.boltCharges} bolts</span>}
-            {hud.equipmentName && mode !== "gungame" && mode !== "frontier" && <span className="text-cyan-300 text-[9px]">T {hud.equipmentCharges ?? 0}{(hud.equipmentRechargeMs??0)>0 ? ` +${Math.ceil((hud.equipmentRechargeMs??0)/1000)}s` : ""}</span>}
+            {hud.equipmentName && mode !== "gungame" && mode !== "frontier" &&
+              <span className="inline-flex items-center gap-0.5 text-[9px]"><EquipmentIcon id={hud.equipmentId} className="h-2.5 w-2.5" dim={!hud.equipmentCharges}/><span className="tabular-nums font-black text-cyan-300">{hud.equipmentCharges ?? 0}</span></span>}
             {hud.meleeWeaponId==="baton" && hud.weaponId!=="baton" && mode!=="gungame" &&
               <span className="text-amber-300 text-[9px]">F {hud.meleeKnifeCharges ?? 1}/1</span>}
             {hud.weaponId==="baton" && <span className="text-amber-300 text-[9px]">
@@ -879,7 +870,8 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
             </div>
           )}
           {mode==="searchdestroy"&&!hud.spectatorTargetName&&<div className="absolute bottom-6 left-1/2 -translate-x-1/2 text-sm text-white/60">No living teammates</div>}
-          {mode==="searchdestroy"&&hud.spectatorTargetName&&<div className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[10px] tracking-wide text-white/45">{isTouch?"Tap arrows to switch":"Use ← / → to switch teammates"}</div>}\n          {mode==="searchdestroy"&&hud.spectatorTargetName&&<div className="fixed bottom-28 left-1/2 z-[90] -translate-x-1/2 rounded-xl border border-white/15 bg-black/85 px-4 py-2 shadow-xl text-center pointer-events-none"><div className="text-[9px] uppercase tracking-[0.18em] text-white/45">Spectated operative</div><div className="flex items-center justify-center gap-3"><span className="text-lg font-black text-white">{Math.ceil(hud.spectatorTargetHealth??0)} <span className="text-xs text-white/45">HP</span></span><span className="text-white/20">|</span><span className="text-sm font-bold text-amber-100">{weaponById(hud.spectatorTargetWeaponId??"")?.name??"Weapon"}</span><span className="text-white/20">|</span><span className="text-sm font-bold text-white">{hud.spectatorTargetAmmo===undefined?"AMMO —":`AMMO ${hud.spectatorTargetAmmo}`}</span></div></div>}
+          {mode==="searchdestroy"&&hud.spectatorTargetName&&<div className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[10px] tracking-wide text-white/45">{isTouch?"Tap arrows to switch":"Use ← / → to switch teammates"}</div>}
+          {mode==="searchdestroy"&&hud.spectatorTargetName&&<div className="fixed bottom-28 left-1/2 z-[90] -translate-x-1/2 rounded-xl border border-white/15 bg-black/85 px-4 py-2 shadow-xl text-center pointer-events-none"><div className="text-[9px] uppercase tracking-[0.18em] text-white/45">Spectated operative</div><div className="flex items-center justify-center gap-3"><span className="text-lg font-black text-white">{Math.ceil(hud.spectatorTargetHealth??0)} <span className="text-xs text-white/45">HP</span></span><span className="text-white/20">|</span><span className="text-sm font-bold text-amber-100">{weaponById(hud.spectatorTargetWeaponId??"")?.name??"Weapon"}</span><span className="text-white/20">|</span><span className="text-sm font-bold text-white">{hud.spectatorTargetAmmo===undefined?"AMMO —":`AMMO ${hud.spectatorTargetAmmo}`}</span></div></div>}
           {mode!=="searchdestroy" && (hud.lastDeath?.weaponId === LAVA_DEATH_SOURCE ? (
             <div className="my-4 px-6 py-3 rounded-xl border border-amber-500/40 bg-black/75 text-amber-200">Fell into the lava moat</div>
           ) : hud.lastDeath && (
@@ -1395,4 +1387,123 @@ export function CosmeticCrosshair({styleId,color,size,gap}:{
        styleId==="reticle_helix"?<><path d={`M ${-n-r} ${-r} L ${-n*.7} 0 L ${-n-r} ${r} M ${n+r} ${-r} L ${n*.7} 0 L ${n+r} ${r}`} {...common}/><circle r="1.5" fill={color}/></>:
        <circle r="1.8" fill={color}/>}
      </svg>;
+}
+
+/* ─────────────────────────── Combat gear read-outs ─────────────────────────── */
+/** Heat / vent bar. With Precision Charge equipped the SAME bar carries the
+ * charge level (amber overlay) instead of spawning a second, competing gauge:
+ * "how charged is this shot" and "how close am I to overheating" are the same
+ * resource. A full charge blacks the bar out behind a reload-style cooldown. */
+function HeatReadout({ hud }: { hud: HudState }) {
+  const precision = hud.precisionCharge;
+  const chargeCooldown = hud.precisionChargeCooldownMs ?? 0;
+  const locked = !!hud.overheated || chargeCooldown > 0;
+  const charge = Math.max(0, Math.min(1, precision ?? 0));
+  const overdrive = hud.weaponId === "lmg_hv";
+  const barText = hud.overheated ? "OVERHEATED"
+    : chargeCooldown > 0 ? `CHARGED SHOT COOLING · ${(chargeCooldown / 1000).toFixed(1)}s`
+    : precision !== undefined && charge >= 1 ? "FULL CHARGE · LETHAL"
+    : overdrive ? `OVERDRIVE ${Math.round(hud.heat ?? 0)}%`
+    : `HEAT ${Math.round(hud.heat ?? 0)}%`;
+  return (
+    <div className="mt-1" data-testid="heat-readout">
+      <div className={`text-lg font-black tracking-widest ${locked ? "text-rose-400" : charge >= 1 ? "text-amber-200" : "text-cyan-300"}`}>
+        {barText}
+      </div>
+      <div className="relative ml-auto h-2 w-44 overflow-hidden rounded-full bg-white/15">
+        <div className={`h-full transition-all duration-100 ${hud.overheated ? "bg-rose-500" : "bg-cyan-400"}`}
+          style={{ width: `${Math.max(0, Math.min(100, hud.heat ?? 0))}%` }} />
+        {precision !== undefined && (
+          <div className="absolute inset-y-0 left-0 bg-amber-300/85 transition-all duration-100"
+            style={{ width: `${charge * 100}%` }} data-testid="precision-charge-overlay" />
+        )}
+        {precision !== undefined && (
+          <div className="absolute inset-y-0 w-px bg-amber-100/90" style={{ left: "100%" }} />
+        )}
+        {chargeCooldown > 0 && <div className="absolute inset-0 bg-black/45" />}
+      </div>
+      {precision !== undefined && (
+        <div className="text-[10px] font-bold tracking-widest text-amber-200/90 mt-0.5">
+          {hud.precisionChargeReady ? "PRECISION CHARGE READY" : `CHARGE ${Math.round(charge * 100)}%`}
+        </div>
+      )}
+      <div className="text-[10px] text-white/50 mt-1">
+        {precision !== undefined
+          ? chargeCooldown > 0 ? "Semi-auto · max charge deals lethal damage"
+            : hud.weaponId === "rifle_electron" ? "Hold ADS to charge · R to vent" : "R to vent"
+          : overdrive ? "Overdrive · heats slower · R to vent" : "Unlimited energy · R to vent"}
+      </div>
+    </div>
+  );
+}
+
+/** Tactical (G) cluster: the equipped gadget's own icon plus live charges.
+ * Uses the same visual language as the V (special action) cluster. The two sit
+ * on one HUD row, with the special/fire-mode cluster to the LEFT of this one. */
+function TacticalReadout({ hud, isTouch }: { hud: HudState; isTouch: boolean }) {
+  const charges = hud.equipmentCharges ?? 0;
+  const recharging = (hud.equipmentRechargeMs ?? 0) > 0;
+  return (
+    <div className={`flex flex-col items-end gap-0.5 text-[10px] font-semibold ${charges ? "text-cyan-200" : "text-white/35"}`}
+      data-testid="tactical-readout">
+      <div className="flex items-center gap-1.5">
+        <EquipmentIcon id={hud.equipmentId} className="h-4 w-4" dim={!charges} />
+        <span className="uppercase tracking-wider">{hud.equipmentName}</span>
+        <span className="inline-flex items-center gap-0.5 rounded border border-cyan-400/40 bg-cyan-500/10 px-1 tabular-nums font-black text-cyan-100">
+          ×{charges}
+        </span>
+        {recharging && <span className="text-white/45">+1 in {((hud.equipmentRechargeMs ?? 0) / 1000).toFixed(1)}s</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Circular cooldown badge wrapped around a gear icon.
+ *
+ * Same read as the Wonder Weapon pip: the ring fills from empty to a complete
+ * green circle as the ability recharges. Used for abilities that have a
+ * cooldown rather than charges (bayonet charge, Flash Breacher rearm). */
+function CooldownRing({ progress, ready, children }: { progress: number; ready: boolean; children: ReactNode }) {
+  const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
+  return (
+    <span className="relative inline-flex h-5 w-5 items-center justify-center"
+      role="img" aria-label={ready ? "Ready" : `Recharging ${pct}%`}>
+      <span className="absolute inset-0 rounded-full"
+        style={{
+          background: `conic-gradient(${ready ? "#22c55e" : "#f0abfc"} ${pct}%, #0b0d10 ${pct}% 100%)`,
+          boxShadow: ready ? "0 0 7px #22c55e88" : "none",
+        }} />
+      <span className="absolute inset-[2px] rounded-full bg-black/75" />
+      <span className="relative inline-flex items-center justify-center">{children}</span>
+    </span>
+  );
+}
+
+/** V cluster: the shoulder attachment's icon, its fire-mode state and the
+ * remaining uses. Rendered to the LEFT of the tactical cluster and never as
+ * bare "SPECIAL" copy. Abilities with a cooldown (bayonet charge, Flash
+ * Breacher rearm) show a recharge ring around their icon instead of a text
+ * countdown; only consumables (MGL-1, smoke) show an ammo count. */
+function SpecialActionReadout({ hud, isTouch }: { hud: HudState; isTouch: boolean }) {
+  if (!hud.specialActionId && !hud.specialAttachmentName) return null;
+  const label = hud.specialActionLabel ?? "Special Action";
+  const ammo = hud.specialAmmo;
+  const bayonet = hud.specialActionId === "grip_bayonet_charge";
+  // The bayonet charge has a COOLDOWN, not charges: its icon carries a recharge
+  // ring and no counter. Suppression and the Flash Breacher intentionally have
+  // no HUD element at all — their state lives on the weapon/body in the world.
+  const ringProgress = bayonet ? (hud.specialCooldownProgress ?? 1) : undefined;
+  const ringReady = (ringProgress ?? 1) >= 1;
+  const icon = <AttachmentIcon id={hud.specialActionId} name={hud.specialAttachmentName} />;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-0.5" data-testid="special-action-readout">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-fuchsia-200/90">
+        {ringProgress === undefined ? icon
+          : <CooldownRing progress={ringProgress} ready={ringReady}>{icon}</CooldownRing>}
+        <span className="uppercase tracking-wider">{label}</span>
+        {ammo !== undefined && <span className="rounded border border-fuchsia-400/40 bg-fuchsia-500/10 px-1 tabular-nums font-black text-fuchsia-100">×{ammo}</span>}
+        {hud.specialMode && <span className="rounded bg-amber-400/20 border border-amber-300/50 px-1 text-[9px] font-black tracking-wider text-amber-200">ALT FIRE</span>}
+      </div>
+    </div>
+  );
 }

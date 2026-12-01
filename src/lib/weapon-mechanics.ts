@@ -140,8 +140,10 @@ export function nextArcTarget(
  *
  * fireRate measures inter-burst recovery / nominal shots per second.
  */
+export const HYPERBURST_INTRA_BURST_MULTIPLIER = 4.0;
 export function burstShotIntervalMs(fireRate: number, category: string, hyperburst = false): number {
-  const intraBurstMultiplier = category === "dmr" ? 1.25 : hyperburst ? 2.4 : 1.65;
+  const intraBurstMultiplier = category === "dmr" ? 1.25
+    : hyperburst ? HYPERBURST_INTRA_BURST_MULTIPLIER : 1.65;
   return 1000 / Math.max(0.1, fireRate * intraBurstMultiplier);
 }
 
@@ -173,16 +175,43 @@ export function explosivePayloadSplashDamage(distance:number):number{
   return EXPLOSIVE_PAYLOAD_BLAST_DAMAGE*(1-distance/EXPLOSIVE_PAYLOAD_BLAST_RADIUS);
 }
 
-/** Electron precision conversion: hold ADS to charge for up to 1.2s. */
+/** Electron precision conversion: hold ADS to charge for up to 1.2s.
+ *
+ * The charge is a *window* on the shared heat bar: while ADS is held the gauge
+ * fills amber over the same track that reports heat, so the player only ever
+ * reads one resource. A maximum charge deals a lethal hit, then the emitter
+ * locks into a reload-style cooldown instead of instantly re-charging. Rapid
+ * semi-auto taps remain allowed; they simply add less heat and deal base damage.
+ */
 export const PRECISION_CHARGE_FULL_MS = 1200;
 export const PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER = 3.8;
 export const PRECISION_CHARGE_MAX_EXTRA_HEAT = 15;
+/** Lockout applied after firing a maximum-charge shot (reload-style bar). */
+export const PRECISION_CHARGE_LOCKOUT_MS = 2600;
 export function precisionChargeProgress(heldMs:number):number{
   return Math.max(0,Math.min(1,Number.isFinite(heldMs)?heldMs/PRECISION_CHARGE_FULL_MS:0));
 }
+/** Damage multiplier. A fully charged shot is explicitly lethal (>=100 raw
+ * damage before range/falloff), while every intermediate level scales. */
 export function precisionChargeMultiplier(heldMs:number):number{
   return 1+(PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER-1)*precisionChargeProgress(heldMs);
 }
 export function precisionChargeHeatBonus(heldMs:number):number{
   return PRECISION_CHARGE_MAX_EXTRA_HEAT*precisionChargeProgress(heldMs);
 }
+/** True when the shot just fired was a maximum-charge, lethal one. */
+export function precisionChargeConsumesLockout(heldMs:number):boolean{
+  return precisionChargeProgress(heldMs)>=1;
+}
+
+/** Flash Breacher rearm time. Shared by the offline tick and the server so the
+ * HUD countdown always matches the authoritative rearm. */
+export const FLASH_BREACHER_REARM_MS = 7000;
+/** Flash Breacher visual/bot-disorientation duration while rearming. */
+export const FLASH_BREACHER_FLASH_MS = 850;
+
+/** Suppression System: near-miss buildup lives on the shared 0..100 scale. */
+export const SUPPRESSION_TRIGGER_VALUE = 100;
+export const SUPPRESSION_DECAY_PER_SECOND = 22;
+export const SUPPRESSION_GAIN_PER_NEAR_MISS = 17;
+export const SUPPRESSION_EFFECT_MS = 620;

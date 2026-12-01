@@ -92,12 +92,12 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
   LoadoutWire, Vec3, MapId, MapDef, RoomSummary, CreateRoomConfig, TeamSize,
-  BotDifficulty, KillDifficulty, KillConfirmedTag,
+  BotDifficulty, KillDifficulty, KillConfirmedTag, CoverBox,
 } from "./game-protocol";
 import {
   getMap, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS, DEFAULT_CONFIG,
@@ -105,7 +105,7 @@ import {
   roomCapacity, mapAllowedForMode, teamSizeAllowed, teamSizesForMap, KC_PICKUP_RADIUS, killConfirmedPickupPoints, GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, GUN_GAME_TYPE_PROGRESSION_FALLBACK,
 } from "./game-protocol";
 import {
-  weaponById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius, WEAPONS, isPrimaryWeaponCategory, weaponSupportsCharm, type AttachmentSlot, type WeaponStats,
+  weaponById, computeEffectiveStats, compatibleAttachments, effectiveHeatConfig, heatVentDurationMs, damageAtRange, maxWeaponHitRange, projectileSplashRadius, WEAPONS, isPrimaryWeaponCategory, weaponSupportsCharm, type AttachmentSlot, type WeaponStats,
 } from "./game-data";
 import {
   makeEnvironmentMap, moveEnvironmentCover, breakEnvironmentWall,
@@ -326,6 +326,8 @@ interface Room {
   suppressionUntil: Map<string, number>;
   smokeClouds: Map<string, { pos: Vec3; radius: number; expiresAt: number; ownerId: string }>;
   bayonetChargeAt: Map<string, number>;
+  /** Electron Precision Charge lockout after a lethal maximum-charge shot. */
+  precisionChargeLockedUntil: Map<string, number>;
   bayonetCharges: Map<string,{weaponId:string;dir:Vec3;yaw:number;from:Vec3;startedAt:number;expiresAt:number}>;
   equipmentAdsBlockedUntil: Map<string,number>; // Taser: ADS-only restriction
   quickMeleeAt: Map<string, number>;
@@ -769,7 +771,7 @@ function createLobbyRoom(
     environmentWalls: new Map((map.environment ?? []).filter(o => o.type === "destructible_wall").map(o => [o.id, o.type === "destructible_wall" ? o.hp : 0])),
     materialCoverHp: new Map(), materialCoverDestroyed: new Set(),
     environmentCooldown: new Map(),
-    specialHeat: new Map(), cdpHits: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
+    specialHeat: new Map(), cdpHits: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), precisionChargeLockedUntil: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
     burstState: new Map(),
   };
   room.map = {...room.map, cover:[...room.map.cover]}; // isolate per-room barricades from map catalog
@@ -1348,6 +1350,21 @@ function victimKillDifficulty(victim: PlayerNet): KillDifficulty {
   const bot = victim as PlayerNet & { ai?: BotAI };
   if (victim.isBot && bot.ai) return bot.ai.difficulty;
   return "enemy_player";
+}
+
+/** Dense smoke screen: large enough and long enough that it actually denies a
+ *  sightline instead of being a small see-through haze. */
+const SMOKE_CLOUD_RADIUS = 6.2;
+const SMOKE_CLOUD_MS = 7800;
+
+const DRILL_PUNCTURABLE_MATERIALS=new Set(["glass","thin_wood","light_cover","sheet_metal"]);
+/** Drill rounds pierce glass, thin wood, light cover and sheet metal — the same
+ *  soft-surface rule the shared ballistic trace uses (soft materials only exist
+ *  on `cover` colliders). Concrete, reinforced walls, structural solids and
+ *  environment walls stop the round, and a stopped round does not explode. */
+function drillRoundPunches(box:CoverBox):boolean{
+  if(box.kind!=="cover"||box.environmentId||!box.material)return false;
+  return DRILL_PUNCTURABLE_MATERIALS.has(box.material);
 }
 
 // ---- Special weapons: shared authoritative server state ----
@@ -3410,7 +3427,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             if(room.ended||rooms.get(room.id)!==room)return;
             for(const id of room.smokeClouds.keys())if(room.smokeClouds.get(id)!.expiresAt<=Date.now())room.smokeClouds.delete(id);
             while(room.smokeClouds.size>=6)room.smokeClouds.delete(room.smokeClouds.keys().next().value!);
-            const id=genId("smoke"),smokeNow=Date.now(),data={id,pos:impact,radius:5.25,expiresAt:smokeNow+6500,ownerId:p.id};
+            const radius=SMOKE_CLOUD_RADIUS;
+            const id=genId("smoke"),smokeNow=Date.now(),data={id,pos:impact,radius,expiresAt:smokeNow+SMOKE_CLOUD_MS,ownerId:p.id};
             room.smokeClouds.set(id,{pos:impact,radius:data.radius,expiresAt:data.expiresAt,ownerId:p.id});
             io.to(room.id).emit("message",{t:"smokeFx",...data} as S2C);
           },flightMs);
@@ -3439,6 +3457,10 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       const cadenceLoadout = room.loadouts.get(p.id);
       const cadenceAtts = cadenceLoadout?.secondaryWeaponId === p.weaponId
         ? cadenceLoadout.secondaryAttachments : cadenceLoadout?.attachments;
+      // Hyperburst comes from the resolved loadout even on the fallback path, so
+      // the cadence check reads the same flag the damage path uses.
+      const cadenceHyperburst = weapon.id==="rifle_burst" && cadenceAtts?.barrel==="barrel_hyperburst" &&
+        compatibleAttachments(weapon.id,"barrel").includes("barrel_hyperburst") && room.mode!=="gungame";
       const cadenceEff = cadenceLoadout && cadenceAtts
         ? computeEffectiveStats(weapon, room.mode === "gungame"
           ? { sight:null, barrel:null, grip:null, magazine:null }
@@ -3463,7 +3485,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         !weaponShotReady(now,room.quickMeleeAt.get(p.id)??0,interval)) return;
       const burstSize = weapon.stats.burst ?? 1;
       if (burstSize > 1) {
-        const burstCadenceMs = burstShotIntervalMs(cadenceEff.fireRate, weapon.category, cadenceAtts?.barrel === "barrel_hyperburst");
+        const burstCadenceMs = burstShotIntervalMs(cadenceEff.fireRate, weapon.category, cadenceHyperburst);
         const previous = room.burstState.get(p.id);
         if (previous?.weaponId === weapon.id && previous.shotsRemaining > 0 && now <= previous.until) {
           // Accept modest network jitter, but enforce the shared weapon-specific
@@ -3540,12 +3562,17 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments;
       const precisionChargeActive=room.mode!=="gungame"&&weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
       const precisionHeldMs=precisionChargeActive?Math.max(0,now-(room.adsStartedAt.get(p.id)??now)):0;
+      const precisionMaxCharge=precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs);
+      // A maximum-charge shot must cool before the emitter can fire again.
+      const precisionLockUntil=room.precisionChargeLockedUntil.get(p.id)??0;
+      if(precisionMaxCharge&&precisionLockUntil>now)return;
       const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeldMs):1;
       const precisionHeatBonus=precisionChargeActive?precisionChargeHeatBonus(precisionHeldMs):0;
       const heat = effectiveHeatConfig(weapon,room.mode==="gungame"
         ? {sight:null,barrel:null,grip:null,magazine:null}
         : (heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null}));
       if (heat && !allowHeatShot(room, p.id, heat, now, precisionHeatBonus)) return;
+      if(precisionMaxCharge)room.precisionChargeLockedUntil.set(p.id,now+PRECISION_CHARGE_LOCKOUT_MS);
       if(isThrowingKnife(weapon.id)){
         // Don't enter the infinite-ammo melee arc or the firearm reload path.
         throwKnifeFrom(room,p,msg.origin,msg.dir,now,room.mode==="gungame"?"default":msg.skinId);
@@ -3960,6 +3987,10 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         blastMaterialCover(room,impact,splashRadius,eff.damage,weapon.id);
         } // Other explosives retain their immediate splash behavior.
       } else {
+        // Declared before the pellet loop so the drill detonation below can read
+        // the last pellet's material trace.
+        let lastDrillResolved:ReturnType<typeof firePenetratingRay>|null=null;
+        let lastDrillDir:Vec3=shotDir;
         const incendiary = weapon.category === "shotgun" && attsForShot?.magazine === "mag_dragons_breath";
         const pellets = eff.pellets ?? 1;
         const multiPelletShotgun = weapon.category === "shotgun" && !weapon.wonder && pellets > 1;
@@ -3978,11 +4009,21 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           const coverHit = closestCoverHit(coverForRay(room,msg.origin,dir,maxWeaponHitRange(eff.range, eff)), msg.origin, dir, maxWeaponHitRange(eff.range, eff), rayBox);
           const resolved=firePenetratingRay(room, p.id, msg.origin, dir, eff.range, eff, weapon.wonder?.kind==="rail");
           const hits=resolved.hits;
+          // Remember the last pellet's material trace so a drill round can detonate
+          // on the cover surface it punched through (not only on a body hit).
+          if(attsForShot?.magazine==="mag_drillcharge"){lastDrillResolved=resolved;lastDrillDir=dir;}
           let refundedRailShot=false;
           hitMaterialCover(room,msg.origin,dir,eff,resolved.stoppedAt);
           if (coverHit?.box.environmentId && room.environmentWalls.has(coverHit.box.environmentId) &&
               hits.length === 0) {
             damageEnvironmentWall(room, coverHit.box.environmentId, eff.damage);
+            // A drill round only detonates on a surface it can actually punch
+            // through. Map walls are labelled by material; unlabelled or heavy
+            // concrete stops the round flat with no explosion.
+            if(attsForShot?.magazine==="mag_drillcharge"&&drillRoundPunches(coverHit.box)){
+              lastDrillResolved={hits:[],stoppedAt:coverHit.distance};
+              lastDrillDir=dir;
+            }
             continue;
           }
           for (const hit of hits) {
@@ -4072,6 +4113,28 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             }
             if (room.ended) break;
           }
+        }
+        if(attsForShot?.magazine==="mag_drillcharge" && lastDrillResolved && lastDrillResolved.hits.length===0 &&
+           lastDrillResolved.stoppedAt<maxWeaponHitRange(eff.range,eff)){
+          const resolved=lastDrillResolved;
+          const shotDir=lastDrillDir;
+          // A drill round detonates where it spent its energy *through* thin cover
+          // (glass, thin wood, light cover). The old rule only fired on a body hit,
+          // so shooting a wall in the Armory never produced the explosion.
+          const detonation:[number,number,number]=[
+            msg.origin[0]+shotDir[0]*Math.max(.05,resolved.stoppedAt-.06),
+            msg.origin[1]+shotDir[1]*Math.max(.05,resolved.stoppedAt-.06),
+            msg.origin[2]+shotDir[2]*Math.max(.05,resolved.stoppedAt-.06)];
+          for(const target of allCombatants(room)){
+            if(!target.alive||target.id===p.id||!blastCanDamage(p.id,p.team,target.id,target.team,room.mode))continue;
+            if(target.spawnProtectedUntil&&target.spawnProtectedUntil>now)continue;
+            const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+            const distance=blastExposureDistance(detonation,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>hasLineOfSight(room,from,to));
+            if(distance!==null)applyDamage(room,p.id,target,drillchargeSplashDamage(distance),false,msg.weaponId);
+          }
+          blastMaterialCover(room,detonation,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,msg.weaponId);
+          io.to(room.id).emit("message",{t:"specialDetonationFx",pos:detonation,radius:DRILLCHARGE_BLAST_RADIUS,
+            weaponId:msg.weaponId,sourceId:p.id} as S2C);
         }
       }
       if (weapon.special?.kind === "bolt" && !quiver) {
@@ -5002,7 +5065,7 @@ function tickFlashBreacher(room:Room,p:PlayerNet,now:number){
   const atts=attachmentForActiveWeapon(room,p,p.weaponId);
   const botAiming=room.bots.get(p.id)?.ai.aiming??false;
   if(atts?.barrel!=="barrel_flash_breacher"||!(room.adsStartedAt.has(p.id)||botAiming)||
-    now-(room.specialFlashAt.get(p.id)??0)<7000)return;
+    now-(room.specialFlashAt.get(p.id)??0)<FLASH_BREACHER_REARM_MS)return;
   const cp=Math.cos(p.pitch),dir:Vec3=[Math.sin(p.yaw)*cp,Math.sin(p.pitch),Math.cos(p.yaw)*cp];
   const origin:Vec3=[p.pos[0],p.pos[1]+1.35,p.pos[2]];
   let best:{victim:PlayerNet;t:number}|null=null;
@@ -5013,9 +5076,12 @@ function tickFlashBreacher(room:Room,p:PlayerNet,now:number){
     best={victim,t:hit.t};
   }
   if(!best)return;
-  room.specialFlashAt.set(p.id,now);
   const target=best.victim,exposure=flashFacingExposure([target.pos[0],target.pos[1]+1,target.pos[2]],target.yaw,p.pos);
   const visualMs=Math.round(850*exposure);
+  // Always report the emission so the lamp/HUD can go on cooldown, even when
+  // the victim was facing away and received no blind duration.
+  room.specialFlashAt.set(p.id,now);
+  io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"flashEmitter",victimId:p.id,durationMs:FLASH_BREACHER_REARM_MS} as S2C);
   if(visualMs<=0)return;
   if(target.isBot)room.equipmentFlashUntil.set(target.id,Math.max(room.equipmentFlashUntil.get(target.id)??0,now+visualMs));
   io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"flash",victimId:target.id,durationMs:visualMs} as S2C);
@@ -5039,6 +5105,9 @@ function applyLmgSuppression(room:Room,shooter:PlayerNet,origin:Vec3,dir:Vec3,ra
       room.suppressionProgress.set(target.id,{value:0,lastAt:now});
       if(target.isBot){const ai=room.bots.get(target.id)?.ai;if(ai)ai.nextShotAt=Math.max(ai.nextShotAt,now+260);}
       else io.to(target.id).emit("message",{t:"suppressionStatus",durationMs:620} as S2C);
+      // No HUD gauge for suppression: the suppressed target itself carries the
+      // visible cue, which is all the shooter needs to confirm the burst landed.
+      io.to(room.id).emit("message",{t:"equipmentStatusFx",effect:"stun",victimId:target.id,durationMs:620} as S2C);
     }
   }
 }
@@ -5231,11 +5300,17 @@ async function handle(socket: any, msg: C2S) {
         const dx=next[0]-p.pos[0],dz=next[2]-p.pos[2],distance=Math.hypot(dx,dz);
         if(distance>maxTravel){const t=maxTravel/distance;next=[p.pos[0]+dx*t,next[1],p.pos[2]+dz*t];}
        }
+       let bayonetStoppedByObject=false;
        if(bayonetCharge){
          const elapsed=Math.max(16,moveNow-(room.lastMotionAt.get(socket.id)??moveNow-50));
          const dx=next[0]-p.pos[0],dz=next[2]-p.pos[2],projection=dx*bayonetCharge.dir[0]+dz*bayonetCharge.dir[2];
          const maxStep=elapsed*.017+0.08,step=Math.max(0,Math.min(maxStep,projection));
-         next=[p.pos[0]+bayonetCharge.dir[0]*step,p.pos[1],p.pos[2]+bayonetCharge.dir[2]*step];
+         const chargeNext:[number,number,number]=[
+           p.pos[0]+bayonetCharge.dir[0]*step,p.pos[1],p.pos[2]+bayonetCharge.dir[2]*step];
+         // A charge into a wall/cover stops on the spot and enters its cooldown;
+         // it never slides along geometry for the remaining charge window.
+         bayonetStoppedByObject=step<maxStep*.32;
+         next=chargeNext;
        }
        const moved=Math.hypot(next[0]-p.pos[0],next[2]-p.pos[2]);
        const movementElapsed=Math.max(16,moveNow-(room.lastMotionAt.get(socket.id)??moveNow-50));
@@ -5248,6 +5323,7 @@ async function handle(socket: any, msg: C2S) {
        if(bayonetCharge){
          const hit=applyMeleeStrike(room,p,bayonetCharge.weaponId,moveNow,weaponById(bayonetCharge.weaponId).name+" · Bayonet Charge",100);
          if(hit)finishServerBayonetCharge(room,p.id,"hit");
+         else if(bayonetStoppedByObject)finishServerBayonetCharge(room,p.id,"end");
          else if(moveNow>=bayonetCharge.expiresAt)finishServerBayonetCharge(room,p.id,"end");
        }
 
@@ -5524,8 +5600,13 @@ async function handle(socket: any, msg: C2S) {
     }
     case "bayonetChargeEnd": {
       const room=rooms.get(socketToRoom.get(socket.id)??""),p=room?.players.get(socket.id);
-      if(!room||!p||!room.bayonetCharges.has(p.id)||p.weaponId!==msg.weaponId||msg.reason!=="exhausted")return;
-      const charge=room.bayonetCharges.get(p.id)!;if(Date.now()<charge.expiresAt-250)return;
+      if(!room||!p||!room.bayonetCharges.has(p.id)||p.weaponId!==msg.weaponId)return;
+      const charge=room.bayonetCharges.get(p.id)!;
+      // "blocked" is self-reported (ran into geometry) and may arrive early;
+      // "exhausted" is only valid once the stamina window has actually run out.
+      if(msg.reason==="blocked"){finishServerBayonetCharge(room,p.id,"end");break;}
+      if(msg.reason!=="exhausted")return;
+      if(Date.now()<charge.expiresAt-250)return;
       finishServerBayonetCharge(room,p.id,"end");
       break;
     }
@@ -5586,7 +5667,13 @@ async function handle(socket: any, msg: C2S) {
         const old = room.specialHeat.get(socket.id) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
         if (old.ventUntil > now) return;
         if (old.heat <= 0) return;
-        room.specialHeat.set(socket.id, { ...old, ventUntil: now + heatConfig.ventSeconds * (loadout?.perkId === "quickdraw" ? 0.8 : 1) * 1000 });
+        // Same curve the client uses: venting scales with stored heat, punishes
+        // an overheat, and slows further with the Precision Charge emitter.
+        const ventMs = heatVentDurationMs(heatConfig, old.heat / (heatConfig.overheatAt || 100), {
+          precisionCharge: reloadAtts?.grip === "grip_precision_charge",
+          perkMultiplier: loadout?.perkId === "quickdraw" ? 0.8 : 1,
+        });
+        room.specialHeat.set(socket.id, { ...old, ventUntil: now + ventMs });
       }
       const reloadStats = computeEffectiveStats(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
       const reloadMs=weaponReloadDurationMs(reloadStats.reloadTime, {

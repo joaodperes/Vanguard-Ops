@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Trophy, RotateCcw, Home, Zap, Coins, TrendingUp, Star, Crown, Award, Target, Skull, Flame, Clock, Crosshair, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { weaponById, WEAPONS, WEAPON_SKINS, ATTACHMENTS, PLAYER_SKINS } from "@/lib/game-data";
-import { contentLabel } from "@/lib/display-labels";
+import { contentLabel, displayLabel } from "@/lib/display-labels";
 import { TEAM_IDENTITIES, teamIdentity } from "@/lib/team-identity";
 import { perkById } from "@/lib/perks";
 import { operationById, operationStars, operationStarCriteria, operationTimePerformance, formatOperationTime, nextOperation } from "@/lib/operations";

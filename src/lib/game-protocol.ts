@@ -1629,8 +1629,9 @@ export type S2C =
   | { t: "suppressionStatus"; durationMs: number }
   | { t: "specialAmmo"; weaponId: string; attachmentId: string; remaining: number }
   | { t: "smokeFx"; id: string; pos: Vec3; radius: number; expiresAt: number; ownerId: string }
+  | { t: "specialDetonationFx"; pos: Vec3; radius: number; weaponId: string; sourceId: string }
   | { t: "bayonetChargeFx"; phase: "start" | "end" | "hit"; playerId: string; from: Vec3; to?: Vec3; yaw: number; weaponId: string; attachmentId: string }
-  | { t: "equipmentStatusFx"; effect: "flash" | "taser" | "cryo"; victimId: string; durationMs: number }
+  | { t: "equipmentStatusFx"; effect: "flash" | "taser" | "cryo" | "flashEmitter" | "stun"; victimId: string; durationMs: number }
   | { t: "equipmentState"; remaining: number; nextRechargeMs?: number }
   | { t: "equipmentRejected"; reason: string }
   | { t: "deployedCoverPlaced"; cover: import("./deployable-cover").DeployedCover }

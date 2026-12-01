@@ -183,12 +183,35 @@ export function attachmentEffectsForWeapon(att: AttachmentDef, weapon: WeaponDef
 
 /** Heat upgrades are defined by mechanic rather than weapon ID, so subsequent
  * heat weapons inherit the same cooling hardware and authoritative handling. */
+/** Vent time for a heat weapon scales with how hot it actually got. Baking a
+ * single flat ventSeconds into the reload made a barely-warm Electron and a
+ * fully overheated one identical, and made every vent feel equally long.
+ * `heatFraction` is heat/overheatAt (>=1 means it overheated), and a weapon with
+ * the Precision Charge emitter vents noticeably slower because the charged
+ * coils hold their temperature. */
+export function heatVentDurationMs(
+  config: HeatConfig, heatFraction: number, opts?: {precisionCharge?: boolean; perkMultiplier?: number },
+): number {
+  const fraction = Math.max(0, Math.min(1.25, heatFraction));
+  const overheatPenalty = fraction >= 1 ? 1.85 : 1;      // overheat = real punishment
+  const heatScale = 0.9 + 0.8 * fraction;                // cold vents 90%, full 170%
+  const precision = opts?.precisionCharge ? 1.35 : 1;    // charged coils cool slower
+  const perk = opts?.perkMultiplier ?? 1;
+  const baseMs = config.ventSeconds * 1000 * heatScale * overheatPenalty * precision * perk;
+  // Keep the whole range readable: never instant, never a hard lockout wall.
+  return Math.max(600, Math.min(6500, baseMs));
+}
+
 export function effectiveHeatConfig(weapon: WeaponDef, atts: Partial<Record<AttachmentSlot,string|null>>): HeatConfig | null {
   const attachmentHeat = weapon.id === "lmg_hv" && atts.grip === "grip_overdrive" &&
     compatibleAttachments(weapon.id,"grip").includes("grip_overdrive");
+  // Overdrive heats SLOWER than the stock Hailstorm gauge: a conversion that
+  // only added fire rate while heating at the old rate made the attachment
+  // strictly worse than running the bare weapon. It still overheats, just with
+  // headroom for the faster cadence.
   const special: HeatConfig | null = weapon.special?.kind === "heat" ? weapon.special : attachmentHeat ? {
-    kind: "heat", heatPerShot: 4.8, coolPerSecond: 32, coolDelayMs: 550,
-    overheatAt: 100, resumeAt: 42, ventSeconds: 1.45,
+    kind: "heat", heatPerShot: 2.4, coolPerSecond: 42, coolDelayMs: 680,
+    overheatAt: 100, resumeAt: 48, ventSeconds: 1.2,
   } : null;
   if (!special) return null;
   const mods: Record<string, number> = {};
@@ -398,6 +421,10 @@ export interface EffectiveStats extends WeaponStats {
   magSize: number;
   // The resolved sight type for this loadout (engine reads this for zoom/reticle).
   sightType: SightType;
+  /** Reaver BR + Hyperburst: accelerated intra-burst cadence. */
+  hyperburst?: boolean;
+  /** Electron + Precision Charge grip: heat gauge doubles as a damage charge. */
+  precisionCharge?: boolean;
 }
 
 /** Burst magazines must contain whole trigger pulls even after modifiers. */
@@ -434,6 +461,11 @@ export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<A
     compatibleAttachments(weapon.id,"grip").includes("grip_akimbo");
   const precisionCharge = weapon.id==="rifle_electron" && attachments.grip==="grip_precision_charge" &&
     compatibleAttachments(weapon.id,"grip").includes("grip_precision_charge");
+  // Hyperburst keeps the Reaver BR's three-round group but fires it far faster
+  // than the stock cadence. It is resolved here so the HUD, offline client and
+  // authoritative server all read the same intra-burst interval.
+  const hyperburst = weapon.id==="rifle_burst" && attachments.barrel==="barrel_hyperburst" &&
+    compatibleAttachments(weapon.id,"barrel").includes("barrel_hyperburst");
   // Shell choice is a magazine attachment but alters projectile behavior. All
   // these values go through EffectiveStats so offline and server agree.
   const ammoAttachment = attachmentById(attachments.magazine ?? "");
@@ -498,6 +530,8 @@ export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<A
     magSize: weapon.id === "sniper_heavy" ? 1 : akimbo ? akimboCapacity :
       burstAlignedMagSize(base.magSize * (1 + magBonus / 100), base.burst),
     sightType: sightDef.type,
+    hyperburst,
+    precisionCharge,
   };
 }
 

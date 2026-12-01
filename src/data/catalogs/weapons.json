@@ -103,7 +103,7 @@
       "coolDelayMs": 175,
       "overheatAt": 100,
       "resumeAt": 45,
-      "ventSeconds": 0.85
+      "ventSeconds": 1.35
     },
     "stats": {
       "damage": 27,
