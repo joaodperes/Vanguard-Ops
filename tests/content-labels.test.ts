@@ -9,6 +9,7 @@ import {SURVIVAL_TIER_INFO} from "../src/lib/survival";
 import {TEAM_IDENTITIES} from "../src/lib/team-identity";
 import {MAP_DOCUMENTS} from "../src/lib/map-documents";
 import modes from "../src/data/catalogs/match-modes.json";
+import {weaponChallengeDescription,WEAPON_CHALLENGES} from "../src/lib/game-data";
 import achievements from "../src/data/catalogs/achievements.json";
 
 describe("centralized content display labels",()=>{
@@ -38,6 +39,12 @@ describe("centralized content display labels",()=>{
     expect(contentLabel("weapon","missing_weapon")).toBe(displayLabel("missing_weapon"));
     expect(contentLabel("map","missing_map")).toBe(displayLabel("missing_map"));
     expect(contentLabel("perk",null)).toBe("");
+  });
+  test("weapon challenge descriptions resolve current catalog weapon names",()=>{
+    const challenge=WEAPON_CHALLENGES.find(item=>item.weaponId===WEAPONS[0].id && item.metric==="kills");
+    if(challenge) expect(challenge.description).toContain(WEAPONS[0].name);
+    expect(weaponChallengeDescription({metric:"kills",goal:12},"Renamed Weapon")).toBe("Get 12 kills with the Renamed Weapon.");
+    expect(weaponChallengeDescription({metric:"double_kills_without_reload",goal:5},"Renamed Weapon")).toBe("Get 2 kills with the Renamed Weapon without reloading, 5 times.");
   });
   test("renaming a catalog label changes resolved display without editing consumers",()=>{
     expect(labelFromContentDefinition({name:"Renamed Item"},"stable_item_id")).toBe("Renamed Item");

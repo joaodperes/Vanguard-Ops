@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
+import {contentLabel} from '@/lib/display-labels';
 import {useGame} from '@/lib/game-store';
 import {OPERATIONS,OPERATION_ACT_REWARDS,operationUnlocked,operationFirstClearReward,operationTimePerformance,formatOperationTime,operationActSummary,operationObjectiveTypeLabel,type OperationProgress,type OperationMission} from '@/lib/operations';
 import {syncOperationProgress} from '@/lib/operations-client';
@@ -58,7 +59,7 @@ export function Operations(){
      })}</div></div>)}
    </section>
    <section className="rounded-2xl border border-white/10 bg-gradient-to-br from-zinc-900 to-black p-6 self-start lg:sticky lg:top-20" aria-label="Mission briefing">
-    <p className="text-xs text-amber-300 uppercase tracking-widest">Act {mission.act} · {getMap(mission.mapId).name}</p><h2 className="text-3xl font-black mt-2">{mission.title}</h2><p className="text-white/70 mt-4 leading-relaxed">{mission.briefing}</p>
+    <p className="text-xs text-amber-300 uppercase tracking-widest">Act {mission.act} · {contentLabel("map", mission.mapId)}</p><h2 className="text-3xl font-black mt-2">{mission.title}</h2><p className="text-white/70 mt-4 leading-relaxed">{mission.briefing}</p>
     <div className="text-sm text-white/65 my-5 space-y-4">
      <div>
       <p className="text-white/85 font-semibold mb-2">◆ Main objectives</p>

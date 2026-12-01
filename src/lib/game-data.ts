@@ -243,7 +243,20 @@ export type WeaponChallengeMetric = import("./catalog-contract").CatalogWeaponCh
 
 export type WeaponChallengeDef = import("./catalog-contract").WeaponChallengeCatalogDef;
 
-export const WEAPON_CHALLENGES: WeaponChallengeDef[] = weaponChallengesData as unknown as WeaponChallengeDef[];
+/** Build challenge copy from stable metric/weapon IDs, so catalog renames stay reflected. */
+export function weaponChallengeDescription(challenge: Pick<WeaponChallengeDef, "metric" | "goal">, weaponName: string): string {
+  switch (challenge.metric) {
+    case "kills": return `Get ${challenge.goal} kills with the ${weaponName}.`;
+    case "headshots": return `Land ${challenge.goal} headshots with the ${weaponName}.`;
+    case "close_range_kills": return `Get ${challenge.goal} melee eliminations with the ${weaponName} at 10m or closer.`;
+    case "double_kills_without_reload": return `Get 2 kills with the ${weaponName} without reloading, ${challenge.goal} times.`;
+    default: return `Complete ${challenge.goal} ${challenge.metric.replace(/_/g, " ")} with the ${weaponName}.`;
+  }
+}
+export const WEAPON_CHALLENGES: WeaponChallengeDef[] = (weaponChallengesData as unknown as WeaponChallengeDef[]).map(challenge => {
+  const weapon = WEAPONS.find(item => item.id === challenge.weaponId) ?? (challenge.weaponId === ORBITAL_REAPER_ID ? ORBITAL_REAPER : undefined);
+  return weapon ? { ...challenge, description: weaponChallengeDescription(challenge, weapon.name) } : challenge;
+});
 
 // Helper: list all challenges for a given weapon.
 export function challengesForWeapon(weaponId: string): WeaponChallengeDef[] {
