@@ -21,7 +21,8 @@ export function detectLegacyStairFlights(boxes:readonly CoverBox[]):LegacyStairF
   };
   for(let i=0;i<boxes.length;i++){
     const b=boxes[i];
-    if(b.kind!=="stair"){finish();continue;}
+    // Ladder rungs are climb volumes drawn by their own model, never a flight.
+    if(b.kind!=="stair"||b.ladder){finish();continue;}
     if(current.length){
       const previous=boxes[current[current.length-1]];
       const prevTop=top(previous);

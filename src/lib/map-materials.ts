@@ -277,8 +277,10 @@ export function createMossDecalMaterial(color=0x5f7d3a):THREE.MeshStandardMateri
   const tex=new THREE.CanvasTexture(c);
   tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
   tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;
+  // Opaque alpha-cutout (not transparent) so the decals merge into the static
+  // wall batches; polygonOffset keeps them in front of the masonry they dress.
   return new THREE.MeshStandardMaterial({
-    map:tex,transparent:true,alphaTest:.42,roughness:1,side:THREE.DoubleSide,
-    polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,depthWrite:false,
+    map:tex,alphaTest:.42,roughness:1,side:THREE.DoubleSide,
+    polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
   });
 }
