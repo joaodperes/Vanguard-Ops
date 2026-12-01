@@ -47,7 +47,7 @@ import * as THREE from "three";
 import { ExplosionEffects } from "./explosion-effects";
 import { regionRectangles } from "./map-blueprints";
 import { teamIdentity } from "./team-identity";
-import { cityInteriorFixtures, cityFixtureMaterial, cityFixtureBallisticId, CITY_USE_FACADE_COLORS, CITY_FACADE_TINTS, mapPropBallisticId } from "./map-visuals";
+import { cityInteriorFixtures, cityFixtureMaterial, cityFixtureBallisticId, CITY_USE_FACADE_COLORS, CITY_FACADE_TINTS, mapPropBallisticId, type SurfaceRecipe } from "./map-visuals";
 import {isCastlePropKind,castleFixtureBoxes} from "./castle-scenery";
 import {buildCastleScenery} from "./castle-prop-model";
 
@@ -59,7 +59,7 @@ import {buildFloodgateBackdrop,setFloodgateBreachVisual,setFloodgatePurgeVisual,
 import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
-import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
+import { createMapSurfaceMaterials, createMossDecalMaterial, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
 import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
@@ -100,7 +100,7 @@ import { buildGunGameWeapons, buildGunGameAttachments, canCompleteGunGame, gunGa
 import { chooseBotPatrolPoint, botPatrolDistance } from "@/lib/bot-patrol";
 import { botNextWaypoint, botHighGroundWaypoint, botEntersHazard, botMapRouteGoal } from "@/lib/bot-routing";
 import { BotRouteBudget, botRouteJitter } from "./bot-performance-budget";
-import { botAnimationIntervalMs, cityDetailDistance, partitionCoverIntoRenderCells, pixelRatioCap, type RenderQuality } from "./render-performance";
+import { botAnimationIntervalMs, cityDetailDistance, pixelRatioCap, type RenderQuality } from "./render-performance";
 import { batchStaticPropMeshes, batchStaticMapMeshes } from "./static-prop-batching";
 import { CoverSpatialIndex } from "@/lib/cover-spatial-index";
 import { mapCoverIndex, invalidateMapCoverIndex } from "./map-cover-index";
@@ -110,6 +110,7 @@ import { PerformanceSamples } from "./performance-samples";
 import { WorldLightBudget } from "./world-light-budget";
 import {cityHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
 import { cityCoverKey, hiddenCityColliderKeys } from "./city-render-colliders";
+import { castleWallDressing } from "./castle-wall-dressing";
 import { turretCanTrack, turretCanAttack, turretDeployPosition, TURRET_DAMAGE, TURRET_INTERVAL_MS, TURRET_LIFETIME_MS, TURRET_MUZZLE_HEIGHT, TURRET_HP } from "./turret-rules";
 import { buildBulletSpitterModel } from "./bullet-spitter-model";
 import { createFiringRangeMap, RANGE_TARGETS, RANGE_MOVING_TARGETS, RANGE_MATERIAL_STATIONS, RANGE_MATERIAL_SHOOT_Z, movingRangeTargetPosition } from "./firing-range";
@@ -133,12 +134,14 @@ import { botRememberSighting, botInvestigation, botCanHearNoise, botRememberNois
 import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, FRONTIER_BOT_PRESET_BY_ARCHETYPE, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
 import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
 import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPETS,
-  FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, forestLogCoverId } from "./forest-warfare";
+  FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, FOREST_CANOPY_TREE_COVER,
+  FOREST_BASE_TREES, FOREST_CANOPY_TREES, FOREST_CANOPY_BRIDGES, forestLadderOffset, forestTreeHatch, type ForestGiant,
+  FOREST_LADDER_X_HALF, forestLogCoverId } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
-import { CTF_SPEED_MULTIPLIER, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
+import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import {
-  getMap, MAP_LIST, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS,
+  getMap, MAP_LIST, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS, LADDER_CLIMB_SPEED,
   SURVIVAL_RESPAWN_MS, survivalWaveBotCount, survivalWaveHealthMul, survivalWaveDamageMul,
   GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, KC_TAG_LIFETIME_MS, KC_PICKUP_RADIUS, killConfirmedPickupPoints, killConfirmedTagExpiresAt,
   type C2S, type Vec3, type LoadoutWire, type GameMode, type MapId, type MapDef, type SnapshotPlayer, type S2C, type KillFeedEntry, type CoverBox, type BotDifficulty, type KillDifficulty, type KillConfirmedTag,
@@ -736,14 +739,29 @@ function groundHeightAt(cover: CoverBox[], x: number, z: number, feetY: number, 
     const cx = cov.pos[0], cz = cov.pos[2];
     const hx = cov.size[0], hz = cov.size[2];
     const topY = cov.pos[1] + cov.size[1];
-    // Only consider surfaces the player can stand on (top of box), within step reach
-    if (topY > feetY + BOT_STEP_HEIGHT) continue; // same step capability as server/local bots
+    // Ladder rungs support a climber who has reached them, but never yank the
+    // player up a rung per frame: climbing speed is applied by updateMovement.
+    const reach = cov.ladder ? radius + 0.05 : radius * 0.5;
+    if (cov.ladder ? topY > feetY + 0.06 : topY > feetY + BOT_STEP_HEIGHT) continue;
     if (topY <= ground) continue;
-    if (Math.abs(x - cx) < hx + radius * 0.5 && Math.abs(z - cz) < hz + radius * 0.5) {
+    if (Math.abs(x - cx) < hx + reach && Math.abs(z - cz) < hz + reach) {
       ground = topY;
     }
   }
   return ground;
+}
+
+/** The ladder rung volume the actor is holding, if any. Rungs above the feet
+ * keep the climb going; the top rung only counts once the feet have reached it. */
+function ladderAt(cover: CoverBox[], x: number, z: number, feetY: number, radius: number): CoverBox | null {
+  for (const cov of cover) {
+    if (!cov.ladder) continue;
+    const topY = cov.pos[1] + cov.size[1], bottomY = cov.pos[1] - cov.size[1];
+    if (topY <= feetY + 0.06) continue; // rung at/below the feet: the player stands on it
+    if (bottomY > feetY + PLAYER_HEIGHT * 0.6) continue; // rung above the hands: nothing to hold
+    if (Math.abs(x - cov.pos[0]) < cov.size[0] + radius && Math.abs(z - cov.pos[2]) < cov.size[2] + radius) return cov;
+  }
+  return null;
 }
 
 type OfflineProximityMine = { pos: Vec3; mesh: THREE.Group; ownerId: string; ownerTeam: string };
@@ -850,6 +868,8 @@ export class FPSEngine {
   }
   private surfaceMaterials: MapSurfaceMaterials | null = null;
   private gardenMaterial: THREE.MeshStandardMaterial | null = null;
+  /** Procedural prop surfaces (painted containers, dock timber, hulls), keyed by recipe. */
+  private propSurfaceMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private environmentTime = 0;
   private environmentWalls = new Map<string, number>();
   private floodgateBackdrop:THREE.Group|null=null;
@@ -874,6 +894,8 @@ export class FPSEngine {
   private lastGroundedAt = -Infinity;
   private lastJumpPressedAt = -Infinity;
   private wasJumpHeld = false;
+  /** True while the local player is holding a ladder rung volume this frame. */
+  private climbingLadder = false;
   private touchAutoSprintActive = false;
 
   // weapon
@@ -1973,56 +1995,15 @@ export class FPSEngine {
       .filter(p=>p.kind==="castle_building")
       .flatMap(p=>castleFixtureBoxes(p).map(b=>JSON.stringify(b))));
     const cityBatch=this.map.biome==="city"||this.map.biome==="city_day";
-    if(cityBatch){
-      // Keep all physics colliders, but don't ALSO draw a coplanar proxy for
-      // fully detailed city furniture, bandstand columns or shop exteriors.
-      const hiddenCityBoxes = hiddenCityColliderKeys(this.map.props ?? []);
-      const materials:Record<string,THREE.Material>={
-        accent:accentMat,solid:wallMat,stair:stairMat,platform:platformMat,cover:coverMat,
-        ...Object.fromEntries(Object.entries(ballisticMats).map(([name,mat])=>["ballistic:"+name,mat])),
-      };
-      const buckets=new Map<string,typeof this.map.cover>();
-      for(const c of this.map.cover){
-        if(c.environmentId || hiddenCityBoxes.has(cityCoverKey(c)))continue;
-        if(c.ballisticId && c.material && ballisticMats[c.material]){
-          const m=new THREE.Mesh(new THREE.BoxGeometry(c.size[0]*2,c.size[1]*2,c.size[2]*2),ballisticMats[c.material]);
-          m.position.set(...c.pos);m.receiveShadow=true;this.scene.add(m);
-          this.ballisticMeshes.set(c.ballisticId,m);
-          continue;
-        }
-        const kind=c.kind??"cover";
-        const key=kind==="cover"&&c.material&&ballisticMats[c.material]
-          ?"ballistic:"+c.material:kind in materials?kind:"cover";
-        const list=buckets.get(key)??[];
-        list.push(c);buckets.set(key,list);
-      }
-      const transform=new THREE.Object3D();
-      const unit=new THREE.BoxGeometry(1,1,1);
-      for(const [kind,boxes] of buckets){
-        // Map-wide batches always render whenever one wall is in view. Spatial
-        // batches let Three.js reject entire unseen city blocks.
-        for(const cell of partitionCoverIntoRenderCells(boxes,64)){
-          const instanced=new THREE.InstancedMesh(unit,materials[kind],cell.length);
-          instanced.castShadow=false;instanced.receiveShadow=true;
-          for(let i=0;i<cell.length;i++){
-            const c=cell[i];
-            transform.position.set(c.pos[0],c.pos[1],c.pos[2]);
-            transform.scale.set(c.size[0]*2,c.size[1]*2,c.size[2]*2);
-            transform.updateMatrix();
-            instanced.setMatrixAt(i,transform.matrix);
-          }
-          instanced.instanceMatrix.needsUpdate=true;
-          // Bounding sphere covers the actual geometry, including scaled boxes
-          // crossing partition boundaries. Never hide legitimate nearby cover.
-          instanced.computeBoundingSphere();
-          instanced.frustumCulled=true;
-          this.scene.add(instanced);
-        }
-      }
-    }else {
+    // Keep every physics collider, but never ALSO draw a proxy for a box that a
+    // detailed model already fills (city furniture, columns, shops, Breakwater
+    // containers, Dustwater interiors, tree trunks, rocks). Coplanar proxy and
+    // model faces are what made the freight containers flicker all match.
+    const hiddenBoxes = hiddenCityColliderKeys(this.map.props ?? []);
     const staticMeshes:THREE.Mesh[]=[];
     for(const c of this.map.cover) {
-      if (c.environmentId || detailedCastleFixtures.has(JSON.stringify(c))) continue;
+      if (c.environmentId || hiddenBoxes.has(cityCoverKey(c)) ||
+          detailedCastleFixtures.has(JSON.stringify(c))) continue;
       const kind = c.kind ?? "cover";
       if (this.map.id === "forest_warfare" && kind !== "stair" &&
           !(kind === "platform" && c.pos[1] > 11.85)) continue;
@@ -2030,12 +2011,17 @@ export class FPSEngine {
         : kind === "accent" ? accentMat : kind === "solid" ? wallMat : kind === "stair" ? stairMat : kind === "platform" ? platformMat : coverMat;
       const geo = new THREE.BoxGeometry(c.size[0] * 2, c.size[1] * 2, c.size[2] * 2);
       if(kind !== "accent"){
+        // World-space UVs: one 128px tile covers the same number of metres on a
+        // garden wall and on a 40m city block. The former city instancing stretched
+        // a single tile across every face, which read as flat coloured polygons.
         const slot=kind==="solid"?"wall":kind==="stair"?"stair":kind==="platform"?"platform":"cover";
         mapBoxUV(geo,c.pos[0],c.pos[2],this.map.surfaces?.[slot]?.tileSize??4);
       }
       const m = new THREE.Mesh(geo, mat);
       m.position.set(c.pos[0], c.pos[1], c.pos[2]);
-      m.castShadow = true; m.receiveShadow = true;
+      // The large city scenes skip shadow casting on architecture (the previous
+      // instanced batches did too); everything else keeps contact shadows.
+      m.castShadow = !cityBatch; m.receiveShadow = true;
       this.scene.add(m);
       if(c.ballisticId)this.ballisticMeshes.set(c.ballisticId,m);
       else staticMeshes.push(m);
@@ -2047,8 +2033,10 @@ export class FPSEngine {
         if(!c.ballisticId)staticMeshes.push(stripe);
       }
     }
+    // Spatial merges let Three.js reject entire unseen blocks on the big maps
+    // while preserving the authored per-box UVs above.
     batchStaticMapMeshes(this.scene,staticMeshes);
-    }
+    if (this.map.biome === "volcanic_castle") this.buildCastleWallDressing();
 
     // ---- Spawn points: NO visible markers (players complained about colored
     // circles lying around the map — they were left-over debug visuals).
@@ -2069,6 +2057,69 @@ export class FPSEngine {
         const pl = new THREE.PointLight(L.color, L.intensity, L.distance);
         pl.position.set(L.pos[0], L.pos[1], L.pos[2]);
         this.scene.add(pl);
+      }
+    }
+  }
+
+  /** Cached procedural surface for prop models (painted steel, timber, hulls). */
+  private propSurface(key:string,color:number,recipe:SurfaceRecipe):THREE.MeshStandardMaterial {
+    let material=this.propSurfaceMaterials.get(key);
+    if(!material){material=createPatternedMaterial(color,recipe);this.propSurfaceMaterials.set(key,material);}
+    return material;
+  }
+
+  /**
+   * Emberhold's masonry: arrow loops with dressed sills, moss at the damp foot
+   * of each wall, cracks, spalled chips and fallen rubble. Purely cosmetic
+   * (castle-wall-dressing.ts owns the deterministic grammar); nothing here
+   * adds collision, lights or per-frame work, and nothing protrudes further
+   * than the strip the player capsule cannot enter.
+   */
+  private buildCastleWallDressing() {
+    const details=castleWallDressing(this.map.cover);
+    if(!details.length)return;
+    const slitMat=new THREE.MeshStandardMaterial({color:0x0b0908,roughness:1});
+    const sillMat=new THREE.MeshStandardMaterial({color:0x9a8f80,roughness:.95});
+    const crackMat=new THREE.MeshStandardMaterial({color:0x1d1714,roughness:1,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    const rubbleMat=new THREE.MeshStandardMaterial({color:0x6f665b,roughness:.98});
+    const mossMat=createMossDecalMaterial(0x5c7a3a);
+    const lichenMat=createMossDecalMaterial(0x8a9a6c);
+    const rubbleGeo=new THREE.DodecahedronGeometry(1,0);
+    for(const detail of details){
+      const {x,y,z,w,h,d,seed}=detail;
+      switch(detail.kind){
+        case "arrow_slit":{
+          const slit=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),slitMat);
+          slit.position.set(x,y,z);this.scene.add(slit);break;
+        }
+        case "slit_sill":{
+          const sill=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),sillMat);
+          sill.position.set(x,y,z);sill.receiveShadow=true;this.scene.add(sill);break;
+        }
+        case "crack":case "chip":{
+          const flaw=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),crackMat);
+          flaw.position.set(x,y,z);flaw.rotation.z=(seed-.5)*.9;this.scene.add(flaw);break;
+        }
+        case "rubble":{
+          const stone=new THREE.Mesh(rubbleGeo,rubbleMat);
+          stone.scale.set(w/2,h/2,d/2);stone.position.set(x,y,z);
+          stone.rotation.set(seed*1.3,seed*2.1,seed*.7);stone.castShadow=true;stone.receiveShadow=true;
+          this.scene.add(stone);
+          if(seed>.45){
+            // Lichen cap on the larger fallen blocks ties them to the walls.
+            const cap=new THREE.Mesh(new THREE.PlaneGeometry(w*.9,d*.9),lichenMat);
+            cap.rotation.x=-Math.PI/2;cap.position.set(x,y+h/2+.01,z);this.scene.add(cap);
+          }
+          break;
+        }
+        case "moss":{
+          const patch=new THREE.Mesh(new THREE.PlaneGeometry(w,h),seed>.5?mossMat:lichenMat);
+          patch.position.set(x,y,z);
+          if(detail.face==="east"||detail.face==="west")patch.rotation.y=Math.PI/2;
+          patch.rotation.z=(seed-.5)*.6;
+          this.scene.add(patch);break;
+        }
       }
     }
   }
@@ -2158,20 +2209,41 @@ export class FPSEngine {
         this.ballisticDetailMeshes.set(forestLogCoverId(prop),[log,ring]);
       }
     }
+    // Deck with the ladder hatch cut out: an extruded disc whose top face is
+    // exactly y=12, matching the sliced collision (forestTreeDeckBoxes).
+    const deckShape=(t:ForestGiant)=>{
+      const shape=new THREE.Shape();
+      shape.absarc(0,0,t.deckRadius,0,Math.PI*2,false);
+      const hatch=forestTreeHatch(t);
+      // Shape space (u,v) maps to world (x,-z) after the -90° X rotation.
+      const u=hatch.x-t.x,v=hatch.z-t.z,r=hatch.half;
+      const hole=new THREE.Path();
+      hole.moveTo(u-r,v-r);hole.lineTo(u+r,v-r);hole.lineTo(u+r,v+r);hole.lineTo(u-r,v+r);hole.closePath();
+      shape.holes.push(hole);
+      const geo=new THREE.ExtrudeGeometry(shape,{depth:.48,bevelEnabled:false,curveSegments:48});
+      geo.rotateX(-Math.PI/2);
+      // After rotation the extrusion spans y∈[0,.48]; lift it to 11.52..12.
+      geo.translate(t.x,CTF_TREE_TOP-.48,t.z);
+      return geo;
+    };
     // Landmark trees are intentionally MUCH taller and broader than ordinary
     // woodland trees. Crown leaves sit above the players' eye lines when
     // fighting on the accessible, 24m-wide circular treetop clearing.
-    for(const [team,sign] of [["red",-1],["blue",1]] as const){
-      const x=94*sign;
+    for(const tree of FOREST_BASE_TREES){
+      const x=tree.x;
       place(new THREE.Mesh(new THREE.CylinderGeometry(2.65,3.1,11.52,16),bark),x,5.76,0);
-      const deck=new THREE.Mesh(new THREE.CylinderGeometry(13,13,.48,48),barkLight);
-      place(deck,x,11.76,0); // top face exactly y=12, same as shared collision
-      // Narrow, visible vertical ladder on the tree side; side rails are visual only
-      // so they cannot create invisible collision walls along the canopy route.
-      const ladderX=x+sign*3.5,ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX-.62,6,0);
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX+.62,6,0);
-      for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(1.18,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,0);
+      place(new THREE.Mesh(deckShape(tree),barkLight),0,0,0);
+      // Narrow, visible vertical ladder resting on the trunk; side rails and
+      // stand-offs are visual only so they cannot create invisible collision
+      // walls along the canopy route. Rungs mirror the climbable treads.
+      const ladderX=x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
+      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX-FOREST_LADDER_X_HALF,6,0);
+      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX+FOREST_LADDER_X_HALF,6,0);
+      for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,0);
+      for(let y=1.2;y<11;y+=2.6)for(const sx of [-1,1]){
+        const bracket=new THREE.Mesh(new THREE.BoxGeometry(.46,.1,.1),ladderMetal);
+        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.3,y,0);this.scene.add(bracket);
+      }
       // Leave the east/west deck edges open for the canopy bridge; a full
       // torus used to intersect the bridge and flicker at both connections.
       // Large high boughs frame the platform but never occlude a
@@ -2195,6 +2267,61 @@ export class FPSEngine {
       }
       const crown=new THREE.Mesh(new THREE.ConeGeometry(9.4,9,11),leafC);
       place(crown,x,28.5,0);
+    }
+    // Canopy waypoint trees: solid trunks (FOREST_TREE_TRUNKS), hatched decks
+    // and ladders (shared collision), rendered crowns and a boulder or two of
+    // cover on each deck (FOREST_CANOPY_TREE_COVER). Bridges meet their rims.
+    for(const cover of FOREST_CANOPY_TREE_COVER){
+      const boulder=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),stone);
+      boulder.scale.set(cover.size[0]*1.05,cover.size[1]*.95,cover.size[2]*1.05);
+      boulder.rotation.y=cover.pos[0]*.21;boulder.rotation.z=.1;
+      place(boulder,cover.pos[0],cover.pos[1],cover.pos[2]);
+      const lichen=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),moss);
+      lichen.scale.set(cover.size[0]*.7,cover.size[1]*.25,cover.size[2]*.7);
+      place(lichen,cover.pos[0],cover.pos[1]+cover.size[1]*.8,cover.pos[2]);
+    }
+    for(const tree of FOREST_CANOPY_TREES){
+      const trunkH=11.52,r=tree.trunkRadius;
+      place(new THREE.Mesh(new THREE.CylinderGeometry(r+.1,r+.45,trunkH,12),bark),tree.x,trunkH/2,tree.z);
+      place(new THREE.Mesh(deckShape(tree),barkLight),0,0,0);
+      // Low rim rail posts read as a treehouse edge. They stay out of the
+      // hatch and out of every bridge lane that meets the rim.
+      const hatch=forestTreeHatch(tree);
+      for(let i=0;i<12;i++){
+        const angle=i*Math.PI*2/12+.26;
+        const px=tree.x+Math.cos(angle)*(tree.deckRadius-.35),pz=tree.z+Math.sin(angle)*(tree.deckRadius-.35);
+        if(Math.hypot(px-hatch.x,pz-hatch.z)<2.0)continue;
+        if(FOREST_CANOPY_BRIDGES.some(b=>Math.abs(px-b.pos[0])<b.size[0]+.3&&Math.abs(pz-b.pos[2])<b.size[2]+.3))continue;
+        place(new THREE.Mesh(new THREE.BoxGeometry(.14,.9,.14),barkLight),px,12.45,pz);
+        place(new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.1),barkLight),px,12.9,pz);
+      }
+      const ladderX=tree.x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
+      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX-FOREST_LADDER_X_HALF,6,tree.z);
+      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX+FOREST_LADDER_X_HALF,6,tree.z);
+      for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,tree.z);
+      for(let y=1.2;y<11;y+=2.6)for(const sx of [-1,1]){
+        const bracket=new THREE.Mesh(new THREE.BoxGeometry(.4,.1,.1),ladderMetal);
+        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.25,y,tree.z);this.scene.add(bracket);
+      }
+      // Boughs and a broad crown lift the foliage above the deck fight.
+      for(let i=0;i<8;i++){
+        const angle=i*Math.PI/4+.2;
+        const canopy=new THREE.Mesh(new THREE.IcosahedronGeometry(2.6+(i%3)*.35,1),i%2?leafB:leafA);
+        place(canopy,tree.x+Math.cos(angle)*8.2,20.5+(i%3)*.7,tree.z+Math.sin(angle)*8.2);
+      }
+      place(new THREE.Mesh(new THREE.CylinderGeometry(.35,.8,7.4,10),bark),tree.x,15.2,tree.z);
+      for(const branchIndex of [0,2,4,6]){
+        const angle=branchIndex*Math.PI/4+.2;
+        const x2=tree.x+Math.cos(angle)*8.2,z2=tree.z+Math.sin(angle)*8.2;
+        const start=new THREE.Vector3(tree.x,15.2,tree.z),end=new THREE.Vector3(x2,20.5+(branchIndex%3)*.7,z2);
+        const direction=end.clone().sub(start);
+        const branch=new THREE.Mesh(new THREE.CylinderGeometry(.22,.5,direction.length(),8),bark);
+        branch.position.copy(start.add(end).multiplyScalar(.5));
+        branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
+        branch.castShadow=true;this.scene.add(branch);
+      }
+      const crown=new THREE.Mesh(new THREE.ConeGeometry(5.6,6.5,10),leafC);
+      place(crown,tree.x,22.6,tree.z);
     }
   }
 
@@ -2895,14 +3022,15 @@ export class FPSEngine {
         // Individual interiors have distinct floor materials, shop displays,
         // wall treatments and purpose-specific visual props. All SOLID items
         // come from cityInteriorFixtures and share collision with the server.
-        const interiorFloor=new THREE.MeshStandardMaterial({color:
-          ["cafe","bakery","diner"].includes(use)?0x8d715b:
-          ["house","apartments","hotel"].includes(use)?0x746655:
-          ["clinic","gym"].includes(use)?0x91a1a2:
-          ["florist","gallery"].includes(use)?0x777a66:
-          ["workshop","supermarket"].includes(use)?0x54585a:
-          use==="church"?0x756047:0x69727b,
-          roughness:["clinic","supermarket"].includes(use)?.52:.88});
+        // Interior floors are real surfaces, not flat colour: timber boards for
+        // homes and hospitality, glazed pavers for shops/clinics, sealed concrete
+        // for workshops. World UVs keep the board scale identical in every lot.
+        const timberFloor=["cafe","bakery","diner","house","apartments","hotel","library","florist"].includes(use);
+        const stoneFloor=["clinic","gym","supermarket","office","church","gallery"].includes(use);
+        const floorPattern:SurfaceRecipe["pattern"]=timberFloor?"planks":stoneFloor?"pavers":"concrete";
+        const floorTint=timberFloor?(daylight?0xb08a66:0x8d715b):stoneFloor?(daylight?0xc9c2b2:0x8e9496):0x5d6164;
+        const interiorFloor=this.propSurface("interior-floor:"+use+":"+(daylight?"day":"night"),floorTint,
+          {pattern:floorPattern,tileSize:timberFloor?2.4:2.8,roughness:stoneFloor?.6:.88});
         cube(group,interiorFloor,0,.035,0,w-.9,.07,d-.9);
         if(["house","apartments","hotel","library"].includes(use)){
           cube(group,fabric,-w*.23,.08,-d*.35,Math.min(4.6,w*.33),.045,Math.min(3.6,d*.27));
@@ -3209,15 +3337,101 @@ export class FPSEngine {
           cube(group,moss,0,h*.83,0,w*.86,.08,d*.12);
         }
       }else if(p.kind==="container"){
-        const paint=p.color?new THREE.MeshStandardMaterial({color:p.color,roughness:.75,metalness:.25}):stone;
-        const containerMesh=cube(group,paint,0,h/2,0,w,h,d);
-        if(p.tilt)containerMesh.rotation.z=p.tilt;
-        // Removed intersecting corrugation overlay geometry to eliminate flickering.
-      }else if(p.kind==="ladder"){const metal=new THREE.MeshStandardMaterial({color:0x78828b,metalness:.68,roughness:.45});const rail=(p.w??1.2)*.42;cube(group,metal,-rail,h/2,0,.08,h,.09);cube(group,metal,rail,h/2,0,.08,h,.09);const count=Math.ceil(h/.42),rise=h/count;for(let i=0;i<count;i++)cube(group,trim,0,(i+1)*rise-.07,0,(p.w??1.2)*.84,.14,(p.d??.16));for(let y=3;y<h-1;y+=3){const hoop=new THREE.Mesh(new THREE.TorusGeometry((p.w??1.2)*.78,.045,6,16),metal);hoop.position.y=y;hoop.rotation.x=Math.PI/2;group.add(hoop);}
+        // Painted steel body over a corrugated-metal surface: corner posts, top
+        // and bottom rails, two door leaves with lock bars and handles, pressed
+        // side rails, fork pockets and rust runs below the top rail. Every
+        // part is slightly proud of or inside the body, and the physics proxy
+        // is no longer drawn, so no two faces share a plane (the old flicker).
+        const hex=p.color?Number.parseInt(p.color.slice(1),16):0xb74137;
+        const paint=this.propSurface("container:"+hex.toString(16),hex,{pattern:"metal",tileSize:2.4,roughness:.72});
+        const steel=new THREE.MeshStandardMaterial({color:0x4b5057,roughness:.55,metalness:.5});
+        const rust=new THREE.MeshStandardMaterial({color:0x6b3a22,roughness:.95});
+        const body=new THREE.Group();group.add(body);
+        cube(body,paint,0,h/2,0,w-.12,h-.12,d-.12);
+        for(const sx of [-1,1])for(const sz of [-1,1])cube(body,steel,sx*(w/2-.12),h/2,sz*(d/2-.12),.26,h,.26);
+        for(const y of [.09,h-.09])for(const sz of [-1,1])cube(body,steel,0,y,sz*(d/2-.06),w,.18,.14);
+        for(const y of [.09,h-.09])for(const sx of [-1,1])cube(body,steel,sx*(w/2-.06),y,0,.14,.18,d);
+        // Door end (local +x): leaves, hinge rods and four locking bars.
+        const doorX=w/2-.02;
+        for(const sz of [-1,1]){
+          cube(body,paint,doorX,h/2,sz*(d/4-.02),.06,h-.36,d/2-.12);
+          cube(body,steel,doorX+.03,h/2,sz*(d/2-.1),.05,h-.3,.07);
+          for(const bz of [-d*.3,-d*.11,d*.11,d*.3]){
+            cube(body,steel,doorX+.05,h/2,bz,.06,h-.5,.06);
+            cube(body,steel,doorX+.07,h*.42,bz,.1,.06,.3);
+          }
+        }
+        for(const sz of [-1,1])for(const y of [h*.3,h*.7])cube(body,paint,0,y,sz*(d/2-.03),w-.5,.1,.04);
+        for(const sz of [-1,1])cube(body,rust,sz*w*.18,.17,d/2-.1,.9,.26,.1);
+        for(let i=0;i<3;i++)cube(body,rust,-w*.3+i*w*.3,h*.78,d/2-.02,.12+i*.04,h*.36,.02);
+        if(p.tilt)body.rotation.z=p.tilt;
+      }else if(p.kind==="ladder"){
+        // Rungs match the climbable collision treads (propColliders) exactly in
+        // count and height; the rails and safety hoops are visual only. Stand-off
+        // brackets reach back to the host the ladder rests on (local -z).
+        const metal=new THREE.MeshStandardMaterial({color:0x78828b,metalness:.68,roughness:.45});
+        const width=p.w??1.2,rail=width*.42,count=Math.ceil(h/.42),rise=h/count,base=p.y??0;
+        cube(group,metal,-rail,base+h/2,0,.09,h,.09);cube(group,metal,rail,base+h/2,0,.09,h,.09);
+        for(let i=0;i<count;i++)cube(group,trim,0,base+(i+1)*rise-.07,0,width*.92,.12,.14);
+        for(let y=base+.9;y<base+h-.6;y+=2.6)for(const sx of [-1,1])cube(group,metal,sx*rail,y,-.2,.08,.08,.34);
+        for(let y=base+3;y<base+h-1;y+=3){const hoop=new THREE.Mesh(new THREE.TorusGeometry(width*.78,.045,6,16),metal);hoop.position.y=y;hoop.rotation.x=Math.PI/2;group.add(hoop);}
       }else if(p.kind==="crane"){
-        cube(group,masonry,0,h*1.3,0,1.4,h*2.6,1.4);
-        cube(group,trim,w*.15,h*2.55,0,w*.95,.65,.8);
-        cube(group,masonry,w*.55,h*1.9,0,.08,h*.85,.08);
+        // Lattice tower crane matching its shared collision: 13m mast, slew
+        // platform with cab and machinery house, counter-jib with counterweight,
+        // lattice boom with a hoist rope and hook block. The authored lookout
+        // deck and mast landing sit on the boom; the ladder rests on the mast.
+        const yellow=new THREE.MeshStandardMaterial({color:0xd7a21f,roughness:.6,metalness:.3});
+        const steel=new THREE.MeshStandardMaterial({color:0x5a6066,roughness:.5,metalness:.6});
+        const concrete=new THREE.MeshStandardMaterial({color:0x8b8a84,roughness:.95});
+        const mastH=h*2.6,boomHigh=h*2.55+.33,boomLow=h*2.55-.33;
+        const bar=(mat:THREE.Material,x1:number,y1:number,z1:number,x2:number,y2:number,z2:number,t=.1)=>{
+          const a=new THREE.Vector3(x1,y1,z1),b=new THREE.Vector3(x2,y2,z2),dir=b.clone().sub(a),len=dir.length();
+          const m=new THREE.Mesh(new THREE.BoxGeometry(t,len,t),mat);
+          m.position.copy(a).add(b).multiplyScalar(.5);
+          m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());group.add(m);return m;
+        };
+        const half=.62;
+        for(const sx of [-1,1])for(const sz of [-1,1])bar(steel,sx*half,0,sz*half,sx*half,mastH,sz*half,.16);
+        for(let level=0;level<=5;level++){
+          const y=level*mastH/5;
+          for(const sz of [-1,1])bar(yellow,-half,y,sz*half,half,y,sz*half,.09);
+          for(const sx of [-1,1])bar(yellow,sx,y,-half,sx,y,half,.09);
+          if(level<5){
+            const yn=(level+1)*mastH/5;
+            for(const sz of [-1,1]){bar(yellow,-half,y,sz*half,half,yn,sz*half,.07);bar(yellow,half,y,sz*half,-half,yn,sz*half,.07);}
+            for(const sx of [-1,1]){bar(yellow,sx,y,-half,sx,yn,half,.07);bar(yellow,sx,y,half,sx,yn,-half,.07);}
+          }
+        }
+        // Base plinth, slew ring, cab and machinery house.
+        cube(group,concrete,0,.25,0,2.4,.5,2.4);
+        cube(group,steel,0,mastH+.12,0,1.9,.24,1.9);
+        cube(group,yellow,1.35,mastH-1.05,-1.6,1.9,1.9,1.6);
+        cube(group,glass,1.35,mastH-.85,-2.42,1.5,.9,.08);
+        cube(group,glass,2.33,mastH-.85,-1.6,.08,.9,1.3);
+        cube(group,yellow,-3.1,mastH+.95,0,2.6,1.6,1.9);
+        cube(group,concrete,-8.4,boomLow-.55,0,1.5,2.1,2.4);
+        // Boom and counter-jib: bottom chords, top chord, diagonals, walk plate.
+        const boomStart=-w*.325,boomEnd=w*.625;
+        for(const sz of [-1,1])bar(yellow,boomStart,boomLow,sz*.36,boomEnd,boomLow,sz*.36,.11);
+        bar(yellow,boomStart,boomHigh,0,boomEnd,boomHigh,0,.11);
+        for(const s of [-1,1])bar(yellow,boomStart,boomLow,s*.36,boomStart,boomHigh,0,.08);
+        for(let x=boomStart;x<boomEnd-.2;x+=1.6){
+          bar(yellow,x,boomLow,.36,Math.min(x+1.6,boomEnd),boomHigh,0,.07);
+          bar(yellow,x,boomLow,-.36,Math.min(x+1.6,boomEnd),boomHigh,0,.07);
+          bar(steel,x,boomLow,-.36,x,boomLow,.36,.06);
+        }
+        // Walk plate: its top face is the boom's collision top.
+        cube(group,steel,(boomStart+boomEnd)/2,boomHigh-.03,0,boomEnd-boomStart,.06,.72);
+        // Hoist rope and hook block share the thin collision column.
+        const ropeX=w*.55;
+        cube(group,steel,ropeX,(boomLow+h*1.05)/2,0,.06,boomLow-h*1.05,.06);
+        cube(group,yellow,ropeX,h*1.05-.35,0,.5,.7,.42);
+        const hook=new THREE.Mesh(new THREE.TorusGeometry(.2,.06,6,12,Math.PI*1.4),steel);
+        hook.position.set(ropeX,h*1.05-.85,0);group.add(hook);
+        // Tower top (A-frame) and pendant ropes.
+        cube(group,yellow,0,mastH+1.5,0,.2,3.0,.2);
+        bar(steel,0,mastH+3,0,boomEnd-1,boomHigh,0,.05);
+        bar(steel,0,mastH+3,0,boomStart+1,boomHigh,0,.05);
       }else if(p.kind==="antenna"){
         cube(group,stone,0,h/2,0,.35,h,.35);
         cube(group,trim,0,h*.75,0,5,.22,.22);
@@ -13977,7 +14191,8 @@ export class FPSEngine {
         ?this.environmentTime-this.floodgateBreachAt:null,this.map.cover);
     const baseSpeed = MOVEMENT.walk * ctfCarrierWeaponSpeed(this.eff.moveSpeed,carryingFlag) * speedMul * sludgeMovementFactor([this.pos.x,this.pos.y,this.pos.z],this.opts.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * water.speedMultiplier;
     // Footstep SFX: every ~320ms while running on ground. Louder/faster when sprinting.
-    if (this.onGround && move.lengthSq() > 0.1) {
+    // Ladder climbing is silent: there is no footfall to report to nearby bots.
+    if (this.onGround && move.lengthSq() > 0.1 && !this.climbingLadder) {
       const stepInterval = this.sprinting ? 260 : 360;
       if (performance.now() - this.lastFootstepAt > stepInterval) {
         this.lastFootstepAt = performance.now();
@@ -14031,6 +14246,19 @@ export class FPSEngine {
     this.vel.y -= MOVEMENT.gravity * orbitalGravity(this.map,
       reaperMovement?this.weaponId:undefined) * dt;
 
+    // ---- Ladders ----
+    // Touching a ladder suspends gravity: W climbs, S descends, no input holds.
+    // The rungs themselves never block, so the climber hugs the ladder's wall.
+    // A fresh jump press wins over the ladder so the player can bail off it.
+    this.climbingLadder = false;
+    if (this.alive && !this.mechActive && !wantJump) {
+      const ladder = ladderAt(this.coverNear(this.pos.x, this.pos.z, 1.5), this.pos.x, this.pos.z, this.pos.y, PLAYER_RADIUS);
+      if (ladder) {
+        this.climbingLadder = true;
+        this.vel.y = Math.max(-1, Math.min(1, forwardAmt)) * LADDER_CLIMB_SPEED;
+      }
+    }
+
     const oldPos=this.pos.clone();
     const next = this.pos.clone();
     next.x += this.vel.x * dt;
@@ -14056,7 +14284,7 @@ export class FPSEngine {
     // Stop rising into the underside of a floor before resolving side contact.
     if (next.y > this.pos.y) {
       for (const cov of nearbyCover) {
-        if (cov.kind === "accent") continue;
+        if (cov.kind === "accent" || cov.ladder) continue;
         const underside = cov.pos[1] - cov.size[1];
         if (this.pos.y + PLAYER_HEIGHT > underside || next.y + PLAYER_HEIGHT <= underside) continue;
         if (Math.abs(next.x - cov.pos[0]) >= cov.size[0] + r ||
@@ -14066,6 +14294,8 @@ export class FPSEngine {
       }
     }
     for (const cov of nearbyCover) {
+      // Ladder rungs are a climb volume, not a wall: holding W climbs them.
+      if (cov.ladder) continue;
       const cx = cov.pos[0], cz = cov.pos[2];
       const hx = cov.size[0], hz = cov.size[2];
       const minY = cov.pos[1] - cov.size[1], maxY = cov.pos[1] + cov.size[1];
@@ -14106,6 +14336,9 @@ export class FPSEngine {
       // falling or jumping — check if still above ground
       this.onGround = false;
     }
+    // Hanging on a ladder counts as grounded: sprint stamina, buffered jumps and
+    // weapon sway all behave as if the player were standing, not airborne.
+    if (this.climbingLadder) this.onGround = true;
     // also keep arena floor as minimum
     if (next.y < 0) { next.y = 0; this.vel.y = 0; this.onGround = true; }
     this.pos.copy(next);
@@ -16141,13 +16374,15 @@ export class FPSEngine {
     this.explosionEffects?.dispose();
     this.worldLightBudget?.dispose();
     if(this.gardenMaterial){
-      this.gardenMaterial.map?.dispose();
+      this.gardenMaterial.map?.dispose();this.gardenMaterial.bumpMap?.dispose();
       this.gardenMaterial.dispose();
       this.gardenMaterial=null;
     }
+    for(const m of this.propSurfaceMaterials.values()){m.map?.dispose();m.bumpMap?.dispose();m.dispose();}
+    this.propSurfaceMaterials.clear();
     if(this.surfaceMaterials){
       for(const m of Object.values(this.surfaceMaterials)){
-        m.map?.dispose();
+        m.map?.dispose();m.bumpMap?.dispose();
         m.dispose();
       }
       this.surfaceMaterials=null;

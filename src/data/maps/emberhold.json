@@ -5184,28 +5184,28 @@
     "surfaces": {
       "floor": {
         "pattern": "pavers",
-        "tileSize": 7,
-        "roughness": 0.99
+        "tileSize": 5,
+        "roughness": 0.98
       },
       "wall": {
         "pattern": "stone",
-        "tileSize": 7,
-        "roughness": 0.98
+        "tileSize": 4,
+        "roughness": 0.97
       },
       "cover": {
-        "pattern": "brick",
-        "tileSize": 7,
+        "pattern": "stone",
+        "tileSize": 3.5,
         "roughness": 0.94
       },
       "platform": {
         "pattern": "pavers",
-        "tileSize": 6,
+        "tileSize": 4,
         "roughness": 0.94
       },
       "stair": {
         "pattern": "stone",
-        "tileSize": 4,
-        "roughness": 0.97
+        "tileSize": 2.5,
+        "roughness": 0.96
       }
     }
   }

@@ -496,9 +496,20 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       continue;
     }
     const h=p.h??(p.kind==="shop"?7:3);
-    if(p.kind==="ladder"){const count=Math.ceil(h/.42),rise=h/count,width=p.w??1.2,depth=p.d??.16;for(let i=0;i<count;i++)result.push({kind:"stair",pos:[p.x,(i+1)*rise-.07,p.z],size:[width/2,.07,depth/2]});continue;}
+    if(p.kind==="ladder"){
+      // Climbable rungs: flagged so the client climbs at LADDER_CLIMB_SPEED and
+      // bots/bullets treat them as empty air. A quarter-turn swaps the rung
+      // footprint so the ladder can rest against any face of its host.
+      const quarter=(((p.turns??0)%4)+4)%4,odd=quarter%2===1;
+      const count=Math.ceil(h/.42),rise=h/count,width=p.w??1.2,depth=Math.max(.16,p.d??.16),base=p.y??0;
+      const halfX=odd?depth/2:width/2,halfZ=odd?width/2:depth/2;
+      for(let i=0;i<count;i++)result.push({kind:"stair",ladder:true,pos:[p.x,base+(i+1)*rise-.07,p.z],size:[halfX,.07,halfZ]});
+      continue;
+    }
     if(p.kind==="container"&&p.tilt){const count=Math.ceil(h/.42),rise=h/count,stepDepth=(p.w??8)/count;for(let i=0;i<count;i++){const top=(i+1)*rise;result.push({kind:"stair",pos:[p.x-(p.w??8)/2+(i+.5)*stepDepth,top/2,p.z],size:[stepDepth/2,top/2,(p.d??7)/2],material:"reinforced"});}continue;}
-    if(p.kind==="crane"){const cw=p.w??29;result.push({kind:"solid",pos:[p.x,h*1.3,p.z],size:[.7,h*1.3,.7]});result.push({kind:"solid",pos:[p.x+cw*.55,h*1.9,p.z],size:[.12,h*.85,.12]});result.push({kind:"solid",pos:[p.x+cw*.15,h*2.55,p.z],size:[cw*.95/2,.33,.4]});continue;}
+    // Tower crane: lattice mast, boom and the hoist rope column. The rope spans
+    // the hook block to the boom's underside exactly like the rendered model.
+    if(p.kind==="crane"){const cw=p.w??29;result.push({kind:"solid",pos:[p.x,h*1.3,p.z],size:[.7,h*1.3,.7]});result.push({kind:"solid",pos:[p.x+cw*.55,h*1.767,p.z],size:[.12,h*.717,.12]});result.push({kind:"solid",pos:[p.x+cw*.15,h*2.55,p.z],size:[cw*.95/2,.33,.4]});continue;}
     let size:Vec3|null=null;
     if(p.kind==="tree")size=[0.45,Math.min(3,h)/2,0.45];
     if(p.kind==="rock")size=[(p.w??4)/2,h*.38,(p.d??3)/2];
@@ -522,6 +533,12 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       if(!alreadyAuthored)result.push({kind:"cover",pos:[p.x,(p.y??0)+h/2,p.z],
         size:[(p.w??7)/2,h/2,(p.d??6)/2],material:"light_cover",
         ballisticId:mapPropBallisticId(p)});
+      continue;
+    }
+    if(p.kind==="dock"){
+      // Raised timber deck: the collider is the visible plank body (top .78),
+      // not the authored sign height; mooring posts remain visual.
+      result.push({kind:"cover",pos:[p.x,.39,p.z],size:[(p.w??8)/2,.39,(p.d??7)/2],material:"reinforced"});
       continue;
     }
     if(p.kind==="sarcophagus"){

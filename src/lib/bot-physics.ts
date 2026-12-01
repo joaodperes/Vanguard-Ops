@@ -13,7 +13,8 @@ const EPS = 1e-4;
 function blocksAtHeight(c: CoverBox, feetY: number): boolean {
   // Stairs are real solid boxes. Only the *next reachable step* may be crossed.
   // Ignoring all stair boxes let bots walk through tall risers and foundations.
-  if (c.kind === "accent") return false;
+  // Ladder rungs are a climb volume, not a solid: bots route via stairs instead.
+  if (c.kind === "accent" || c.ladder) return false;
   const bottom = c.pos[1] - c.size[1];
   const top = c.pos[1] + c.size[1];
   if (feetY >= top - 0.04 || feetY + PLAYER_HEIGHT <= bottom) return false;
@@ -23,7 +24,7 @@ function blocksAtHeight(c: CoverBox, feetY: number): boolean {
 export function botGroundHeight(cover: CoverBox[], x: number, z: number, feetY: number): number {
   let ground = 0;
   for (const c of cover) {
-    if (c.kind === "accent") continue;
+    if (c.kind === "accent" || c.ladder) continue;
     const top = c.pos[1] + c.size[1];
     if (top <= ground || top > feetY + BOT_STEP_HEIGHT) continue;
     // Narrow stair treads can be shorter than the bot's capsule radius.
@@ -168,7 +169,7 @@ export function botAirStep(
   const next:Vec3=[target[0],from[1]+dy,target[2]];
   let hitCeiling=false;
   for(const c of cover){
-    if(c.kind==="accent")continue;
+    if(c.kind==="accent"||c.ladder)continue;
     const underside=c.pos[1]-c.size[1],top=c.pos[1]+c.size[1];
     const minX=c.pos[0]-c.size[0]-PLAYER_RADIUS,maxX=c.pos[0]+c.size[0]+PLAYER_RADIUS;
     const minZ=c.pos[2]-c.size[2]-PLAYER_RADIUS,maxZ=c.pos[2]+c.size[2]+PLAYER_RADIUS;
@@ -195,7 +196,7 @@ export function botAirStep(
 /** Ordinary tactical jumps must not hit low ceilings or start while airborne. */
 export function botHasJumpClearance(cover:CoverBox[],pos:Vec3):boolean {
   if(Math.abs(botGroundHeight(cover,pos[0],pos[2],pos[1])-pos[1])>.08)return false;
-  return !cover.some(c=>c.kind!=="accent"&&Math.abs(pos[0]-c.pos[0])<c.size[0]+PLAYER_RADIUS&&
+  return !cover.some(c=>c.kind!=="accent"&&!c.ladder&&Math.abs(pos[0]-c.pos[0])<c.size[0]+PLAYER_RADIUS&&
     Math.abs(pos[2]-c.pos[2])<c.size[2]+PLAYER_RADIUS&&
     c.pos[1]-c.size[1]>pos[1]+.1&&c.pos[1]-c.size[1]<pos[1]+PLAYER_HEIGHT+3.15);
 }
