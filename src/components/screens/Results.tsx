@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Trophy, RotateCcw, Home, Zap, Coins, TrendingUp, Star, Crown, Award, Target, Skull, Flame, Clock, Crosshair, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { weaponById, WEAPONS, WEAPON_SKINS, ATTACHMENTS, PLAYER_SKINS } from "@/lib/game-data";
-import { displayLabel, contentLabel } from "@/lib/display-labels";
+import { contentLabel } from "@/lib/display-labels";
 import { TEAM_IDENTITIES, teamIdentity } from "@/lib/team-identity";
 import { perkById } from "@/lib/perks";
 import { operationById, operationStars, operationStarCriteria, operationTimePerformance, formatOperationTime, nextOperation } from "@/lib/operations";
@@ -18,7 +18,7 @@ function unlockedGearLabel(id: string): string {
   if (WEAPON_SKINS.some(item => item.id === id)) return contentLabel("weaponSkin", id);
   if (ATTACHMENTS.some(item => item.id === id)) return contentLabel("attachment", id);
   if (PLAYER_SKINS.some(item => item.id === id)) return contentLabel("operatorSkin", id);
-  return displayLabel(id);
+  return contentLabel("weapon", id);
 }
 
 export function Results() {
@@ -279,7 +279,7 @@ export function Results() {
                   <div className="text-emerald-300 font-bold text-sm mb-2 flex items-center gap-2"><Zap className="w-4 h-4" /> New Perk Available</div>
                   <div className="flex flex-wrap gap-2">
                     {rewards.newUnlocks.perks.map((id: string) => <span key={id} className="text-xs border border-emerald-500/30 bg-emerald-500/10 text-emerald-200 rounded-md px-2 py-1">
-                      {perkById(id).name} · LVL {perkById(id).unlockLevel}
+                      {contentLabel("perk", id)} · LVL {perkById(id).unlockLevel}
                     </span>)}
                   </div>
                 </div>
@@ -289,7 +289,7 @@ export function Results() {
                   <div className="text-cyan-300 font-bold text-sm mb-2"><Crosshair className="w-4 h-4 inline mr-1" /> Now Available in the Armory</div>
                   <div className="flex flex-wrap gap-2">
                     {rewards.newUnlocks.purchasableWeapons.map((id: string) => <span key={id} className="text-xs border border-cyan-500/20 bg-cyan-500/10 text-cyan-100 rounded-md px-2 py-1">
-                      {weaponById(id).name} · {formatCredits(weaponById(id).unlockCost)} CR
+                      {contentLabel("weapon", id)} · {formatCredits(weaponById(id).unlockCost)} CR
                     </span>)}
                   </div>
                 </div>
