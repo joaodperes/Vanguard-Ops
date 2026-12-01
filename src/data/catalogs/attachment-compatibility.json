@@ -155,5 +155,14 @@
       "mag_rev_hollow",
       "mag_rev_light"
     ]
+  },
+  "rifle_burst": {
+    "barrel": [
+      "barrel_suppressor",
+      "barrel_compensator",
+      "barrel_muzzle_brake",
+      "barrel_heavy",
+      "barrel_hyperburst"
+    ]
   }
 }

@@ -22,7 +22,7 @@ import {wonderConeHit,seismicPulseHit,seismicPushPosition,ripperSegments,juggern
 import { syncFirstPersonCameraFov } from "./camera-projection";
 import { NvgScopePass, nvgScopeBlend } from "./nvg-scope-pass";
 import { coverPanels, coverPlacement, coverIdForBox, coverNextHp, coverExplosionDamage, coverBlastContact, DEPLOY_COVER_HP, DEPLOY_COVER_LIFETIME_MS, DEPLOY_COVER_PREFIX, type DeployedCover } from "./deployable-cover";
-import { rechargeTactical, spendTactical } from "./perks";
+import { rechargeTactical, spendTactical, tacticianRechargeProgress } from "./perks";
 import { SURVIVAL_BOT_WEAPONS, botPerkForMode, botPrimaryForMode, botWonderForMode, botSecondaryPrimary, botMovementPerkMultiplier, botAwarenessPerkMultiplier, botAttachmentsForMode, botActiveAttachments, botMagazineCapacity, emptyBotAttachments, type BotAttachmentMap } from "./bot-loadouts";
 import {addOperativeSkinDetails} from "./operative-appearance";
 import { captureThirdPersonDeathPose, applyThirdPersonDeathPose, resetThirdPersonDeathPose, type ThirdPersonDeathPoseStart } from "./third-person-death-pose";
@@ -40,7 +40,7 @@ import {buildWhiteoutSnow,updateWhiteoutSnow} from "./whiteout-weather";
 // ============================================================================
 import { clusterShots, clusterPositionAt, clusterDamage, clusterLifetime, CLUSTER_ID, CLUSTER_MAX_DAMAGE, type ClusterVolley } from "./cluster-grenades";
 import { RIOT_SHIELD_ID, RIOT_SHIELD_HP, RIOT_SHIELD_RECHARGE_MS, rayRiotShield, damageRiotShield, shieldBlocksFire, hitRiotShield, tickRiotShield, accelerateRiotShield, riotShieldCooldownMs, riotBashProfile, RIOT_BASH_KNOCKBACK } from "./riot-shield";
-import { usesWonderCharges, heatVentDurationMs } from "./game-data";
+import { usesWonderCharges, heatVentDurationMs, heatConversionReloadIsVent } from "./game-data";
 import { createRiotShieldModel, applyRiotShieldDamageVisual } from "./riot-shield-model";
 import { shieldPanel } from "./riot-shield";
 import * as THREE from "three";
@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
@@ -81,7 +81,7 @@ import { rayCombatantHit } from "./combat-hitboxes";
 import { selectBodyPenetrationHits, type BodyRayContact } from "./body-penetration";
 import { resolveMaterialPenetrationShot, traceCoverPenetration } from "./cover-penetration";
 import { authoredBallisticCover, applyConfirmedCoverImpact, coverMaxIntegrity, damageBallisticCoverOnShot, damageBallisticCoverFromExplosion, reconcileBallisticCover } from "./material-cover-damage";
-import type { MaterialCoverImpact } from "./game-protocol";
+import type { MaterialCoverImpact, GunGameAttachmentKits } from "./game-protocol";
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
 import { meleeSwingPose } from "./melee-styles";
 import { adsClearance } from "./viewmodel-clearance";
@@ -96,7 +96,7 @@ import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier
 import { calculateThrowPath, type ThrowPath } from "@/lib/throw-trajectory";
 import { weaponLaserRay } from "./weapon-laser";
 import { sampleReloadMotion, sampleDeployMotion, sampleWeaponSwapMotion, sampleRiotShieldSwapMotion, WEAPON_SWAP_VISUAL_MS, WEAPON_SWAP_HANDOFF, reloadMotionFor, equipmentMotionFor, deployDurationMs, supportHandRestMode, supportActionWeight, usesCompactSupportArm, supportElbowPosition, animatedSupportArm, calibratedSupportArm, visualReloadRecoveryActive, supportArmFraming, usesLongSupportArm, SUPPORT_LONG_UPPER_ARM_LENGTH, SUPPORT_LONG_FOREARM_LENGTH, SUPPORT_UPPER_ARM_LENGTH, SUPPORT_FOREARM_LENGTH, SUPPORT_SIDEARM_UPPER_LENGTH, SUPPORT_SIDEARM_FOREARM_LENGTH, type DeployMotion, type ReloadMotion, type ActionPose, type ShellReloadSequence } from "@/lib/first-person-animation";
-import { buildGunGameWeapons, canCompleteGunGame, gunGameMeleeShortcutWeapon } from "@/lib/gun-game";
+import { buildGunGameWeapons, buildGunGameAttachments, canCompleteGunGame, gunGameMeleeShortcutWeapon } from "@/lib/gun-game";
 import { chooseBotPatrolPoint, botPatrolDistance } from "@/lib/bot-patrol";
 import { botNextWaypoint, botHighGroundWaypoint, botEntersHazard, botMapRouteGoal } from "@/lib/bot-routing";
 import { BotRouteBudget, botRouteJitter } from "./bot-performance-budget";
@@ -267,6 +267,9 @@ export interface HudState {
   equipmentName?: string;
   equipmentCharges?: number;
   equipmentRechargeMs?: number;
+  /** 0..1 progress of the Tactician perk's next charge (0 when not recharging).
+   *  Drives the reloading pie around the tactical icon instead of a timer. */
+  equipmentRechargeProgress?: number;
   flashRemainingMs?: number;
   taserRemainingMs?: number;
   suppressionRemainingMs?: number;
@@ -359,7 +362,7 @@ export interface HudState {
   scoped: boolean;
   // Round 20h: Local player spawn protection (for first-person shield overlay).
   selfSpawnProtected?: boolean;
-  radar?: { size: number; playerX: number; playerZ: number; yaw: number; regions?: { x: number; z: number; w: number; h: number }[]; lava?: { x: number; z: number; w: number; h: number }[]; cover: { x: number; z: number; w: number; h: number }[]; markers: { id: string; x: number; z: number; kind: "ally" | "fire" }[]; hardpoint?: { x: number; z: number; nextX?: number; nextZ?: number } };
+  radar?: { size: number; playerX: number; playerZ: number; yaw: number; regions?: { x: number; z: number; w: number; h: number }[]; lava?: { x: number; z: number; w: number; h: number }[]; cover: { x: number; z: number; w: number; h: number }[]; markers: { id: string; x: number; z: number; kind: "ally" | "fire" }[]; hardpoint?: { x: number; z: number; nextX?: number; nextZ?: number; owner?: "red" | "blue" | "contested" | "neutral" } };
   // Dynamic crosshair spread: 0 = tight, 1 = max bloom. Driven by movement,
   // sprinting, jumping, firing — the HUD uses this to size the crosshair gap.
   spreadFactor: number;
@@ -745,6 +748,10 @@ function groundHeightAt(cover: CoverBox[], x: number, z: number, feetY: number, 
 
 type OfflineProximityMine = { pos: Vec3; mesh: THREE.Group; ownerId: string; ownerTeam: string };
 
+/** World-space hardpoint colours, matching TEAM_IDENTITIES (teal Alpha, violet
+ *  Bravo) with yellow reserved for neutral/contested. */
+export const HARDPOINT_OWNER_HEX = { alpha: 0x14b8a6, bravo: 0x8b5cf6, neutral: 0xfacc15 } as const;
+
 export class FPSEngine {
   private container: HTMLElement;
   private opts: EngineOptions;
@@ -996,6 +1003,15 @@ export class FPSEngine {
   private stormArcMeshes: {mesh:THREE.Mesh;born:number;life:number}[] = [];
   private localWonderSequence = 0;
   private lastShotAt = 0;
+  /** When a heat conversion's gauge topped out (see fireOneShot). Drives the
+   *  short, predictable auto-vent that rewards burst discipline. */
+  private heatOverheatedAt?: number;
+  /** Short white flash on the Hyperburst capacitor strip when a group resolves. */
+  private hyperburstFlashUntil = 0;
+  /** Server-paced Hardpoint objective seconds for the local player. */
+  private objectiveScoreSeconds = 0;
+
+
   // Burst-fire state: when a burst weapon's trigger is pulled, burstShotsLeft is
   // set to the burst count; the update loop drains it one shot per intra-burst
   // interval. burstEndsAt gates the NEXT allowed burst (between-burst delay).
@@ -1512,6 +1528,8 @@ export class FPSEngine {
   // (which includes the weaponId). In offline mode, it's resolved locally at
   // match start via resolveGungameWeaponsLocal().
   private gungameWeapons: string[] = GUN_GAME_PROGRESSION;
+  /** Match-wide Gun Game attachment kit, identical for every player. */
+  private gungameAttachments: Record<string, { sight: string|null; barrel: string|null; grip: string|null; magazine: string|null }> = {};
 
   // socket
   private socket: any = null;
@@ -1583,6 +1601,7 @@ export class FPSEngine {
       // also resolve locally so the initial weaponId is correct before the
       // first server message arrives.
       this.gungameWeapons = this.resolveGungameWeaponsLocal();
+      this.gungameAttachments = this.resolveGungameAttachmentsLocal(this.gungameWeapons);
       this.weaponId = this.gungameWeapons[0];
       this.gungameIndex = 0;
     }
@@ -2441,6 +2460,8 @@ export class FPSEngine {
     if(this.opts.mode==="ctf")this.dropOfflineCtfCarrier(victim.id,[...victim.pos] as Vec3);
     if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")victim.score=victim.kills;
     attacker.kills+=1;
+    // Hardpoint score is time on the point, never a kill tally. Kills still
+    // count as kills everywhere, but the stand-alone standings stay objective-first.
     if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")attacker.score=attacker.kills;
     if(this.opts.mode==="killconfirmed")this.dropLocalKillConfirmedTag(victim.id,victim.team,victim.pos);
     if(this.opts.mode==="tdm")this.teamScores[attacker.team as "red"|"blue"]+=1;
@@ -2582,12 +2603,19 @@ export class FPSEngine {
       return;
     }
     this.ensureHardpointZoneMarkers();
+    // Ownership is colour, not decoration: teal = your team, violet = the
+    // enemy, yellow = neutral/contested. The outgoing point keeps its owner
+    // colour during a transition and the incoming point previews in amber.
+    const owner=this.hardpointState.owner;
+    // Alpha (protocol "red") is the teal team, Bravo (protocol "blue") is the
+    // violet team, and neutral/contested reads yellow.
+    const ownerColor=owner==="red"?HARDPOINT_OWNER_HEX.alpha
+      :owner==="blue"?HARDPOINT_OWNER_HEX.bravo:HARDPOINT_OWNER_HEX.neutral;
     this.hardpointZoneMarkers.forEach((marker,index)=>{
       const isCurrent=index===this.hardpointState!.activeIndex;
       const isNext=this.hardpointState!.phase==="transition"&&index===this.hardpointState!.nextIndex;
       marker.visible=isCurrent||isNext;
-      // Keep the outgoing point cyan while the incoming point previews in amber.
-      const color=isNext?0xfbbf24:0x38bdf8;
+      const color=isNext?0xfbbf24:ownerColor;
       marker.traverse(child=>{
         if(child instanceof THREE.Mesh && child.material instanceof THREE.MeshBasicMaterial){
           child.material.color.setHex(color);
@@ -4483,7 +4511,15 @@ export class FPSEngine {
     }else if(hardware.weaponId==="barrel_smoke_launcher"){
       status.color.setHex(mode?0xcfd6de:0x64748b);
     }else if(hardware.weaponId==="barrel_hyperburst"){
-      status.color.setHex(this.burstShotsLeft>0?0xf0abfc:0x2dd4bf);
+      // The capacitor strip discharges pink while the group is firing and
+      // flashes white for 90 ms on the shot that RESOLVES a burst, so the
+      // conversion's whole effect (one fast, grouped volley) is visible on the
+      // gun even against a distant wall where tracers are easy to miss.
+      const discharging=this.burstShotsLeft>0;
+      const flash=now<this.hyperburstFlashUntil;
+      status.color.setHex(flash?0xffffff:discharging?0xf0abfc:0x2dd4bf);
+      if(hardware.statusLight)
+        hardware.statusLight.intensity=flash?2.4:discharging?0.9:0;
     }
   }
 
@@ -4979,10 +5015,17 @@ export class FPSEngine {
     const now=performance.now();
     // 0 = ordinary firing grip, 1 = full reload pose. A raised sight drives the
     // target to 0 so the reload animation stops instead of fighting the ADS.
+    //
+    // The pose is a WEIGHTED blend in both directions. It used to snap to 1 on
+    // the first reloading frame (weight target === 1 applied the whole pose
+    // instantly), which read as the weapon kicking itself up several degrees the
+    // instant R was pressed. Approach and release now share one time-based
+    // ramp: ~0.11 s in, ~0.16 s out. No gameplay timing changes.
     const reloadPoseWeightTarget = !this.reloading || this.aiming || this.manualAiming ? 0 : 1;
-    this.reloadPoseWeight += (reloadPoseWeightTarget - this.reloadPoseWeight) *
-      (reloadPoseWeightTarget === 0 ? 0.35 : 1);
+    const reloadPoseRate = reloadPoseWeightTarget === 0 ? 0.22 : 0.30;
+    this.reloadPoseWeight += (reloadPoseWeightTarget - this.reloadPoseWeight) * reloadPoseRate;
     if (this.reloadPoseWeight < 0.002) this.reloadPoseWeight = 0;
+    if (this.reloadPoseWeight > 0.998) this.reloadPoseWeight = 1;
 
     if (this.equipmentAction) {
       const a=this.equipmentAction;
@@ -4999,12 +5042,13 @@ export class FPSEngine {
       // feeding shells, so the hand detaches from the grip during the interruption.
       const pose=sampleReloadMotion((now-actionStart)/Math.max(1,actionDuration),
         style,this.fpShellContacts??undefined,this.shellSequenceFor(style));
-      // A single constant dip (not the animated pose) after an ADS interruption:
-      // the gun stays in the firing grip while the support hand finishes.
-      if(this.reloadPoseWeight>=1){
-        reloadDipY=pose.dip;reloadPitch=pose.pitch;reloadRoll=pose.roll;
-        hideFixedMagazine=pose.hideFixedMagazine;
-      }
+      // The pose ramps in and out with the weight, so the weapon eases into the
+      // reload stance instead of jumping into it. While ADS interrupts the
+      // reload the weight drains to 0 and the gun stays in the firing grip while
+      // the support hand finishes.
+      const w=this.reloadPoseWeight;
+      reloadDipY=pose.dip*w;reloadPitch=pose.pitch*w;reloadRoll=pose.roll*w;
+      hideFixedMagazine=pose.hideFixedMagazine&&w>=1;
     }
 
     // Weapon-specific strike: stabbing, vertical chopping, horizontal axe,
@@ -5027,11 +5071,24 @@ export class FPSEngine {
       }else this.meleeSwingAt=0;
     }
 
+    // Cosmetic firing kick on the model itself.
+    //
+    // While the sights are up, the weapon pivots around the grip, so ANY model
+    // pitch throws the muzzle up through the optic and the player's own sight
+    // picture (worse on long receivers, where the muzzle is far from the
+    // pivot). Gameplay recoil is untouched — this only damps the rigid-body
+    // model motion so the reticle stays readable: 22% for every aimed weapon,
+    // 34% for the compact automatics that previously read as a "punch".
+    const adsViewmodelPitchFactor = !this.aiming ? 1 :
+      ["smg","pdw","assault","lmg"].includes(wDef.category) ? 0.34 : 0.22;
+    // Rearward kick is damped the same way while aiming: it walks the model
+    // toward the lens, which is what makes the optic swell into the screen.
+    const adsViewmodelTravelFactor = this.aiming ? 0.45 : 1;
     // Apply the offset (+ recoil kick-back + reload dip + sprint sway) to each viewmodel part.
     // Parts are direct children of the camera, so their local position is camera-local.
     const ox = this.vmOffset.x + meleeSwingX;
     const oy = this.vmOffset.y + reloadDipY + meleeSwingY;
-    const oz = this.vmOffset.z + this.vmRecoilZ + meleeSwingZ;
+    const oz = this.vmOffset.z + this.vmRecoilZ * adsViewmodelTravelFactor + meleeSwingZ;
     // ---- Rigid pivot rotation ----
     // The weapon should rotate as a single rigid body around the grip (the player's
     // right hand). Previously each part rotated around its OWN local origin, which
@@ -5060,11 +5117,6 @@ export class FPSEngine {
       this.ammoInMag>0 && !this.matchEnded;
     const fanAnim=fanHammerAnimating && !this.controls.reducedMotion ? Math.sin(now*.036)*.12 : 0;
     const fanRoll=fanHammerAnimating && !this.controls.reducedMotion ? Math.sin(now*.036+Math.PI/2)*.07 : 0;
-    // Keep the weapon's vertical firing kick readable, but stop its full
-    // viewmodel pitch from sweeping the sight picture on compact automatics.
-    // Camera/gameplay recoil is unchanged; this only damps the cosmetic model.
-    const adsViewmodelPitchFactor = this.aiming &&
-      ["smg","pdw","assault","lmg"].includes(wDef.category) ? 0.62 : 1;
     const totalRotX = reloadPitch + this.vmRecoilPitch * adsViewmodelPitchFactor + sprintPitch + meleeSwingPitch + swapPitch + meleeHoldPitch + fanAnim +
       (tasered?0.035*Math.sin(twitchTime*24.5):0);
     const totalRotZ = reloadRoll + sprintRoll + meleeSwingRoll + swapRoll + fanRoll +
@@ -6833,22 +6885,16 @@ export class FPSEngine {
     const atts=this.getCurrentAttachments();
     return ["grip_fan_hammer","barrel_mgl_falcon","barrel_smoke_launcher","grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
   }
+  /** Touch/controller action wording only. The HUD never prints the generic
+   * "Special Action" or "Alt Fire": the V cluster shows the gear glyph and, for
+   * alt-fire launchers, which round is loaded. Same check re-runs every frame,
+   * so equip/swap/touch layout stay aligned. */
   specialActionLabel():string|null{
     const id=this.currentSpecialActionAttachment();
     if(id==="grip_fan_hammer")return "Fan the Hammer";
-    if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher")return "Alt Fire";
+    if(id==="barrel_mgl_falcon")return "Grenade";
+    if(id==="barrel_smoke_launcher")return "Smoke";
     if(id==="grip_bayonet_charge")return "Bayonet Charge";
-    return null;
-  }
-  /** Fire-mode hint for the V cluster. The catalog "Special" tag is an Armory
-   * label only, so this never falls back to the bare word "Special" in combat. */
-  /** Short fire-mode word used as the cluster label fallback. */
-  private specialHudLabel():string|null{
-    const action=this.currentSpecialActionAttachment();
-    if(action==="grip_fan_hammer")return "Fan";
-    if(action==="barrel_mgl_falcon")return "Grenade";
-    if(action==="barrel_smoke_launcher")return "Smoke";
-    if(action==="grip_bayonet_charge")return "Bayonet";
     return null;
   }
   touchSpecialAction(){
@@ -6878,7 +6924,9 @@ export class FPSEngine {
     for(const [id,cloud] of this.specialSmokeVisuals){
       const remaining=cloud.expiresAt-now;
       if(remaining<=0){this.scene.remove(cloud.group);cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});this.specialSmokeVisuals.delete(id);continue;}
-      cloud.group.rotation.y+=.00012*Math.max(0,now-cloud.born);
+      // A smoke screen is furniture, not weather: keep it still so it reads as
+      // an opaque wall rather than a swirling effect that reveals shapes.
+      cloud.group.rotation.y+=.00002*Math.max(0,now-cloud.born);
       // Only the last 1.2s fades; the cloud stays near-opaque for its lifetime.
       const fade=Math.min(1,remaining/1200);
       cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){
@@ -6890,6 +6938,48 @@ export class FPSEngine {
   /** Dense smoke screen. Opaque, many-layered puffs fill the volume so the
    * cloud actually denies sightlines instead of reading as faint haze: the
    * old 13 sphere pass at 0.22 opacity was see-through from every angle. */
+  /**
+   * Automatic vent for a heat CONVERSION whose gauge topped out.
+   *
+   * The old behaviour locked the trigger at 100% and waited for the player to
+   * press R, which read as "the gun stopped for no reason". A conversion keeps
+   * a real belt, so it now vents by itself after a short pause — long enough
+   * that a disciplined burst that stops early never triggers it (the passive
+   * cool-down above resumes after HEAT_CONVERSION_COOL_DELAY_MS and empties the
+   * gauge on its own), and short enough that holding the trigger costs one beat
+   * rather than a manual reload.
+   */
+  private updateHeatConversionVent(now:number){
+    if (this.matchEnded || !this.alive || this.reloading) return;
+    if (this.heatOverheatedAt === undefined) return;
+    const weapon = weaponById(this.weaponId);
+    const heatConfig = effectiveHeatConfig(weapon, this.getCurrentAttachments());
+    if (!heatConfig) { this.heatOverheatedAt = undefined; return; }
+    // A pure heat cannon has no belt and no reload to play: its gauge is the
+    // magazine, so it simply cools.
+    if (weapon.special?.kind === "heat") { this.heatOverheatedAt = undefined; return; }
+    if (now - this.heatOverheatedAt < HEAT_CONVERSION_VENT_DELAY_MS) return;
+    const state = this.heatStates.get(this.weaponId);
+    if (state && !state.locked && state.heat < heatConfig.overheatAt * 0.9) {
+      this.heatOverheatedAt = undefined;
+      return; // cooled on its own inside the delay: nothing to vent
+    }
+    this.heatOverheatedAt = undefined;
+    if (this.equipmentAction || this.sprinting) return;
+    // Offline vents locally; online the same call emits the `auto` reload the
+    // server validates against its own heat state.
+    this.startReload(true);
+  }
+
+  /** True when a world position sits inside a live smoke volume. Smoke blocks
+   *  vision on screen, so it must also block the markers drawn over it. */
+  private insideSmoke(pos:Vec3){
+    for(const cloud of this.specialSmokeVisuals.values()){
+      const g=cloud.group.position;
+      if(Math.hypot(pos[0]-g.x,pos[1]+1.0-g.y,pos[2]-g.z)<cloud.radius)return true;
+    }
+    return false;
+  }
   private addSpecialSmoke(id:string,pos:Vec3,radius:number,expiresAt:number){
     if(this.specialSmokeVisuals.has(id))return;
     const group=new THREE.Group();
@@ -7101,7 +7191,10 @@ export class FPSEngine {
     this.specialFireMode=!this.specialFireMode;this.sound.play("swap",{volume:.28});
   }
   private getCurrentAttachments(): Record<AttachmentSlot, string | null> {
-    if (this.opts.mode === "gungame" || this.currentSlot==="wonder") return { sight: null, barrel: null, grip: null, magazine: null };
+    if (this.currentSlot==="wonder") return { sight: null, barrel: null, grip: null, magazine: null };
+    // Gun Game ignores the player's own kit and uses the shared per-match kit.
+    if (this.opts.mode === "gungame")
+      return this.gungameAttachments[this.weaponId] ?? { sight: null, barrel: null, grip: null, magazine: null };
     if (this.currentSlot === "secondary" && this.opts.loadout.secondaryAttachments) {
       return {
         sight: this.opts.loadout.secondaryAttachments.sight ?? null,
@@ -8345,6 +8438,16 @@ export class FPSEngine {
           }
         }
         this.teamScores = msg.teamScores;
+        // The server now owns objective scoring in Hardpoint: its snapshot
+        // `scores` carry time-on-point seconds for everyone, so mirror them onto
+        // the local combatants and keep the standings honest.
+        if(this.opts.mode==="hardpoint"&&msg.scores){
+          for(const [id,value] of Object.entries(msg.scores)){
+            if(id===this.selfId){this.objectiveScoreSeconds=value;continue;}
+            const c=this.combatants.get(id);
+            if(c&&!c.isBot)c.score=value;
+          }
+        }
         if(msg.hardpoint){
           const previous=this.hardpointState,next=msg.hardpoint;
           if(previous&&previous.owner!==next.owner){
@@ -8466,6 +8569,8 @@ export class FPSEngine {
         // or if the matchStarted broadcast was missed). This keeps all clients
         // on the same per-match progression.
         if (this.opts.mode === "gungame") {
+          const kitFromSnapshot = (msg as any).gungameAttachments as GunGameAttachmentKits | undefined;
+          if (kitFromSnapshot && Object.keys(kitFromSnapshot).length) this.gungameAttachments = kitFromSnapshot;
           const serverGw = (msg as any).gungameWeapons as string[] | undefined;
           if (serverGw && serverGw.length > 0) {
             // Only adopt if our list differs (avoids resetting mid-match).
@@ -9256,6 +9361,12 @@ export class FPSEngine {
           this.gungameWeapons = (serverWeapons && serverWeapons.length > 0)
             ? serverWeapons
             : this.resolveGungameWeaponsLocal();
+          // Pure offline matches resolve the very same kit locally so a local
+          // Gun Game behaves like an online one.
+          const kitFromServer = (msg as any).gungameAttachments as GunGameAttachmentKits | undefined;
+          this.gungameAttachments = (kitFromServer && Object.keys(kitFromServer).length)
+            ? kitFromServer
+            : this.resolveGungameAttachmentsLocal(this.gungameWeapons);
           this.gungameIndex = 0;
           this.weaponId = this.gungameWeapons[0];
           const w = weaponById(this.weaponId);
@@ -9626,6 +9737,7 @@ export class FPSEngine {
       const heat = effectiveHeatConfig(weaponById(id),heatAtts);
       if (heat) this.heatStates.set(id, coolHeat(state, heat, dt, now));
     }
+    this.updateHeatConversionVent(now);
     const time=Date.now();
     this.updateStormMines(time);
     for(const [id,field] of this.wonderFields){
@@ -10755,11 +10867,26 @@ export class FPSEngine {
     // again, exactly like a reload. Lockout is refunded only when the shot is.
     if(heatConfig&&precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs)&&
       this.precisionChargeLockedUntil>now)return;
+    const heatConversion = heatConfig!==null && w.special?.kind!=="heat";
     if (heatConfig) {
       const state = this.heatStates.get(w.id) ?? freshHeat();
-      const next = addHeat(state, heatConfig, now, precisionHeatBonus);
-      if (!next) return; // locked by overheat; no bullets or energy consumed
-      this.heatStates.set(w.id, next);
+      // The gauge is the magazine for a heat weapon, but a CONVERSION weapon
+      // (Hailstrom + Overdrive, Electron + Precision Charge) still owns a real
+      // belt. Refuse only the shot that would trip the overheat lockout and
+      // leave headroom to keep firing, so heat fills and empties readably
+      // instead of stopping the gun at a fraction of the gauge.
+      const blocked = heatConversion &&
+        (this.heatOverheatedAt !== undefined || shotWouldOverheat(state, heatConfig, precisionHeatBonus));
+      if (blocked) {
+        // The gauge is full: refuse the shot instead of silently cutting the
+        // burst short, and let the update loop start the vent a beat later so
+        // the player sees the top of the track before it opens.
+        this.heatOverheatedAt ??= now;
+      } else {
+        const next = addHeat(state, heatConfig, now, precisionHeatBonus);
+        if (!next) return; // locked by overheat; no bullets or energy consumed
+        this.heatStates.set(w.id, next);
+      }
     }
     if(heatConfig&&precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs))
       this.precisionChargeLockedUntil=now+PRECISION_CHARGE_LOCKOUT_MS;
@@ -10910,7 +11037,11 @@ export class FPSEngine {
     // for weapons that actually have a reload (melee/launcher have reloadTime 0
     // and are handled separately).
     const justEmptied = this.ammoInMag <= 0;
-    if (!usesWonderCharges(w) && special?.kind !== "heat" && justEmptied && !this.reloading && this.eff.reloadTime > 0) {
+    // A heat conversion's reload IS the vent, so an emptied belt must never
+    // start a magazine reload behind the player's back — that is the phantom
+    // reload animation the Hailstrom/Overdrive report described.
+    if (!usesWonderCharges(w) && special?.kind !== "heat" && !heatConversion &&
+        justEmptied && !this.reloading && this.eff.reloadTime > 0) {
       this.startReload();
     }
 
@@ -11015,6 +11146,7 @@ export class FPSEngine {
             if(distance!==null)this.applyDamageLocal(target,explosivePayloadSplashDamage(distance),false,w.id);
           }
           this.damageLocalBallisticCoverExplosion(blastCenter,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,w.id);
+          this.spawnExplosion(new THREE.Vector3(...blastCenter),undefined,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,w.id);
         }
         // A drill round also detonates on the material surface it punched through,
         // not only when a body was on the far side of the panel.
@@ -11039,6 +11171,7 @@ export class FPSEngine {
             if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
           }
           this.damageLocalBallisticCoverExplosion(blastCenter,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,w.id);
+          this.spawnExplosion(new THREE.Vector3(...blastCenter),undefined,DRILLCHARGE_BLAST_RADIUS,w.id);
         }
         if(victim && this.getCurrentAttachments().barrel==="barrel_cdp" && victim.alive){
           const progress=advanceCdpHitCount(this.offlineCdpHits);this.offlineCdpHits=progress.hits;
@@ -11512,6 +11645,11 @@ export class FPSEngine {
     return buildGunGameWeapons(this.opts.gungamePreset, this.opts.gungameMultiplier);
   }
 
+  // Offline Gun Game resolves the same shared attachment kit the server does.
+  private resolveGungameAttachmentsLocal(weapons: readonly string[]) {
+    return buildGunGameAttachments(weapons);
+  }
+
   // Advance the local player's Gun Game tier after a kill. Updates weaponId,
   // effective stats, sight, and ammo to the next progression weapon. Returns
   // true if the player was already on the final tier (the knife) — meaning
@@ -11595,7 +11733,8 @@ export class FPSEngine {
     // Armory challenge or permanent weapon mastery progression.
     if(weaponId===ORBITAL_REAPER_ID)return;
     // Count only attachments mounted on the weapon credited for the elimination.
-    // Gun Game weapons have no authored attachments regardless of saved loadout.
+    // Gun Game tiers carry the match's SHARED kit, not a personal build, so their
+    // attachments never advance personal mastery or attachment challenges.
     if (weaponId === this.weaponId && this.opts.mode !== "gungame") {
       for (const attachmentId of Object.values(this.getCurrentAttachments())) {
         if (attachmentId) this.perAttachmentKills.set(attachmentId, (this.perAttachmentKills.get(attachmentId) ?? 0) + 1);
@@ -11610,7 +11749,8 @@ export class FPSEngine {
         bump("double_kills_without_reload");
       const slots = weaponAttachmentSlots(currentWeapon);
       const atts = this.getCurrentAttachments();
-      // Gun Game deliberately does not auto-award no-attachment challenges.
+      // Gun Game deliberately does not auto-award no-attachment challenges:
+      // its kit is shared by the lobby rather than chosen by the player.
       if (slots.length > 0 && this.opts.mode !== "gungame") {
         if (slots.every(slot => !atts[slot])) bump("bare_kills");
         if (slots.every(slot => !!atts[slot])) bump("fully_equipped_kills");
@@ -12413,12 +12553,15 @@ export class FPSEngine {
     }
   }
 
-  private startReload() {
+  private startReload(auto=false) {
     if (this.equipmentAction) return;
     if (usesWonderCharges(weaponById(this.weaponId))) return;
     const special = weaponById(this.weaponId).special;
     const heatConfig = effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments());
-    if (special?.kind === "heat" && heatConfig) {
+    // `weapon.special.kind === heat` and a heat CONVERSION attachment are both
+    // vented with R. `special` stays the catalog special so the vent timeline
+    // below (and the HUD's VENTING read-out) keep working for both.
+    if (heatConfig) {
       const heat = this.heatStates.get(this.weaponId)?.heat ?? 0;
       if (this.reloading || !this.alive || heat <= 0) return;
       if (this.sprinting && this.activePerkId !== "field_loader") return;
@@ -12433,7 +12576,9 @@ export class FPSEngine {
       });
       this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
       this.sound.play("reload", { volume: 0.55 });
-      this.socket?.emit("message", { t: "reload" });
+      // `auto` tells the server this vent was triggered by a topped-out gauge,
+      // so it validates against the lockout instead of stored heat alone.
+      this.socket?.emit("message", { t: "reload", ...(auto ? {auto:true} : {}) });
       return;
     }
     if (this.weaponId==="crossbow_reclaimer" &&
@@ -12873,7 +13018,17 @@ export class FPSEngine {
       }
     } else if (this.reloading && performance.now() >= this.reloadEndsAt) {
       this.reloading = false;
-      if (weaponById(this.weaponId).special?.kind === "heat") this.heatStates.set(this.weaponId, freshHeat());
+      // Vent finished. A heat CANNON has no belt; a heat CONVERSION (Hailstrom +
+      // Overdrive) does, so its vent also hands back a full belt — otherwise the
+      // gun would keep "reloading" empty forever after the gauge reached zero.
+      if (weaponById(this.weaponId).special?.kind === "heat") {
+        this.heatStates.set(this.weaponId, freshHeat());
+      }
+      else if(heatConversionReloadIsVent(weaponById(this.weaponId),this.getCurrentAttachments())){
+        this.heatStates.set(this.weaponId, freshHeat());
+        this.ammoInMag = this.eff.magSize;
+        this.sound.play("reload",{volume:.4});
+      }
       else if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
         const reserve=Math.max(0,this.frontierAmmoRemaining-this.ammoInMag);
         this.ammoInMag=Math.min(this.eff.magSize,this.ammoInMag+reserve);
@@ -12992,6 +13147,13 @@ export class FPSEngine {
             : burstShotIntervalMs(this.eff.fireRate, w.category, !!this.eff.hyperburst));
         } else {
           this.fanHammerBurstActive=false;
+          if(this.eff.hyperburst){
+            // Definite end-of-group cue: capacitor flashes, and the audio gets a
+            // brighter report than a single round so a three-round volley is
+            // audible even when the player is not watching the muzzle.
+            this.hyperburstFlashUntil=now+90;
+            this.sound.play("shot_dmr",{volume:.26,throttleMs:120});
+          }
           // Burst complete — enforce a longer inter-burst delay (the weapon's stated fireRate).
           this.burstEndsAt = now + weaponFireIntervalMs(this.eff.fireRate);
         }
@@ -13008,15 +13170,23 @@ export class FPSEngine {
             this.fireOneShot(w);
         } else if (isAuto) {
           // Full-auto: fire continuously while trigger is held, gated by fireRate.
+          // A heat conversion fires on its own belt and only stops when a shot is
+          // refused (belt empty or gauge full); the refusal path owns the vent.
           if (weaponShotReady(now,this.lastShotAt,weaponFireIntervalMs(this.eff.fireRate),.9)) {
             this.fireOneShot(w);
           }
         } else if (isBurst) {
           // Burst-fire: only fire on the press edge (trigger pull), not while held.
           if ((this.mousePressedThisFrame || this.touchPressedThisFrame) && this.ammoInMag > 0) {
-            this.burstShotsLeft = Math.min(w.stats.burst ?? 1, this.ammoInMag);
-            this.burstNextAt = now;
+            const rounds=Math.min(w.stats.burst ?? 1, this.ammoInMag);
+            // The press edge used to arm the burst counter only, so the FIRST
+            // round of every group waited for the next frame. On Hyperburst the
+            // three rounds then land inside ~40 ms with nothing to show for it.
+            this.fireOneShot(w);
+            this.burstShotsLeft = rounds-1;
+            this.burstNextAt = now + burstShotIntervalMs(this.eff.fireRate, w.category, !!this.eff.hyperburst);
             this.burstEndsAt = Infinity;  // locked until burst completes
+            if(rounds<=1)this.burstEndsAt = now + weaponFireIntervalMs(this.eff.fireRate);
           }
         } else if (isSemi) {
           // For an ordinary single-bolt crossbow the reload itself controls
@@ -13608,7 +13778,7 @@ export class FPSEngine {
         c.group.position.y = c.pos[1] + (c.downed ? 0.22 : 0);
         c.group.rotation.z = 0;
         c.group.visible = true;
-        if (c.nameSprite) c.nameSprite.visible = detailsVisible;
+        if (c.nameSprite) c.nameSprite.visible = detailsVisible && !this.insideSmoke(c.pos);
         if (c.healthBarBg) c.healthBarBg.visible = this.showHealthBars&&detailsVisible;
         if (c.healthBar) {
           c.healthBar.visible = this.showHealthBars&&detailsVisible;
@@ -13626,11 +13796,14 @@ export class FPSEngine {
       // ---- Friendly marker (TDM): show a floating green diamond above teammates.
       // Always visible (even through walls) so the player can locate their team.
       // Hidden for: self, enemies, dead players, and non-TDM modes.
+      // A smoke cloud is opaque to EVERYTHING, including HUD markers: an ally
+      // standing in smoke must not be a free target-locator through the screen.
       if (c.friendlyMarker) {
         const isFriendly = (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf")
           && c.team === this.opts.team
           && c.id !== this.selfId
-          && c.alive;
+          && c.alive
+          && !this.insideSmoke(c.pos);
         c.friendlyMarker.visible = isFriendly;
         if (isFriendly) {
           // Gentle spin + vertical bob so the marker is eye-catching but not distracting.
@@ -15400,7 +15573,11 @@ export class FPSEngine {
       for (const c of this.combatants.values()) {
         scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" ? c.score : c.kills, isBot: c.isBot, isSelf: false, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&c.id===this.searchDestroyState?.bomb.carrierId });
       }
-      scoreboard.push({ id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, kills: this.kills, deaths: this.deaths, score: this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills, isBot: false, isSelf: true, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&this.selfId===this.searchDestroyState?.bomb.carrierId });
+      scoreboard.push({ id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, kills: this.kills, deaths: this.deaths,
+        // Offline Hardpoint has no server objective clock, so this column shows
+        // the same value the online board shows when nobody has held the hill.
+        score: this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "hardpoint" ? this.objectiveScoreSeconds : this.kills,
+        isBot: false, isSelf: true, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&this.selfId===this.searchDestroyState?.bomb.carrierId });
     }
     scoreboard.sort((a, b) => b.score - a.score || b.kills - a.kills);
     const nearbyWeapon=[...this.droppedWeaponMeshes.entries()]
@@ -15462,6 +15639,9 @@ export class FPSEngine {
       equipmentName: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? undefined : equipmentById(this.opts.loadout.equipmentId).name,
       equipmentCharges: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? 0 : this.equipmentCharges,
       equipmentRechargeMs:Math.max(0,this.equipmentNextRechargeAt-now),
+      equipmentRechargeProgress:this.opts.mode==="gungame"||this.opts.mode==="frontier"?undefined:tacticianRechargeProgress(
+        {charges:this.equipmentCharges,nextAt:this.equipmentNextRechargeAt},now,
+        this.activePerkId,equipmentById(this.opts.loadout.equipmentId).charges),
       flashRemainingMs: Math.max(0,this.equipmentFlashUntil-now),
       taserRemainingMs: Math.max(0,this.equipmentAdsBlockedUntil-now),
       suppressionRemainingMs:Math.max(0,this.localSuppressionUntil-now),
@@ -15474,7 +15654,7 @@ export class FPSEngine {
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
       // The cluster label IS the fire-mode text, which is what the user reads:
       // "Fan the Hammer", "Alt Fire", "Bayonet Charge". No separate SPECIAL tag.
-      specialActionLabel:this.specialActionLabel()||this.specialHudLabel()||undefined,
+      specialActionLabel:this.specialActionLabel()||undefined,
       specialMode:this.specialFireMode,
       specialAmmo:(()=>{const id=this.currentSpecialActionAttachment();return id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"?this.specialAmmoFor(this.weaponId,id):undefined;})(),
       flashBreacherRearmMs:this.getCurrentAttachments().barrel==="barrel_flash_breacher"
@@ -15488,7 +15668,13 @@ export class FPSEngine {
       respawnIn: this.alive ? 0 : this.opts.mode==="searchdestroy" ? -1 : Math.max(0, Math.ceil((this.respawnAt - now) / 1000)),
       kills: this.kills,
       deaths: this.deaths,
-      score: this.opts.online ? (this.combatants.get(this.selfId)?.score ?? (this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills)) : (this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills),
+      score: this.opts.online
+        ? (this.opts.mode === "hardpoint" ? this.objectiveScoreSeconds
+          : this.combatants.get(this.selfId)?.score ?? (this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills))
+        // Hardpoint is server-authored (its standings carry objective seconds),
+        // so a local match has no separate objective tally to show.
+        : (this.opts.mode === "hardpoint" ? 0
+          : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills),
       teamScores: this.teamScores,
       teamAlive:{red:[...this.combatants.values()].filter(c=>c.alive&&c.team==="red").length+(this.alive&&this.opts.team==="red"&&!this.combatants.has(this.selfId)?1:0),blue:[...this.combatants.values()].filter(c=>c.alive&&c.team==="blue").length+(this.alive&&this.opts.team==="blue"&&!this.combatants.has(this.selfId)?1:0)},
       playerTeam: this.opts.team as string,
@@ -15566,6 +15752,7 @@ export class FPSEngine {
         hardpoint: activeHardpointZone ? {
           x: radarToPercent(activeHardpointZone.pos[0], this.map.size),
           z: radarToPercent(activeHardpointZone.pos[2], this.map.size),
+          owner: this.hardpointState?.owner,
           nextX: nextHardpointZone ? radarToPercent(nextHardpointZone.pos[0], this.map.size) : undefined,
           nextZ: nextHardpointZone ? radarToPercent(nextHardpointZone.pos[2], this.map.size) : undefined,
         } : undefined,

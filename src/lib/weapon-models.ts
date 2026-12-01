@@ -722,7 +722,22 @@ export function buildFirstPersonWeapon(
     }
   }
   if (p.features.includes("muzzle")) tube(0,0,muzzle+.015,p.bore*1.45,.075,sig,14);
-  if (p.features.includes("shield")) box(0,.075,guardZ,.19,.085,p.guardLength*.72,bodyMat);
+  if (p.features.includes("shield")) {
+    // A machined upper shroud, not a floating box. The old version used a fixed
+    // .19 width and a .075 height around the handguard's Z, so on a short
+    // handguard (the Vector) it hung over thin air: wider than both receiver and
+    // handguard, higher than the receiver roof, and directly in the ADS
+    // sightline — the "front of the weapon is too high and looks detached"
+    // report. It now caps the receiver roof, spans the receiver front INTO the
+    // handguard, and stays below the sight plane so nothing crosses the optic.
+    const roofY = -.013 + Math.max(...silhouette.map(([,y]) => y)) * h;
+    const shroudHeight = Math.min(.034, h*.12);
+    const shroudRear = c-l/2+.01;
+    const shroudFront = Math.min(guardZ-guardFront*.35, shroudRear-.06);
+    const shield = box(0, roofY-.002+shroudHeight/2, (shroudRear+shroudFront)/2,
+      w*.95, shroudHeight, Math.max(.05, shroudRear-shroudFront), bodyMat);
+    shield.name = "weapon_top_shield";
+  }
   if (p.features.includes("rail") || p.features.includes("scope")) {
     // The previous h*.64 rail sat ABOVE short/slim receivers with no mount.
     // Seat it against the actual roof of this weapon's polygonal receiver.

@@ -1,4 +1,4 @@
-import { WEAPONS } from "./game-data";
+import { WEAPONS, compatibleAttachments } from "./game-data";
 import { GUN_GAME_TYPE_PROGRESSION, GUN_GAME_PROGRESSION } from "./game-protocol";
 export type GunGamePreset = "all" | "cqc" | "long_range" | "assault" | "smg" | "shotgun" | "dmr" | "sniper" | "lmg";
 export const GUN_GAME_BASE_TIERS = 30;
@@ -78,4 +78,38 @@ export function gunGameMeleeShortcutWeapon(
   const active = WEAPONS.find(w => w.id === activeWeaponId);
   return active && active.category === "melee" && !active.wonder && !active.disabled
     ? active.id : null;
+}
+
+/**
+ * Per-match Gun Game attachment kit.
+ *
+ * Attachments are drawn once when the match starts and handed to every player,
+ * so the whole lobby sees the same gun on the same tier. The kit is authored
+ * per weapon id because compatibility differs: a sniper's sight list is not an
+ * SMG's, and a heat weapon takes cooling hardware instead of magazines.
+ * Only attachment slots the weapon really supports are filled, and every id is
+ * re-validated through compatibleAttachments before it is used.
+ */
+export function buildGunGameAttachments(
+  weaponIds: readonly string[],
+  random: () => number = Math.random,
+): Record<string, { sight: string | null; barrel: string | null; grip: string | null; magazine: string | null }> {
+  const kit: Record<string, { sight: string | null; barrel: string | null; grip: string | null; magazine: string | null }> = {};
+  for (const id of weaponIds) {
+    const weapon = WEAPONS.find(w => w.id === id);
+    if (!weapon || weapon.wonder || weapon.category === "melee") continue;
+    const pick = (slot: "sight" | "barrel" | "grip" | "magazine") => {
+      const options = compatibleAttachments(id, slot);
+      // Game-ending conversion hardware stays out of Gun Game: a Launcher or
+      // Hyperburst swap would silently change which tier the gun belongs to.
+      const filtered = options.filter(optionId =>
+        optionId !== "barrel_mgl_falcon" && optionId !== "barrel_smoke_launcher" &&
+        optionId !== "barrel_hyperburst" && optionId !== "grip_overdrive" &&
+        optionId !== "grip_fan_hammer" && optionId !== "grip_akimbo" &&
+        optionId !== "barrel_flash_breacher");
+      return filtered.length ? sample(filtered, random) : null;
+    };
+    kit[id] = { sight: pick("sight"), barrel: pick("barrel"), grip: pick("grip"), magazine: pick("magazine") };
+  }
+  return kit;
 }

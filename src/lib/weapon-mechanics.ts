@@ -116,6 +116,38 @@ export function addHeat(state: HeatState, config: HeatConfig, nowMs: number, ext
   const heat = Math.min(config.overheatAt, state.heat + config.heatPerShot + Math.max(0,extraHeat));
   return { heat, lastShotAt: nowMs, locked: heat >= config.overheatAt };
 }
+/** The heat a single shot adds, before any Precision Charge bonus. */
+export function heatAddedPerShot(config: HeatConfig): number {
+  return Math.max(0, config.heatPerShot);
+}
+/**
+ * True when a shot fired at the CURRENT heat would trip the overheat lockout.
+ *
+ * The lockout is what forces the vent. Heat weapons must therefore be allowed
+ * to finish at a non-lethal temperature: the conversion weapons (Hailstrom with
+ * Overdrive, Electron with Precision Charge) keep a real magazine and fire on
+ * that magazine, so a hard heat stop in the middle of a belt is indistinguishable
+ * from "the gun ran out of ammo and reloaded itself". The last shot that would
+ * reach overheatAt is discarded, and three shots' worth of headroom is reserved
+ * so the player can keep firing until the gauge visibly tops out.
+ */
+export function shotWouldOverheat(state: HeatState, config: HeatConfig, extraHeat = 0): boolean {
+  return state.heat + heatAddedPerShot(config) + Math.max(0, extraHeat) >= config.overheatAt;
+}
+/** How long a topped-out heat CONVERSION waits before it vents itself. Short
+ *  enough to read as an automatic action, long enough that the player sees the
+ *  gauge reach the top first. */
+export const HEAT_CONVERSION_VENT_DELAY_MS = 380;
+/**
+ * Cooling delay left before the passive cool-down begins, in ms.
+ *
+ * This is also the burst-firing reward window: stopping fire inside the delay
+ * keeps the gauge below the vent threshold, so controlled bursts never trigger
+ * the vent while a held trigger does.
+ */
+export function heatCooldownRemainingMs(state: HeatState, config: HeatConfig, nowMs: number): number {
+  return Math.max(0, config.coolDelayMs - Math.max(0, nowMs - state.lastShotAt));
+}
 export interface ArcCandidate { id: string; pos: readonly [number, number, number]; alive: boolean; team: string; protected?: boolean; }
 /** Select the closest eligible chain target, respecting teams, cover and hit history. */
 export function nextArcTarget(

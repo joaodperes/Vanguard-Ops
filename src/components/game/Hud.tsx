@@ -20,6 +20,7 @@ import { TEAM_IDENTITIES, teamIdentity } from "@/lib/team-identity";
 import { Heart, Zap, Trophy, Skull, Clock, LogOut, Users, UserRound, AlertTriangle, Crosshair as CrosshairIcon, Shield, ChevronUp, Siren, ChevronLeft, ChevronRight, Bomb } from "lucide-react";
 import { SEARCH_DESTROY_RULES } from "@/lib/game-mode-rules";
 import { EquipmentIcon, AttachmentIcon } from "./GearIcons";
+import { equipmentById } from "@/lib/equipment";
 
 interface Props {
   hud: HudState;
@@ -160,7 +161,18 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
   const flagLine = hud.ctfFlags ? ctfFlagLine(hud.ctfFlags, selfTeam, !!hud.ctfCarrying) : null;
   const clockEnding = !hud.unlimitedTime && !hud.ctfOvertime && hud.timeLeft > 0 && hud.timeLeft <= 30;
   const hardpointRemainingMs = hud.hardpoint ? Math.max(0,hud.hardpoint.phaseEndsAt-Date.now()) : 0;
-  const hardpointOwnerColor = !hud.hardpoint ? "text-emerald-200" : hud.hardpoint.phase==="transition" ? "text-amber-200" : hud.hardpoint.owner==="neutral" ? "text-yellow-300" : hud.hardpoint.owner==="contested" ? "text-orange-300" : hud.hardpoint.owner===hud.playerTeam ? "text-emerald-200" : "text-red-300";
+  // Hardpoint ownership uses the same team identities as the world ring and
+  // radar: teal Alpha / violet Bravo / yellow neutral. Red text is reserved for
+  // incoming damage, never for "the other team owns the hill".
+  // The per-player "score" column is whatever the mode actually scores.
+  const scoreColumnLabel = mode === "ctf" ? "Cap" : mode === "killconfirmed" ? "Pts"
+    : mode === "hardpoint" ? "Time" : "Scr";
+  const hardpointOwnerColor = !hud.hardpoint ? "text-emerald-200"
+    : hud.hardpoint.phase==="transition" ? "text-amber-200"
+    : hud.hardpoint.owner==="neutral" || hud.hardpoint.owner==="contested" ? "text-yellow-300"
+    : hud.hardpoint.owner===hud.playerTeam
+      ? (hud.playerTeam==="blue" ? "text-violet-300" : "text-teal-300")
+      : (hud.playerTeam==="blue" ? "text-teal-300" : "text-violet-300");
 
   return (
     <div className="absolute inset-0 pointer-events-none select-none font-mono">
@@ -988,8 +1000,8 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
                 </div>
                 {/* team panels */}
               <div className="flex flex-col sm:flex-row gap-2 p-2 max-h-[50vh] overflow-y-auto custom-scroll">
-                <TeamPanel team="red" score={Math.round(hud.teamScores.red)} rows={hud.scoreboard.filter(r => r.team === "red")} selfTeam={selfTeam} limit={hud.scoreLimit} scoreLabel={mode === "ctf" ? "Cap" : mode === "killconfirmed" ? "Pts" : "Scr"} teamAlive={hud.teamAlive?.red} isAttacker={mode==="searchdestroy"&&hud.searchDestroy?.attackerTeam==="red"} mode={mode} />
-                <TeamPanel team="blue" score={Math.round(hud.teamScores.blue)} rows={hud.scoreboard.filter(r => r.team === "blue")} selfTeam={selfTeam} limit={hud.scoreLimit} scoreLabel={mode === "ctf" ? "Cap" : mode === "killconfirmed" ? "Pts" : "Scr"} teamAlive={hud.teamAlive?.blue} isAttacker={mode==="searchdestroy"&&hud.searchDestroy?.attackerTeam==="blue"} mode={mode} />
+                <TeamPanel team="red" score={Math.round(hud.teamScores.red)} rows={hud.scoreboard.filter(r => r.team === "red")} selfTeam={selfTeam} limit={hud.scoreLimit} scoreLabel={scoreColumnLabel} teamAlive={hud.teamAlive?.red} isAttacker={mode==="searchdestroy"&&hud.searchDestroy?.attackerTeam==="red"} mode={mode} />
+                <TeamPanel team="blue" score={Math.round(hud.teamScores.blue)} rows={hud.scoreboard.filter(r => r.team === "blue")} selfTeam={selfTeam} limit={hud.scoreLimit} scoreLabel={scoreColumnLabel} teamAlive={hud.teamAlive?.blue} isAttacker={mode==="searchdestroy"&&hud.searchDestroy?.attackerTeam==="blue"} mode={mode} />
               </div>
             </div>
           </div>
@@ -1439,6 +1451,12 @@ function HeatReadout({ hud }: { hud: HudState }) {
     : precision !== undefined && charge >= 1 ? "FULL CHARGE · LETHAL"
     : overdrive ? `OVERDRIVE ${Math.round(hud.heat ?? 0)}%`
     : `HEAT ${Math.round(hud.heat ?? 0)}%`;
+  // Venting is a weapon mechanic, not an instruction: the on-screen key legend
+  // already binds R, so the gauge never prints "R to vent". Only the conversion
+  // modes keep a line, because their input window is not discoverable elsewhere.
+  const hintText = precision !== undefined && chargeCooldown <= 0
+    ? hud.weaponId === "rifle_electron" ? "Hold ADS to charge" : undefined
+    : undefined;
   return (
     <div className="mt-1" data-testid="heat-readout">
       <div className={`text-lg font-black tracking-widest ${locked ? "text-rose-400" : charge >= 1 ? "text-amber-200" : "text-cyan-300"}`}>
@@ -1461,34 +1479,58 @@ function HeatReadout({ hud }: { hud: HudState }) {
           {hud.precisionChargeReady ? "PRECISION CHARGE READY" : `CHARGE ${Math.round(charge * 100)}%`}
         </div>
       )}
-      <div className="text-[10px] text-white/50 mt-1">
-        {precision !== undefined
-          ? chargeCooldown > 0 ? "Semi-auto · max charge deals lethal damage"
-            : hud.weaponId === "rifle_electron" ? "Hold ADS to charge · R to vent" : "R to vent"
-          : overdrive ? "Overdrive · heats slower · R to vent" : "Unlimited energy · R to vent"}
-      </div>
+      {hintText && <div className="text-[10px] text-white/50 mt-1">{hintText}</div>}
     </div>
   );
 }
 
-/** Tactical (G) cluster: the equipped gadget's own icon plus live charges.
- * Uses the same visual language as the V (special action) cluster. The two sit
- * on one HUD row, with the special/fire-mode cluster to the LEFT of this one. */
+/** Tactical (G) cluster: the equipped gadget's icon, its live charge count and
+ * — while the Tactician perk is refilling a spent charge — a reloading pie
+ * around that same icon.
+ *
+ * No word is printed next to the glyph: the icon already says which gadget is
+ * carried. Timed replenishment is drawn as a filling ring (identical language to
+ * the special-action cooldown ring) instead of a "+1 in Xs" countdown, so the
+ * whole read stays inside one small cluster. */
 function TacticalReadout({ hud, isTouch }: { hud: HudState; isTouch: boolean }) {
   const charges = hud.equipmentCharges ?? 0;
-  const recharging = (hud.equipmentRechargeMs ?? 0) > 0;
+  const recharge = Math.max(0, Math.min(1, hud.equipmentRechargeProgress ?? 0));
+  const recharging = recharge > 0;
+  const maxCharges = equipmentById(hud.equipmentId).charges;
   return (
-    <div className={`flex flex-col items-end gap-0.5 text-[10px] font-semibold ${charges ? "text-cyan-200" : "text-white/35"}`}
-      data-testid="tactical-readout">
-      <div className="flex items-center gap-1.5">
-        <EquipmentIcon id={hud.equipmentId} className="h-4 w-4" dim={!charges} />
-        <span className="uppercase tracking-wider">{hud.equipmentName}</span>
-        <span className="inline-flex items-center gap-0.5 rounded border border-cyan-400/40 bg-cyan-500/10 px-1 tabular-nums font-black text-cyan-100">
-          ×{charges}
-        </span>
-        {recharging && <span className="text-white/45">+1 in {((hud.equipmentRechargeMs ?? 0) / 1000).toFixed(1)}s</span>}
-      </div>
+    <div className={`flex items-center gap-1 text-[10px] font-semibold ${charges ? "text-cyan-200" : "text-white/35"}`}
+      data-testid="tactical-readout" data-tactician-recharging={recharging ? "true" : undefined}>
+      <RechargePie progress={recharge} active={recharging} maxCharges={maxCharges}>
+        <EquipmentIcon id={hud.equipmentId} className="h-4 w-4" dim={!charges && !recharging} />
+      </RechargePie>
+      <span className="rounded border border-cyan-400/40 bg-cyan-500/10 px-1 tabular-nums font-black text-cyan-100">
+        ×{charges}
+      </span>
     </div>
+  );
+}
+
+/** Reloading pie drawn around a gear glyph.
+ *
+ * The ring fills clockwise from empty to a complete disc as the stock comes
+ * back. It is decorative state, never a second ability button: the icon inside
+ * stays the same size and the ring is clipped to the badge bounds. */
+function RechargePie({ progress, active, maxCharges, children }: {
+  progress: number; active: boolean; maxCharges: number; children: ReactNode;
+}) {
+  const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
+  if (!active) return <span className="relative inline-flex h-5 w-5 items-center justify-center">{children}</span>;
+  return (
+    <span className="relative inline-flex h-5 w-5 items-center justify-center"
+      role="img" aria-label={`Tactical recharging ${pct}%, ${maxCharges} per life`}
+      style={{
+        background: `conic-gradient(#22d3ee ${pct}%, #0b0d10 ${pct}% 100%)`,
+        borderRadius: "9999px",
+        boxShadow: "0 0 7px #22d3ee66",
+      }}>
+      <span className="absolute inset-[2px] rounded-full bg-black/80" />
+      <span className="relative inline-flex items-center justify-center">{children}</span>
+    </span>
   );
 }
 
@@ -1517,27 +1559,41 @@ function CooldownRing({ progress, ready, children }: { progress: number; ready: 
  * remaining uses. Rendered to the LEFT of the tactical cluster and never as
  * bare "SPECIAL" copy. Abilities with a cooldown (bayonet charge, Flash
  * Breacher rearm) show a recharge ring around their icon instead of a text
- * countdown; only consumables (MGL-1, smoke) show an ammo count. */
+ * countdown; only consumables (MGL-1, smoke) show an ammo count.
+ *
+ * "Special Action" is deliberately NOT printed. Every shoulder attachment is a
+ * permanent change to the weapon once it is bolted on, so the word says nothing
+ * the player can act on — only the state that changes mid-match earns a read-out.
+ * Alt-fire launchers print their ACTIVE round as a glyph (grenade / smoke)
+ * instead of the generic words "Alt Fire". */
 function SpecialActionReadout({ hud, isTouch }: { hud: HudState; isTouch: boolean }) {
   if (!hud.specialActionId && !hud.specialAttachmentName) return null;
-  const label = hud.specialActionLabel ?? "Special Action";
   const ammo = hud.specialAmmo;
   const bayonet = hud.specialActionId === "grip_bayonet_charge";
+  const altFire = hud.specialActionId === "barrel_mgl_falcon" || hud.specialActionId === "barrel_smoke_launcher";
   // The bayonet charge has a COOLDOWN, not charges: its icon carries a recharge
   // ring and no counter. Suppression and the Flash Breacher intentionally have
   // no HUD element at all — their state lives on the weapon/body in the world.
   const ringProgress = bayonet ? (hud.specialCooldownProgress ?? 1) : undefined;
   const ringReady = (ringProgress ?? 1) >= 1;
   const icon = <AttachmentIcon id={hud.specialActionId} name={hud.specialAttachmentName} />;
+  // Which round the launcher will fire. This swaps with the V toggle, so the
+  // player reads the live mode from the picture instead of a text label.
+  const activeModeId = hud.specialMode
+    ? "barrel_mgl_falcon"
+    : altFire ? "barrel_smoke_launcher" : null;
   return (
-    <div className="flex min-w-0 flex-col items-start gap-0.5" data-testid="special-action-readout">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-fuchsia-200/90">
-        {ringProgress === undefined ? icon
-          : <CooldownRing progress={ringProgress} ready={ringReady}>{icon}</CooldownRing>}
-        <span className="uppercase tracking-wider">{label}</span>
-        {ammo !== undefined && <span className="rounded border border-fuchsia-400/40 bg-fuchsia-500/10 px-1 tabular-nums font-black text-fuchsia-100">×{ammo}</span>}
-        {hud.specialMode && <span className="rounded bg-amber-400/20 border border-amber-300/50 px-1 text-[9px] font-black tracking-wider text-amber-200">ALT FIRE</span>}
-      </div>
+    <div className="flex items-center gap-1.5" data-testid="special-action-readout"
+      data-special-mode={altFire ? (hud.specialMode ? "grenade" : "smoke") : undefined}>
+      {ringProgress === undefined ? icon
+        : <CooldownRing progress={ringProgress} ready={ringReady}>{icon}</CooldownRing>}
+      {altFire ? (
+        <span className="inline-flex items-center rounded border border-amber-300/40 bg-black/45 px-1 py-0.5"
+          data-testid="alt-fire-mode-icon" title={hud.specialMode ? "Grenade round loaded" : "Standard rounds"}>
+          <AttachmentIcon id={activeModeId!} className="h-3.5 w-3.5" />
+        </span>
+      ) : null}
+      {ammo !== undefined && <span className="rounded border border-fuchsia-400/40 bg-fuchsia-500/10 px-1 tabular-nums font-black text-fuchsia-100 text-[10px]">×{ammo}</span>}
     </div>
   );
 }

@@ -14,7 +14,7 @@ function outlineForRegions(regions: NonNullable<NonNullable<HudState["radar"]>["
   return outline;
 }
 /** North-up tactical radar: allies persist, enemy positions track movement only while nearby gunfire reveals them. */
-export function Minimap({ radar, compact, objective, intel, bomb, hardpoint, mode }: { radar: NonNullable<HudState["radar"]>; compact?: boolean; objective?: {x:number;z:number}; intel?: {x:number;z:number}; bomb?: {x:number;z:number}; hardpoint?: {x:number;z:number;nextX?:number;nextZ?:number}; mode: GameMode }) {
+export function Minimap({ radar, compact, objective, intel, bomb, hardpoint, mode }: { radar: NonNullable<HudState["radar"]>; compact?: boolean; objective?: {x:number;z:number}; intel?: {x:number;z:number}; bomb?: {x:number;z:number}; hardpoint?: {x:number;z:number;nextX?:number;nextZ?:number;owner?:"red"|"blue"|"contested"|"neutral"}; mode: GameMode }) {
   const clamp = (n: number) => Math.max(2, Math.min(98, n));
   const selfX = clamp(50 + 50 * radar.playerX / Math.max(1, radar.size));
   const selfZ = clamp(50 + 50 * radar.playerZ / Math.max(1, radar.size));
@@ -24,6 +24,10 @@ export function Minimap({ radar, compact, objective, intel, bomb, hardpoint, mod
   const showAllies = ["tdm", "ctf", "hardpoint", "searchdestroy", "frontier", "survival"].includes(mode);
   const showPoint = !!objective || !!intel || !!hardpoint;
   const showBomb = mode === "searchdestroy" && !!bomb;
+  // Same palette the world-space ring uses (TEAM_IDENTITIES): teal Alpha,
+  // violet Bravo, yellow neutral/contested.
+  const hardpointOwnerStroke = hardpoint?.owner === "red" ? "#2dd4bf"
+    : hardpoint?.owner === "blue" ? "#a78bfa" : "#facc15";
   return (
     <div className={`absolute top-14 right-4 overflow-hidden rounded-xl border border-white/25 bg-zinc-950/90 backdrop-blur-md shadow-xl ${compact ? "w-32 h-32" : "w-44 h-44"}`}
       aria-label="Minimap">
@@ -53,9 +57,12 @@ export function Minimap({ radar, compact, objective, intel, bomb, hardpoint, mod
           <circle r="4.8" fill="#f59e0b" fillOpacity=".18" stroke="#fbbf24" strokeWidth="1" strokeDasharray="2 1.5"/>
           <text y="2.1" textAnchor="middle" fill="#fbbf24" stroke="#111" strokeWidth=".35" fontSize="6.5" fontWeight="bold">H</text>
         </g>}
+        {/* A held point is drawn in its owner's identity colour (teal Alpha,
+            violet Bravo) and yellow while neutral or contested, so the radar
+            answers "who owns the hill" without any text. */}
         {hardpoint&&<g transform={`translate(${clamp(hardpoint.x)} ${clamp(hardpoint.z)})`}>
-          <circle r="5.5" fill="#22d3ee" fillOpacity=".2" stroke="#67e8f9" strokeWidth="1.1"/>
-          <path d="M0,-3.4 L3.4,0 L0,3.4 L-3.4,0 Z" fill="#22d3ee" stroke="#ecfeff" strokeWidth=".6"/>
+          <circle r="5.5" fill={hardpointOwnerStroke} fillOpacity=".2" stroke={hardpointOwnerStroke} strokeWidth="1.1"/>
+          <path d="M0,-3.4 L3.4,0 L0,3.4 L-3.4,0 Z" fill={hardpointOwnerStroke} stroke="#0b1220" strokeWidth=".6"/>
         </g>}
         {intel&&<text x={clamp(intel.x)} y={clamp(intel.z)+2} textAnchor="middle" fill="#fff" stroke="#111" strokeWidth=".3" fontSize="8">◇</text>}
         {bombX!==undefined&&bombZ!==undefined&&<g transform={`translate(${bombX} ${bombZ})`}><path d="M0,-5 L5,0 L0,5 L-5,0 Z" fill="#fb923c" stroke="#fff" strokeWidth="1"/><circle r="1.2" fill="#111827"/></g>}

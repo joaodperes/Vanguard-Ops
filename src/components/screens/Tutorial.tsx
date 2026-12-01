@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Crosshair, GraduationCap, Backpack, Shield, Swords, Trophy, Layers, BookOpen } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Crosshair, GraduationCap, Backpack, Shield, Swords, Trophy, Layers, BookOpen, Globe2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameCanvas } from "@/components/game/GameCanvas";
 import { useGame } from "@/lib/game-store";
@@ -11,6 +11,7 @@ import { perkById } from "@/lib/perks";
 import {
   advancePractice, consumeTutorialChapter, loadTutorialProgress, newTutorialProgress, saveTutorialProgress,
   PRACTICE_TASKS, TUTORIAL_PHASES, TUTORIAL_CHAPTERS, COMPETITIVE_MODE_IDS, COMPETITIVE_MODE_GUIDES,
+  MAP_GUIDES, TIME_OF_DAY_GUIDE,
   type PracticeSample, type PracticeState, type TutorialPhase,
 } from "@/lib/tutorial";
 
@@ -240,6 +241,31 @@ export function Tutorial() {
             ) : (
               <p className="mt-4 rounded-lg border border-white/10 bg-black/30 p-4 text-sm leading-relaxed text-white/65" aria-live="polite">In Solo Survival, dying ends the run. In co-op, help a downed teammate get back into the fight. Keep moving and watch your ammunition.</p>
             )}
+          </>}
+          {progress.phase === "maps" && <>
+            <Globe2 className="mb-4 h-9 w-9 text-amber-400" />
+            <h1 className="text-2xl font-black">Know the arena.</h1>
+            <p className="mt-3 text-sm leading-relaxed text-white/60">Every mode runs on the arenas below, and each one sets its own pace and maximum team size. The lobby suggests a size per map; pick the larger size only when the arena can hold it.</p>
+            <div className="mt-5 grid gap-2 sm:grid-cols-2">
+              {MAP_GUIDES.map(map => <div key={map.id} className="rounded-lg border border-white/10 bg-black/30 p-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="text-sm font-bold text-amber-200">{map.label}</h2>
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/60">{map.pace}</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-white/65">{map.text}</p>
+              </div>)}
+            </div>
+            <h2 className="mt-6 text-lg font-black">Day and night</h2>
+            <p className="mt-2 text-sm leading-relaxed text-white/60">The time-of-day toggle in Play switches Afterlight City between its day and night editions. The arena layout does not change — only what you can see.</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2" role="group" aria-label="Day and night lighting">
+              {(["day","night"] as const).map(key => {
+                const guide = TIME_OF_DAY_GUIDE[key];
+                return <div key={key} className={`rounded-lg border p-4 ${key === "night" ? "border-indigo-400/40 bg-indigo-500/10" : "border-amber-300/40 bg-amber-400/10"}`}>
+                  <h3 className="text-sm font-bold text-white">{guide.label}</h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-white/65">{guide.text}</p>
+                </div>;
+              })}
+            </div>
           </>}
           {progress.phase === "progression" && <>
             <BookOpen className="mb-4 h-9 w-9 text-amber-400"/>

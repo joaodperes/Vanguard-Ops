@@ -359,7 +359,7 @@ export function LoadoutSelector({ onSaved, onDirtyChange, compact, onCustomize, 
                 return <button key={item.id} type="button" disabled={!unlocked}
                   onClick={() => { setEquipmentId(item.id); setOpenSlot(null); }}
                   className={`w-full px-3 py-2.5 text-left text-xs flex flex-col gap-1 ${!unlocked ? "opacity-45 cursor-not-allowed" : equipmentId === item.id ? "bg-cyan-500/15 text-cyan-300" : "text-white/80 hover:bg-white/5"}`}>
-                  <span className="font-semibold flex justify-between gap-2">{item.name}<span className={unlocked ? "text-cyan-300/70" : "text-amber-300"}>{unlocked ? `${item.charges} / life` : `LVL ${item.unlockLevel}`}</span></span>
+                  <span className="font-semibold flex justify-between gap-2">{item.name}<span className={unlocked ? "text-cyan-300/70" : "text-amber-300"}>{unlocked ? `${item.charges} / life` : "Locked"}</span></span>
                   <span className="text-white/40 leading-snug">{item.description}</span>
                 </button>;
               })}
@@ -493,7 +493,7 @@ function SlotCard({ slot, label, icon, weapon, ownedWeaponIds, level, ownedForSl
                   <span className="text-white/40 text-[10px] uppercase shrink-0">{weaponCategoryLabel(w.category)}</span>
                 </span>
                 {availability === "level-locked" && (
-                  <span className="text-rose-400/70 text-[10px] shrink-0">LVL {w.unlockLevel}</span>
+                  <span className="text-rose-400/70 text-[10px] shrink-0">Locked</span>
                 )}
                 {availability === "purchasable" && (
                   <span className="text-amber-300 text-[10px] shrink-0 flex items-center gap-0.5">

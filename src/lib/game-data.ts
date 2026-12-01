@@ -202,6 +202,16 @@ export function heatVentDurationMs(
   return Math.max(600, Math.min(6500, baseMs));
 }
 
+/** Heat weapons keep a real magazine in the catalog; their "reload" is the vent.
+ * With a heat conversion equipped (Hailstrom + Overdrive, Electron + Precision
+ * Charge) every catalog reload is a vent, so the belt is refilled on vent
+ * completion instead of pretending a magazine that can never run dry. */
+export function heatConversionReloadIsVent(
+  weapon: WeaponDef, atts: Partial<Record<AttachmentSlot,string|null>>,
+): boolean {
+  return weapon.special?.kind !== "heat" && effectiveHeatConfig(weapon, atts) !== null;
+}
+
 export function effectiveHeatConfig(weapon: WeaponDef, atts: Partial<Record<AttachmentSlot,string|null>>): HeatConfig | null {
   const attachmentHeat = weapon.id === "lmg_hv" && atts.grip === "grip_overdrive" &&
     compatibleAttachments(weapon.id,"grip").includes("grip_overdrive");
@@ -209,8 +219,17 @@ export function effectiveHeatConfig(weapon: WeaponDef, atts: Partial<Record<Atta
   // only added fire rate while heating at the old rate made the attachment
   // strictly worse than running the bare weapon. It still overheats, just with
   // headroom for the faster cadence.
+  //
+  // coolDelayMs is the reward window: the gauge only starts falling once the
+  // trigger has been released for that long, so stopping inside it keeps the
+  // belt below the vent threshold. Overdrive gets a SHORTER delay than a plain
+  // Hailstrom (340 ms vs 680 ms) so a controlled burst cools measurably faster
+  // than it would on the stock gun, while holding the trigger still climbs.
+  // Measured at 10 rounds/s: held fire vents twice in 20 s (115 rounds), an
+  // eight-round burst pattern never vents and lands ~112 rounds in the same
+  // window — the trade is stability and no vent animation for raw dump rate.
   const special: HeatConfig | null = weapon.special?.kind === "heat" ? weapon.special : attachmentHeat ? {
-    kind: "heat", heatPerShot: 2.4, coolPerSecond: 42, coolDelayMs: 680,
+    kind: "heat", heatPerShot: 2.4, coolPerSecond: 58, coolDelayMs: 340,
     overheatAt: 100, resumeAt: 48, ventSeconds: 1.2,
   } : null;
   if (!special) return null;

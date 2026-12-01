@@ -72,7 +72,7 @@ import { botMoveMultiplier, botTurnLerp, botDecisionDelay, botReactionDelay, bot
 import { survivalEnemyCount, regenDelayMs, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_RADIUS, SCAVENGER_PICKUP_ARM_MS } from "./perks";
 import { EXPLO_FUSE_MS, EXPLO_RADIUS, EXPLO_DAMAGE, explonandoDamage, explonandoCanHit } from "./explonando";
 import { calculateThrowPath } from "./throw-trajectory";
-import { buildGunGameWeapons, normalizeGunGameConfig, canCompleteGunGame } from "./gun-game";
+import { buildGunGameWeapons, buildGunGameAttachments, normalizeGunGameConfig, canCompleteGunGame } from "./gun-game";
 import { canStartWeaponReload, crossbowReloadCycleMs, crossbowReloadControlsCadence, isFanHammer, FAN_HAMMER_FIRE_RATE, FAN_HAMMER_SPREAD_MULTIPLIER } from "./weapon-mechanics";
 import { botReloadDurationMs, incrementalReloadStepMs, shouldBotSmartReload, weaponReloadDurationMs } from "./weapon-reload-rules";
 import { weaponFireIntervalMs, weaponShotReady } from "./weapon-fire-rules";
@@ -93,7 +93,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, shotWouldOverheat, type HeatConfig, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -291,6 +291,7 @@ interface Room {
   // TYPE list is fixed (e.g. slot 4 is always "sniper"), the specific sniper
   // is randomly chosen when the match starts — so each match feels different.
   gungameWeapons: string[];
+  gungameAttachments: import("./game-protocol").GunGameAttachmentKits;
   gungamePreset: "all" | "cqc" | "long_range" | "assault" | "smg" | "shotgun" | "dmr" | "sniper" | "lmg";
   gungameMultiplier: number;
   sprintState: Map<string, boolean>;
@@ -412,6 +413,12 @@ function genId(prefix: string) {
 // We also avoid repeating the same weapon within a match where possible.
 function resolveGungameWeapons(preset?: string, multiplier?: number): string[] {
   return buildGunGameWeapons(preset, multiplier);
+}
+
+/** One attachment kit per tier weapon, resolved once per match and shared by
+ *  every player so the same tier is the same gun for the whole lobby. */
+function resolveGungameAttachments(weapons: readonly string[]): import("./game-protocol").GunGameAttachmentKits {
+  return buildGunGameAttachments(weapons);
 }
 
 function pickSpawn(team: string, room: Room): Vec3 {
@@ -785,6 +792,7 @@ function createLobbyRoom(
     botDifficulty: cfg.botDifficulty || "normal",
     gungameProgress: new Map(),
     gungameWeapons: [],
+    gungameAttachments: {},
     gungamePreset: normalizeGunGameConfig(cfg.gungamePreset, cfg.gungameMultiplier).preset,
     gungameMultiplier: normalizeGunGameConfig(cfg.gungamePreset, cfg.gungameMultiplier).multiplier,
     sprintState: new Map(), sprintLastAt: new Map(),
@@ -919,6 +927,7 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
   //   - Only ONE melee slot exists (always the last tier).
   if (room.mode === "gungame") {
     room.gungameWeapons = resolveGungameWeapons(room.gungamePreset, room.gungameMultiplier);
+    room.gungameAttachments = resolveGungameAttachments(room.gungameWeapons);
     room.config.scoreLimit = 0; // final-tier kill is the only victory trigger
     room.config.timeLimit = 0;
     room.timeLeft = 0;
@@ -981,7 +990,7 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
   // causing tier mismatches between players).
   io.to(room.id).emit("message", {
     t: "matchStarted", config: room.config,
-    ...(room.mode === "gungame" ? { gungameWeapons: room.gungameWeapons } : {}),
+    ...(room.mode === "gungame" ? { gungameWeapons: room.gungameWeapons, gungameAttachments: room.gungameAttachments } : {}),
   } as S2C);
   room.tick = setInterval(() => tickRoom(room), 1000 / 20);
   return true;
@@ -1030,6 +1039,12 @@ function snapshot(room: Room): S2C {
   }
   const scores: Record<string, number> = {};
   for (const [id, k] of room.scores) scores[id] = k;
+  // Hardpoint is an objective mode: a player's score IS the uncontested time
+  // they held the active point, so the scoreboard cannot be farmed with kills.
+  // Kills stay visible in their own column.
+  if (room.mode === "hardpoint") {
+    for (const [id, ms] of room.hardpointPlayerObjectiveMs) scores[id] = Math.floor(ms / 1000);
+  }
   const base: S2C = {
     t: "snapshot", serverNow:Date.now(), players, scores, teamScores: room.teamScores,
     timeLeft: Math.max(0, Math.ceil(room.timeLeft)),
@@ -1393,12 +1408,21 @@ function drillRoundPunches(box:CoverBox):boolean{
 }
 
 // ---- Special weapons: shared authoritative server state ----
-function allowHeatShot(room: Room, playerId: string, special: Extract<NonNullable<ReturnType<typeof weaponById>["special"]>, {kind:"heat"}>, now: number, extraHeat=0): boolean {
+/** Authoritative heat shot. `conversion` marks a heat CONVERSION attachment on a
+ * weapon that still owns a real belt (Hailstrom + Overdrive, Electron +
+ * Precision Charge): those refuse only the shot that would trip the overheat
+ * lockout, so the gauge can be seen filling and emptying instead of stopping
+ * the gun at a fraction of its track. */
+function allowHeatShot(room: Room, playerId: string, special: HeatConfig, now: number, extraHeat=0, conversion=false): boolean {
   const key = playerId;
   const old = room.specialHeat.get(key) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
   if (old.ventUntil > now) return false;
   if (old.ventUntil && old.ventUntil <= now) { old.heat = 0; old.locked = false; old.ventUntil = 0; }
   const state = coolHeat(old, special, (now - old.updatedAt) / 1000, now);
+  if (conversion && shotWouldOverheat(state, special, extraHeat)) {
+    room.specialHeat.set(key, { ...state, updatedAt: now, ventUntil: 0 });
+    return false;
+  }
   const shot = addHeat(state, special, now, extraHeat);
   room.specialHeat.set(key, { ...(shot ?? state), updatedAt: now, ventUntil: 0 });
   return shot !== null;
@@ -2649,7 +2673,9 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
   const standings = allCombatants(room).map((p) => ({
     id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths,
     assists: room.assists.get(p.id) ?? 0,
-    score: room.mode === "survival" ? (p.isBot ? p.kills : room.wave) : (room.scores.get(p.id) ?? 0), isBot: p.isBot,
+    score: room.mode === "survival" ? (p.isBot ? p.kills : room.wave)
+      : room.mode === "hardpoint" ? Math.floor((room.hardpointPlayerObjectiveMs.get(p.id) ?? 0) / 1000)
+      : (room.scores.get(p.id) ?? 0), isBot: p.isBot,
   })).sort((a, b) => b.score - a.score || b.kills - a.kills);
   let winnerTeam: string | null = winnerOverride ?? null;
   if(!winnerOverride){
@@ -3650,7 +3676,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       const heat = effectiveHeatConfig(weapon,room.mode==="gungame"
         ? {sight:null,barrel:null,grip:null,magazine:null}
         : (heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null}));
-      if (heat && !allowHeatShot(room, p.id, heat, now, precisionHeatBonus)) return;
+      const heatIsConversion = heat!==null && weapon.special?.kind!=="heat";
+      if (heat && !allowHeatShot(room, p.id, heat, now, precisionHeatBonus, heatIsConversion)) return;
       if(precisionMaxCharge)room.precisionChargeLockedUntil.set(p.id,now+PRECISION_CHARGE_LOCKOUT_MS);
       if(isThrowingKnife(weapon.id)){
         // Don't enter the infinite-ammo melee arc or the firearm reload path.
@@ -3711,7 +3738,12 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           attsForShot = loadout.meleeAttachments as Record<string, string | null>;
         }
       }
-      if (room.mode === "gungame") attsForShot = { sight: null, barrel: null, grip: null, magazine: null };
+      if (room.mode === "gungame") {
+        // The tier weapon carries the match's shared kit (identical for every
+        // player), so Gun Game exercises attachments instead of bare guns.
+        attsForShot = room.gungameAttachments[weapon.id] ??
+          { sight: null, barrel: null, grip: null, magazine: null };
+      }
       const baseEff = loadout && attsForShot ? computeEffectiveStats(weapon, attsForShot as Record<AttachmentSlot, string | null>) : weapon.stats;
 
       const eff={...baseEff,damage:baseEff.damage*mod.damageMul,range:baseEff.range*mod.rangeMul};
@@ -4121,6 +4153,10 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
                 if(distance!==null)applyDamage(room,p.id,target,explosivePayloadSplashDamage(distance),false,msg.weaponId);
               }
               blastMaterialCover(room,blastCenter,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,msg.weaponId);
+              // Every client draws the blast at the row of pixels the previous
+              // shotFx message carried, so the explosion is visible on the body.
+              io.to(room.id).emit("message",{t:"specialDetonationFx",pos:blastCenter,
+                radius:EXPLOSIVE_PAYLOAD_BLAST_RADIUS,weaponId:msg.weaponId,sourceId:p.id} as S2C);
             }
             if(attsForShot?.magazine==="mag_drillcharge" && !hit.shield){
               const blastCenter:Vec3=[hit.victim.pos[0],hit.victim.pos[1]+1.0,hit.victim.pos[2]];
@@ -4132,6 +4168,8 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
                 if(distance!==null)applyDamage(room,p.id,target,drillchargeSplashDamage(distance),false,msg.weaponId);
               }
               blastMaterialCover(room,blastCenter,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,msg.weaponId);
+              io.to(room.id).emit("message",{t:"specialDetonationFx",pos:blastCenter,
+                radius:DRILLCHARGE_BLAST_RADIUS,weaponId:msg.weaponId,sourceId:p.id} as S2C);
             }
             if(attsForShot?.barrel==="barrel_cdp" && !hit.shield &&
               !(hit.victim.spawnProtectedUntil&&hit.victim.spawnProtectedUntil>now)){
@@ -5802,11 +5840,18 @@ async function handle(socket: any, msg: C2S) {
       const reloadAtts = loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments;
       const special = weaponById(player.weaponId).special;
       const heatConfig = effectiveHeatConfig(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
-      if (special?.kind === "heat" && heatConfig) {
+      // Heat cannons and heat CONVERSIONS both vent with R; the conversion
+      // reload is the vent, so it must never fall through to a magazine reload.
+      // A topped-out heat CONVERSION vents by itself. The client asks for this
+      // explicitly, so the server never has to guess from timing alone.
+      const autoVent = !!msg.auto;
+      if (heatConfig) {
         const now = Date.now();
         const old = room.specialHeat.get(socket.id) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
         if (old.ventUntil > now) return;
-        if (old.heat <= 0) return;
+        // A cannon (no belt) still needs stored heat to vent; a conversion only
+        // does so when its gauge actually reached the top.
+        if (autoVent ? (!old.locked && old.heat < heatConfig.overheatAt * 0.9) : old.heat <= 0) return;
         // Same curve the client uses: venting scales with stored heat, punishes
         // an overheat, and slows further with the Precision Charge emitter.
         const ventMs = heatVentDurationMs(heatConfig, old.heat / (heatConfig.overheatAt || 100), {

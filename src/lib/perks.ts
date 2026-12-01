@@ -78,3 +78,15 @@ export function spendTactical(stock:TacticalStock,now:number,perkId:string|null|
   const charges=ready.charges-1;
   return {charges,nextAt:perkId==="tactician" ? ready.nextAt||now+TACTICIAN_RECHARGE_MS : 0};
 }
+/** 0..1 progress of the NEXT Tactician charge, for the HUD's reloading pie.
+ *
+ * Tactician is the only source of timed tactical replenishment, so every other
+ * loadout returns 0 and the HUD shows a plain count instead of a countdown.
+ * Returning the elapsed fraction (rather than the remaining time) lets the icon
+ * ring fill up exactly when a charge is handed back by rechargeTactical(). */
+export function tacticianRechargeProgress(
+  stock:TacticalStock,now:number,perkId:string|null|undefined,max:number,
+):number{
+  if(perkId!=="tactician"||!stock.nextAt||stock.charges>=max)return 0;
+  return Math.max(0,Math.min(1,(now-stock.nextAt+TACTICIAN_RECHARGE_MS)/TACTICIAN_RECHARGE_MS));
+}
