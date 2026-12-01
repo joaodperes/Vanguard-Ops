@@ -279,7 +279,9 @@ export function botHighGroundWaypoint(
   start: readonly number[], goal: readonly number[], cover: CoverBox[],
 ): Vec3 | null {
   if (goal[1] <= start[1] + 1.25) return null;
-  const lowSteps = cover.filter(c => c.kind === "stair" &&
+  // Ladder rungs are not steps: bots cannot stand on them, so a waypoint
+  // placed on one would be unreachable.
+  const lowSteps = cover.filter(c => c.kind === "stair" && !c.ladder &&
     c.pos[1] + c.size[1] > start[1] + 0.12 &&
     c.pos[1] + c.size[1] <= start[1] + 0.66);
   let best: Vec3 | null = null;

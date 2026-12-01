@@ -22,6 +22,10 @@ export function cityCoverKey(box: Pick<CoverBox, "pos" | "size">): string {
 const FULLY_MODELLED_PROP_KINDS: ReadonlySet<string> = new Set([
   "bench", "shop", "container", "boat", "dock", "terminal", "sarcophagus",
   "ruin", "temple", "tree", "rock", "cargo_pallet",
+  // Rails, rungs, brackets and hoops (ladder) and the lattice mast, jib, cab
+  // and rope (crane) are modelled in full; a plank/wall proxy on top of them
+  // z-fights and fills the open lattice with a solid box.
+  "ladder", "crane",
 ]);
 
 /** Detail meshes take precedence; never remove the actual physics boxes. */

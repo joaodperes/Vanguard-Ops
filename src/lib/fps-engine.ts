@@ -111,6 +111,9 @@ import { WorldLightBudget } from "./world-light-budget";
 import {cityHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
 import { cityCoverKey, hiddenCityColliderKeys } from "./city-render-colliders";
 import { castleWallDressing } from "./castle-wall-dressing";
+import { BALLISTIC_MATERIAL_LOOKS, HARD_MATERIAL_TREATMENT, hasBallisticLook, occludesShots,
+  type BallisticLook } from "./ballistic-material-visuals";
+import type { BallisticMaterial } from "./cover-penetration";
 import { turretCanTrack, turretCanAttack, turretDeployPosition, TURRET_DAMAGE, TURRET_INTERVAL_MS, TURRET_LIFETIME_MS, TURRET_MUZZLE_HEIGHT, TURRET_HP } from "./turret-rules";
 import { buildBulletSpitterModel } from "./bullet-spitter-model";
 import { createFiringRangeMap, RANGE_TARGETS, RANGE_MOVING_TARGETS, RANGE_MATERIAL_STATIONS, RANGE_MATERIAL_SHOOT_Z, movingRangeTargetPosition } from "./firing-range";
@@ -135,7 +138,8 @@ import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botAr
 import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
 import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPETS,
   FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, FOREST_CANOPY_TREE_COVER,
-  FOREST_BASE_TREES, FOREST_CANOPY_TREES, FOREST_CANOPY_BRIDGES, forestLadderOffset, forestTreeHatch, type ForestGiant,
+  FOREST_BASE_TREES, FOREST_CANOPY_TREES, FOREST_CANOPY_BRIDGES, forestCoverRenderedByProxy,
+  forestLadderOffset, forestTreeHatch, type ForestGiant,
   FOREST_LADDER_X_HALF, forestLogCoverId } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
@@ -765,6 +769,12 @@ function ladderAt(cover: CoverBox[], x: number, z: number, feetY: number, radius
 }
 
 type OfflineProximityMine = { pos: Vec3; mesh: THREE.Group; ownerId: string; ownerTeam: string };
+/** Detailed static props whose many primitive parts are merged into a few
+ *  draw calls after build. Nothing references their children afterwards and
+ *  none of them is destructible (their colliders are concrete/reinforced). */
+const STATIC_BATCHED_PROP_KINDS: ReadonlySet<string> = new Set([
+  "container", "crane", "ladder", "dock", "boat", "sarcophagus", "terminal",
+]);
 
 /** World-space hardpoint colours, matching TEAM_IDENTITIES (teal Alpha, violet
  *  Bravo) with yellow reserved for neutral/contested. */
@@ -852,8 +862,10 @@ export class FPSEngine {
     return this.coverIndex()?.along(a[0],a[2],b[0],b[2],pad)??this.map.cover;
   }
   private coverForRay(origin:Vec3,dir:Vec3,range:number):CoverBox[]{
-    if(!Number.isFinite(range)||range<0||!origin.every(Number.isFinite)||!dir.every(Number.isFinite))return this.map.cover;
-    return this.coverAlong(origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001);
+    if(!Number.isFinite(range)||range<0||!origin.every(Number.isFinite)||!dir.every(Number.isFinite))return this.map.cover.filter(occludesShots);
+    // Ladder rungs are climb volumes, not cover: shots pass exactly where
+    // movement and line of sight already pass (mirrored on the server).
+    return this.coverAlong(origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001).filter(occludesShots);
   }
 
   /** Read-only developer diagnostics; render time is CPU submission time,
@@ -1977,13 +1989,30 @@ export class FPSEngine {
 
     // cover / platforms / stairs
     const accentMat = new THREE.MeshStandardMaterial({ color: theme.coverAccent, roughness: 0.5, metalness: 0.3, emissive: theme.coverAccent, emissiveIntensity: 0.25 });
-    // Render explicit ballistic cover differently, without changing its collider geometry.
-    const ballisticMats:Record<string,THREE.MeshStandardMaterial>={
-      thin_wood:new THREE.MeshStandardMaterial({color:0x997351,roughness:.94}),
-      sheet_metal:new THREE.MeshStandardMaterial({color:0x879ba8,metalness:.65,roughness:.48}),
-      glass:new THREE.MeshStandardMaterial({color:0x6bb5c3,transparent:true,opacity:.72,metalness:.15,roughness:.2,depthWrite:false}),
-      light_cover:new THREE.MeshStandardMaterial({color:0xa0906a,roughness:.85}),
-    };
+    // Penetrable cover is drawn from the shared ballistic vocabulary
+    // (ballistic-material-visuals.ts): one textured look per behaviour on every
+    // map, so timber, crates, sheet steel and glass read the same everywhere and
+    // never as flat colour. Colliders are untouched.
+    const ballisticMats:Record<string,THREE.MeshStandardMaterial>={};
+    for(const [material,look] of Object.entries(BALLISTIC_MATERIAL_LOOKS) as [BallisticMaterial,BallisticLook][]){
+      if(look.source!=="own")continue;
+      if(!look.pattern){
+        ballisticMats[material]=new THREE.MeshStandardMaterial({color:look.color,transparent:look.opacity<1,opacity:look.opacity,
+          depthWrite:look.opacity>=1,roughness:look.roughness,metalness:look.metalness});
+        continue;
+      }
+      const mat=this.propSurface("ballistic:"+material,look.color,{pattern:look.pattern,tileSize:look.tileSize,roughness:look.roughness});
+      mat.metalness=look.metalness;
+      ballisticMats[material]=mat;
+    }
+    // Hard cover keeps the map's own masonry; reinforced is that surface
+    // darkened with a faint steel sheen so plated walls read as such at a glance.
+    this.propSurfaceMaterials.get("armoured")?.dispose();
+    const armouredMat=coverMat.clone();
+    armouredMat.color.multiplyScalar(HARD_MATERIAL_TREATMENT.reinforced.tint);
+    armouredMat.roughness=Math.min(1,Math.max(0,coverMat.roughness+HARD_MATERIAL_TREATMENT.reinforced.roughness));
+    armouredMat.metalness=Math.min(1,coverMat.metalness+HARD_MATERIAL_TREATMENT.reinforced.metalness);
+    this.propSurfaceMaterials.set("armoured",armouredMat);
     // The city once submitted one Mesh + draw call for EVERY wall section,
     // furniture AABB and step, and then rendered them a second time for
     // shadows. Instance equal-material solids; physics still reads every
@@ -2002,12 +2031,14 @@ export class FPSEngine {
     const hiddenBoxes = hiddenCityColliderKeys(this.map.props ?? []);
     const staticMeshes:THREE.Mesh[]=[];
     for(const c of this.map.cover) {
-      if (c.environmentId || hiddenBoxes.has(cityCoverKey(c)) ||
+      // Ladder rungs are climb volumes drawn by their own rail/rung model
+      // (prop ladders and the forest giants); never paint plank boxes over them.
+      if (c.environmentId || c.ladder || hiddenBoxes.has(cityCoverKey(c)) ||
           detailedCastleFixtures.has(JSON.stringify(c))) continue;
       const kind = c.kind ?? "cover";
-      if (this.map.id === "forest_warfare" && kind !== "stair" &&
-          !(kind === "platform" && c.pos[1] > 11.85)) continue;
-      const mat = kind==="cover"&&c.material&&ballisticMats[c.material] ? ballisticMats[c.material]
+      if (this.map.id === "forest_warfare" && !forestCoverRenderedByProxy(c)) continue;
+      const mat = kind==="cover"&&hasBallisticLook(c.material) ? ballisticMats[c.material]
+        : kind==="cover"&&c.material==="reinforced" ? armouredMat
         : kind === "accent" ? accentMat : kind === "solid" ? wallMat : kind === "stair" ? stairMat : kind === "platform" ? platformMat : coverMat;
       const geo = new THREE.BoxGeometry(c.size[0] * 2, c.size[1] * 2, c.size[2] * 2);
       if(kind !== "accent"){
@@ -2015,7 +2046,8 @@ export class FPSEngine {
         // garden wall and on a 40m city block. The former city instancing stretched
         // a single tile across every face, which read as flat coloured polygons.
         const slot=kind==="solid"?"wall":kind==="stair"?"stair":kind==="platform"?"platform":"cover";
-        mapBoxUV(geo,c.pos[0],c.pos[2],this.map.surfaces?.[slot]?.tileSize??4);
+        const look=kind==="cover"?BALLISTIC_MATERIAL_LOOKS[c.material??"concrete"]:undefined;
+        mapBoxUV(geo,c.pos[0],c.pos[2],look?.source==="own"?look.tileSize:this.map.surfaces?.[slot]?.tileSize??4);
       }
       const m = new THREE.Mesh(geo, mat);
       m.position.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -2086,42 +2118,44 @@ export class FPSEngine {
     const mossMat=createMossDecalMaterial(0x5c7a3a);
     const lichenMat=createMossDecalMaterial(0x8a9a6c);
     const rubbleGeo=new THREE.DodecahedronGeometry(1,0);
+    // ~1,700 individual meshes would be ~1,700 draw calls on Emberhold; they
+    // are collected and merged per material and 64m cell below (opaque, static,
+    // never referenced again), like the rest of the map architecture.
+    const statics:THREE.Mesh[]=[];
+    const add=(mesh:THREE.Mesh,x:number,y:number,z:number)=>{mesh.position.set(x,y,z);this.scene.add(mesh);statics.push(mesh);};
     for(const detail of details){
       const {x,y,z,w,h,d,seed}=detail;
       switch(detail.kind){
-        case "arrow_slit":{
-          const slit=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),slitMat);
-          slit.position.set(x,y,z);this.scene.add(slit);break;
-        }
+        case "arrow_slit":add(new THREE.Mesh(new THREE.BoxGeometry(w,h,d),slitMat),x,y,z);break;
         case "slit_sill":{
           const sill=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),sillMat);
-          sill.position.set(x,y,z);sill.receiveShadow=true;this.scene.add(sill);break;
+          sill.receiveShadow=true;add(sill,x,y,z);break;
         }
         case "crack":case "chip":{
           const flaw=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),crackMat);
-          flaw.position.set(x,y,z);flaw.rotation.z=(seed-.5)*.9;this.scene.add(flaw);break;
+          flaw.rotation.z=(seed-.5)*.9;add(flaw,x,y,z);break;
         }
         case "rubble":{
           const stone=new THREE.Mesh(rubbleGeo,rubbleMat);
-          stone.scale.set(w/2,h/2,d/2);stone.position.set(x,y,z);
+          stone.scale.set(w/2,h/2,d/2);
           stone.rotation.set(seed*1.3,seed*2.1,seed*.7);stone.castShadow=true;stone.receiveShadow=true;
-          this.scene.add(stone);
+          add(stone,x,y,z);
           if(seed>.45){
             // Lichen cap on the larger fallen blocks ties them to the walls.
             const cap=new THREE.Mesh(new THREE.PlaneGeometry(w*.9,d*.9),lichenMat);
-            cap.rotation.x=-Math.PI/2;cap.position.set(x,y+h/2+.01,z);this.scene.add(cap);
+            cap.rotation.x=-Math.PI/2;add(cap,x,y+h/2+.01,z);
           }
           break;
         }
         case "moss":{
           const patch=new THREE.Mesh(new THREE.PlaneGeometry(w,h),seed>.5?mossMat:lichenMat);
-          patch.position.set(x,y,z);
           if(detail.face==="east"||detail.face==="west")patch.rotation.y=Math.PI/2;
           patch.rotation.z=(seed-.5)*.6;
-          this.scene.add(patch);break;
+          add(patch,x,y,z);break;
         }
       }
     }
+    batchStaticMapMeshes(this.scene,statics);
   }
 
   /**
@@ -2141,10 +2175,15 @@ export class FPSEngine {
     const stone = new THREE.MeshStandardMaterial({ color: 0x727a72, roughness: 0.95 });
     const cliff = new THREE.MeshStandardMaterial({ color: 0x5c6e5b, roughness: 1 });
     const moss = new THREE.MeshStandardMaterial({ color: 0x436d3b, roughness: 1 });
+    // Every static mesh goes through add(): the whole forest (trunks, crowns,
+    // rails, ladders, stairs, boulders) is merged into a few dozen draw calls at
+    // the end of this method. Ballistic parts stay addressable so they can
+    // vanish when shot apart.
+    const statics:THREE.Mesh[]=[];
+    const add=(mesh:THREE.Mesh)=>{this.scene.add(mesh);statics.push(mesh);return mesh;};
     const place = (mesh: THREE.Mesh,x:number,y:number,z:number) => {
       mesh.position.set(x,y,z);
-      mesh.castShadow=true; mesh.receiveShadow=true; this.scene.add(mesh);
-      return mesh;
+      mesh.castShadow=true; mesh.receiveShadow=true; return add(mesh);
     };
     // Exact visual counterpart of every outside-edge collision slab: no
     // invisible cliffs and no unrendered collidable border walls.
@@ -2152,7 +2191,7 @@ export class FPSEngine {
       const [x,y,z]=wall.pos, [hx,hy,hz]=wall.size;
       place(new THREE.Mesh(new THREE.BoxGeometry(hx*2,hy*2,hz*2),cliff),x,y,z);
       const cap=new THREE.Mesh(new THREE.BoxGeometry(hx*2+.16,.18,hz*2+.16),moss);
-      cap.position.set(x,y+hy+.08,z);cap.receiveShadow=true;this.scene.add(cap);
+      cap.position.set(x,y+hy+.08,z);cap.receiveShadow=true;add(cap);
     }
     // Every new low barrier has the same rendered box and physics AABB.
     for (const cover of FOREST_BASE_COVER) {
@@ -2242,7 +2281,7 @@ export class FPSEngine {
       for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,0);
       for(let y=1.2;y<11;y+=2.6)for(const sx of [-1,1]){
         const bracket=new THREE.Mesh(new THREE.BoxGeometry(.46,.1,.1),ladderMetal);
-        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.3,y,0);this.scene.add(bracket);
+        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.3,y,0);add(bracket);
       }
       // Leave the east/west deck edges open for the canopy bridge; a full
       // torus used to intersect the bridge and flicker at both connections.
@@ -2263,7 +2302,7 @@ export class FPSEngine {
         const branch=new THREE.Mesh(new THREE.CylinderGeometry(.45,1.05,direction.length(),10),bark);
         branch.position.copy(start.add(end).multiplyScalar(.5));
         branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
-        branch.castShadow=true;this.scene.add(branch);
+        branch.castShadow=true;add(branch);
       }
       const crown=new THREE.Mesh(new THREE.ConeGeometry(9.4,9,11),leafC);
       place(crown,x,28.5,0);
@@ -2301,7 +2340,7 @@ export class FPSEngine {
       for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,tree.z);
       for(let y=1.2;y<11;y+=2.6)for(const sx of [-1,1]){
         const bracket=new THREE.Mesh(new THREE.BoxGeometry(.4,.1,.1),ladderMetal);
-        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.25,y,tree.z);this.scene.add(bracket);
+        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.25,y,tree.z);add(bracket);
       }
       // Boughs and a broad crown lift the foliage above the deck fight.
       for(let i=0;i<8;i++){
@@ -2318,11 +2357,14 @@ export class FPSEngine {
         const branch=new THREE.Mesh(new THREE.CylinderGeometry(.22,.5,direction.length(),8),bark);
         branch.position.copy(start.add(end).multiplyScalar(.5));
         branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
-        branch.castShadow=true;this.scene.add(branch);
+        branch.castShadow=true;add(branch);
       }
       const crown=new THREE.Mesh(new THREE.ConeGeometry(5.6,6.5,10),leafC);
       place(crown,tree.x,22.6,tree.z);
     }
+    const live=new Set<THREE.Object3D>([
+      ...this.ballisticMeshes.values(),...[...this.ballisticDetailMeshes.values()].flat()]);
+    batchStaticMapMeshes(this.scene,statics.filter(mesh=>!live.has(mesh)));
   }
 
 
@@ -3365,6 +3407,9 @@ export class FPSEngine {
         for(const sz of [-1,1])cube(body,rust,sz*w*.18,.17,d/2-.1,.9,.26,.1);
         for(let i=0;i<3;i++)cube(body,rust,-w*.3+i*w*.3,h*.78,d/2-.02,.12+i*.04,h*.36,.02);
         if(p.tilt)body.rotation.z=p.tilt;
+        // ~38 parts per container would be ~2,200 draw calls across the
+        // Breakwater yard; merge by material inside the (possibly tilted) body.
+        batchStaticPropMeshes(body);
       }else if(p.kind==="ladder"){
         // Rungs match the climbable collision treads (propColliders) exactly in
         // count and height; the rails and safety hoops are visual only. Stand-off
@@ -3516,7 +3561,8 @@ export class FPSEngine {
       if(group.children.length){
         // Reduce hundreds of separate façade draw calls; nested destructible
         // interior furniture stays independent and collision is unchanged.
-        if(p.kind==="building"||isCastlePropKind(p.kind))batchStaticPropMeshes(group);
+        if(p.kind==="building"||isCastlePropKind(p.kind)||
+           STATIC_BATCHED_PROP_KINDS.has(p.kind))batchStaticPropMeshes(group);
         if(isCastlePropKind(p.kind)||p.kind==="bench"||p.kind==="building"||p.kind==="cargo_pallet"){
           // Detailed props may render many meshes for one ballistic cover part., slate and furniture models on top of
           // shared physics boxes. Hide BOTH when the authoritative cover ID breaks.

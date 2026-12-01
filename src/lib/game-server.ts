@@ -57,6 +57,7 @@ import { THROWING_KNIVES_ID, THROWING_KNIFE_RANGE, fullThrowingKnives, isThrowin
 import { rayCombatantHit } from "./combat-hitboxes";
 import { type BodyRayContact } from "./body-penetration";
 import { resolveMaterialPenetrationShot, traceCoverPenetration } from "./cover-penetration";
+import { occludesShots } from "./ballistic-material-visuals";
 import { damageBallisticCoverOnShot, damageBallisticCoverFromExplosion } from "./material-cover-damage";
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
 import { automaticBloom } from "./automatic-spread";
@@ -3458,8 +3459,10 @@ function roomCoverIndex(room:Room){return mapCoverIndex(room.map);}
 function roomCoverNear(room:Room,x:number,z:number,pad=3){return roomCoverIndex(room).near(x,z,pad);}
 function roomCoverAlong(room:Room,a:Vec3,b:Vec3,pad=2){return roomCoverIndex(room).along(a[0],a[2],b[0],b[2],pad);}
 function coverForRay(room:Room,origin:Vec3,dir:Vec3,range:number){
-  if(!Number.isFinite(range)||range<0||!origin.every(Number.isFinite)||!dir.every(Number.isFinite))return room.map.cover;
-  return roomCoverAlong(room,origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001);
+  if(!Number.isFinite(range)||range<0||!origin.every(Number.isFinite)||!dir.every(Number.isFinite))return room.map.cover.filter(occludesShots);
+  // Ladder rungs are climb volumes, not cover: shots pass exactly where
+  // movement and line of sight already pass (mirrored in the offline engine).
+  return roomCoverAlong(room,origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001).filter(occludesShots);
 }
 function roomHighGroundGoals(room:Room):HighGroundGoal[]{
   if(room.map.biome!=="city"&&room.map.biome!=="city_day")return [];

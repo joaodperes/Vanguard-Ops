@@ -537,15 +537,16 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
     }
     if(p.kind==="dock"){
       // Raised timber deck: the collider is the visible plank body (top .78),
-      // not the authored sign height; mooring posts remain visual.
-      result.push({kind:"cover",pos:[p.x,.39,p.z],size:[(p.w??8)/2,.39,(p.d??7)/2],material:"reinforced"});
+      // not the authored sign height; mooring posts remain visual. Thick
+      // structural timber is a natural solid in the ballistic vocabulary.
+      result.push({kind:"cover",pos:[p.x,.39,p.z],size:[(p.w??8)/2,.39,(p.d??7)/2],material:"concrete"});
       continue;
     }
     if(p.kind==="sarcophagus"){
       // Solid stone burial chests: preserve the exact same footprint in both
       // authoritative collision and the client renderer.
       result.push({kind:"cover",pos:[p.x,(p.y??0)+h/2,p.z],
-        size:[(p.w??2.2)/2,h/2,(p.d??3.1)/2],material:"reinforced"});
+        size:[(p.w??2.2)/2,h/2,(p.d??3.1)/2],material:"concrete"});
       continue;
     }
     if(p.kind==="terminal"){
@@ -582,8 +583,10 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
     // Elevated containers use bottom elevation (p.y) in both the visible
     // model and collision body; centring the collider at p.y made stacked
     // containers physically offset from their rendered mesh.
+    // Ballistic vocabulary: natural mass and masonry (rock, tree, shop walls)
+    // are "concrete"; plated steel (containers, boat hulls) is "reinforced".
     result.push({kind:"cover",pos:[p.x,(p.y??0)+size[1],p.z],size,
-      material:p.kind==="rock"?"concrete":"reinforced"});
+      material:p.kind==="container"||p.kind==="boat"?"reinforced":"concrete"});
   }
   return result;
 }

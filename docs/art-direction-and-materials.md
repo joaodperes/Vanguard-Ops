@@ -33,6 +33,31 @@ Available original procedural patterns: `concrete`, `metal`, `grate`, `planks`, 
 
 `src/lib/fps-engine.ts` allocates just one set of five shared CanvasTexture materials per match and applies world-space UVs to floor tiles, walls, stairs, cover and platforms. All other physics/hitboxes are unaffected. Materials, including the city park's separate grass texture, are disposed at game teardown. The map architecture, walkable bounds, theme props and authoritative geometry are unchanged.
 
+Every patterned surface also carries a **luminance bump map** derived from its own colour tile (`surfaceBumpScale`: masonry strongest, asphalt/snow lightest), so mortar joints, plank seams and ribs catch the directional light without a second hand-painted texture. Cover boxes use world-space UVs everywhere (one tile = the slot's `tileSize` metres), including the large city maps that previously stretched a single tile across whole blocks.
+
+## Ballistic material vocabulary (one look per behaviour, every map)
+
+Cover can carry a `material` (`src/lib/cover-penetration.ts`). Players must be able to read what a surface does from across the room, so the look is fixed by **`src/lib/ballistic-material-visuals.ts`** and shared by every map, renderer and prop model. Never invent a per-map colour for one of these; never give a new object a material whose look contradicts what it is made of.
+
+| Material | Looks like | Ordinary rounds | Integrity | Used for |
+|---|---|---|---|---|
+| `thin_wood` | warm timber boards (`planks`) | pass through | 115 HP, **breaks** | fences, saloon walls, benches, tree-deck rails, canopy bridges |
+| `light_cover` | pale crate slats (`planks`, finer tile) | pass through | 140 HP, **breaks** | crates, pallets, counters, consoles |
+| `sheet_metal` | galvanised ribbed sheet (`metal`, steel sheen) | pass through at a high cost | holds | shed roofs, canopies, steel railings |
+| `glass` | transparent pane | pass through | 75 HP, **shatters** | windows, display cases |
+| `concrete` | the map's own cover surface | stop | holds | stone, rock, tree trunks, docks, masonry, anything natural or thick |
+| `reinforced` | the map's cover surface, darker with a faint steel sheen | stop, **even the Phasebreaker** | holds | plated steel: containers, boat hulls, equipment cabinets, bunkers |
+
+Rules of thumb for authors:
+
+- Anything that **looks like timber, a crate or glass** is penetrable and destructible, so it needs a stable `ballisticId` (JSON cover features get their `id`; TS-generated cover sets it explicitly) — a penetrable box that never breaks is a bug (`tests/ballistic-material-vocabulary.test.ts`).
+- **Thick or natural** solids (trunks, piers, rock, masonry) are `concrete`: they stop rounds, and only the Phasebreaker's rail can cross them within its energy budget (3.6 per metre, so a 5 m bole still holds).
+- **Plated steel** is `reinforced`. Nothing in a forest or a castle is plated.
+- **Ladders are traversal, not cover**: rungs are `kind:"stair", ladder:true` and are ignored by movement, line of sight and hitscan alike. Never hide behind a ladder.
+- Structural surfaces (`solid`, `platform`, `stair` boxes) stop rounds regardless of material; give them the map's own surfaces.
+
+Performance: all of this is static. Cover proxies merge per material and 64 m cell (`batchStaticMapMeshes`); detailed props (buildings, castle furniture, containers, crane, ladder, dock, boat) merge their parts after build (`batchStaticPropMeshes`); the Emberhold wall dressing (~1,700 primitives) and the whole Forest Warfare scenery are merged the same way. Destructible parts stay individually addressable so they can disappear when their cover ID breaks.
+
 ## Map-by-map visual hierarchy
 
 | Map | Ground | Architecture | Props & accents |

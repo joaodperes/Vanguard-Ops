@@ -134,7 +134,9 @@ export const FOREST_DECK_BOTTOM=CTF_TREE_TOP-.48,FOREST_DECK_HALF=.24;
 export const FOREST_TREE_TRUNKS: CoverBox[] = FOREST_GIANTS.map(t=>({
   pos:[t.x,FOREST_DECK_BOTTOM/2,t.z] as Vec3,
   size:[t.trunkRadius,FOREST_DECK_BOTTOM/2,t.trunkRadius] as Vec3,
-  kind:"cover" as const,material:"reinforced" as const,
+  // Vocabulary: a natural solid is "concrete" (stops rounds; a 5m bole is far
+  // too deep for a Phasebreaker rail to cross). "reinforced" means plated.
+  kind:"cover" as const,material:"concrete" as const,
 }));
 
 /** Vertical ladders use rung collision only (flagged `ladder`, so the client
@@ -204,23 +206,37 @@ const RIM=(t:ForestGiant,offset:number)=>Math.sqrt(Math.max(0,t.deckRadius**2-of
 const deckTop=CTF_TREE_TOP,bridgeHalf=.10,bridgeCentre=deckTop-.08;
 const west=FOREST_BASE_TREES[0],east=FOREST_BASE_TREES[1];
 const [nW,nCW,nCE,nE,nN,nS]=FOREST_CANOPY_TREES;
-const segment=(x0:number,x1:number,z0:number,z1:number):CoverBox=>({
+// Bridges are thin timber like every fence and rail in the game: the shared
+// ballistic vocabulary (thin_wood) makes them shoot-through AND destructible,
+// so a squad can cut a canopy route down. Each span is its own ballistic part.
+export const FOREST_BRIDGE_ID_PREFIX="forest:bridge:";
+const segment=(index:number,x0:number,x1:number,z0:number,z1:number):CoverBox=>({
   pos:[(x0+x1)/2,bridgeCentre,(z0+z1)/2] as Vec3,
-  size:[(x1-x0)/2,bridgeHalf,(z1-z0)/2] as Vec3,kind:"platform" as const,
+  size:[(x1-x0)/2,bridgeHalf,(z1-z0)/2] as Vec3,kind:"cover" as const,
+  material:"thin_wood" as const,ballisticId:`${FOREST_BRIDGE_ID_PREFIX}${index}`,
 });
 export const FOREST_CANOPY_BRIDGES: CoverBox[] = [
   // Main route: alternating offsets and widened junctions make the route bend.
-  segment(west.x+RIM(west,0),nW.x-RIM(nW,2),-2,2),          // home tree → west waypoint
-  segment(nW.x+RIM(nW,0),nCW.x-RIM(nCW,2),0,4),             // west waypoint → centre-west
-  segment(nCW.x+RIM(nCW,3),nCE.x-RIM(nCE,3),-5,-1),         // centre crossing (low lane)
-  segment(nCE.x+RIM(nCE,2),nE.x-RIM(nE,0),0,4),             // centre-east → east waypoint
-  segment(nE.x+RIM(nE,2),east.x-RIM(east,0),-2,2),          // east waypoint → home tree
+  segment(0,west.x+RIM(west,0),nW.x-RIM(nW,2),-2,2),          // home tree → west waypoint
+  segment(1,nW.x+RIM(nW,0),nCW.x-RIM(nCW,2),0,4),             // west waypoint → centre-west
+  segment(2,nCW.x+RIM(nCW,3),nCE.x-RIM(nCE,3),-5,-1),         // centre crossing (low lane)
+  segment(3,nCE.x+RIM(nCE,2),nE.x-RIM(nE,0),0,4),             // centre-east → east waypoint
+  segment(4,nE.x+RIM(nE,2),east.x-RIM(east,0),-2,2),          // east waypoint → home tree
   // A northern loop gives the west-to-centre transition a genuine alternative.
-  segment(nN.x+RIM(nN,1),nCW.x+2,-11,-7),                   // north waypoint → below centre-west
-  segment(nCW.x-2,nCW.x+2,-7,-RIM(nCW,0)),                  // up into the centre-west deck
+  segment(5,nN.x+RIM(nN,1),nCW.x+2,-11,-7),                   // north waypoint → below centre-west
+  segment(6,nCW.x-2,nCW.x+2,-7,-RIM(nCW,0)),                  // up into the centre-west deck
   // A short southern lookout spur offers a risky alternate firing position.
-  segment(nS.x-2,nS.x+2,4,nS.z-RIM(nS,0)),                  // off the east lane → south lookout
+  segment(7,nS.x-2,nS.x+2,4,nS.z-RIM(nS,0)),                  // off the east lane → south lookout
 ];
+/** Which forest collision boxes the shared cover renderer draws: stairs, the
+ * elevated decks and the plank bridges. Trunks, rails, boulders, parapets and
+ * ladder rungs have dedicated meshes in buildForestWarfare. */
+export function forestCoverRenderedByProxy(c:CoverBox):boolean{
+  if(c.ladder)return false;
+  if(c.kind==="stair")return true;
+  if(c.pos[1]<=11.85)return false;
+  return c.kind==="platform"||(c.kind==="cover"&&!!c.ballisticId?.startsWith(FOREST_BRIDGE_ID_PREFIX));
+}
 /** Canopy platforms: bridges plus every waypoint deck (the home decks are in
  * FOREST_TREE_DECKS). Kept separate so route tests can reason about both. */
 export const FOREST_CANOPY_COVER: CoverBox[] = [...FOREST_CANOPY_BRIDGES,...FOREST_CANOPY_DECKS];
@@ -230,17 +246,17 @@ export const FOREST_CANOPY_TREE_COVER: CoverBox[] = FOREST_CANOPY_TREES.flatMap(
   const top=CTF_TREE_TOP,hy=.45,w=t.trunkRadius+.85;
   return [-1,1].map(side=>({
     pos:[t.x+side*w,top+hy,t.z] as Vec3,size:[.55,hy,.9] as Vec3,
-    kind:"cover" as const,material:"reinforced" as const,
+    kind:"cover" as const,material:"concrete" as const,
   }));
 });
 /** Low, staggered natural obstacles break the long sightline without sealing the walkway. */
 export const FOREST_CANOPY_OBSTACLES: CoverBox[] = [
-  {pos:[-69,12.52,.25],size:[.72,.5,.62],kind:"cover",material:"reinforced"},
+  {pos:[-69,12.52,.25],size:[.72,.5,.62],kind:"cover",material:"concrete"},
   {pos:[-34,12.48,3.6],size:[1.05,.46,.38],kind:"cover",material:"thin_wood",ballisticId:"forest:canopy:log:west"},
-  {pos:[-7,12.43,-3.4],size:[.55,.41,.55],kind:"cover",material:"reinforced"},
-  {pos:[7,12.49,-2.4],size:[.8,.47,.72],kind:"cover",material:"reinforced"},
+  {pos:[-7,12.43,-3.4],size:[.55,.41,.55],kind:"cover",material:"concrete"},
+  {pos:[7,12.49,-2.4],size:[.8,.47,.72],kind:"cover",material:"concrete"},
   {pos:[36,12.48,1.4],size:[1.1,.46,.38],kind:"cover",material:"thin_wood",ballisticId:"forest:canopy:log:east"},
-  {pos:[69,12.50,-.15],size:[.7,.48,.68],kind:"cover",material:"reinforced"},
+  {pos:[69,12.50,-.15],size:[.7,.48,.68],kind:"cover",material:"concrete"},
 ];
 /** Timber support posts beneath exposed bridge joints, deliberately offset from the ground lanes. */
 export const FOREST_CANOPY_SUPPORTS: CoverBox[] = [
@@ -287,7 +303,7 @@ export const FOREST_WARFARE_COVER: CoverBox[]=[
     kind:p.kind==="rock"?"platform" as const:"cover" as const,
     ...(p.kind==="log"
       ?{material:"thin_wood" as const,ballisticId:forestLogCoverId(p)}
-      :p.kind==="tree"?{material:"reinforced" as const}:{}),
+      :p.kind==="tree"?{material:"concrete" as const}:{}),
   })),
 ];
 // All spawns are on solid ground around their home tree, outside the ramp lanes.
