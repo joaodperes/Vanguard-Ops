@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CareerProgress } from "@/components/game/CareerProgress";
 import { useGame } from "@/lib/game-store";
 import { achievementTitle } from "@/lib/achievement-titles";
-import { displayLabel } from "@/lib/display-labels";
+import { displayLabel, contentLabel } from "@/lib/display-labels";
 import { ownsWeapon, ownsOperativeSkin, ownsWeaponSkin } from "@/lib/collection-ownership";
 import { collectorProgress } from "@/lib/collector";
 import { COSMETICS,cosmeticById } from "@/lib/cosmetics";
@@ -520,7 +520,7 @@ export function Profile() {
                       const Icon = m.mode === "tdm" ? Shield : m.mode === "survival" ? Skull : m.mode === "gungame" || m.mode === "frontier" ? Swords : m.mode === "searchdestroy" ? Target : m.mode === "hardpoint" ? Crosshair : Users;
                       const w = weaponById(m.weaponId);
                       const ago = formatAgo(new Date(m.playedAt));
-                      const modeLabel = m.mode === "tdm" ? "TDM" : m.mode === "survival" ? "SURV" : m.mode === "gungame" ? "GUN" : m.mode === "killconfirmed" ? "KC" : m.mode === "searchdestroy" ? "S&D" : m.mode === "hardpoint" ? "HP" : m.mode === "frontier" ? "FRONTIER" : m.mode === "ffa" ? "FFA" : displayLabel(m.mode);
+                      const modeLabel = contentLabel("mode", m.mode);
                       return (
                         <tr key={m.id} className="border-t border-white/5 hover:bg-white/5">
                           <td className="px-4 py-2">

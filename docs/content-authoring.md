@@ -321,3 +321,6 @@ The weapon customization's `WeaponStatsPreview` displays effective penetration,
 including changes resulting from previewed magazine attachments. Validate new
 compatibility rules with `bun run content:validate`, then inspect the affected
 weapons and attachments in the Firing Range.
+## Canonical presentation labels
+
+Use stable IDs for saves, database rows, networking, and game rules; resolve their current display names from the content catalog when rendering UI. The shared `contentLabel(kind, id)` helper in `src/lib/display-labels.ts` supports weapons, attachments, tactical equipment, perks, weapon/operator skins, maps, modes, achievements and ranks. Use entity-specific catalog lookup when a UI needs metadata beyond the label (for example stats or descriptions). Unknown or retired IDs safely fall back to formatted IDs, and map variants retain their variant suffix. Avoid duplicating canonical names in UI strings; use template copy with IDs and parameters when authored text embeds a content name.

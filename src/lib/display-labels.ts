@@ -1,3 +1,11 @@
+import { WEAPONS, ATTACHMENTS, WEAPON_SKINS, PLAYER_SKINS, weaponById } from "./game-data";
+import { EQUIPMENT } from "./equipment";
+import { PERKS } from "./perks";
+import { MAP_DOCUMENTS } from "./map-documents";
+import matchModes from "../data/catalogs/match-modes.json";
+import achievements from "../data/catalogs/achievements.json";
+import ranks from "../data/catalogs/ranks.json";
+
 /**
  * Presentation-only labels for IDs coming from game rules, maps and API data.
  * IDs themselves must remain unchanged for saves, unlocks and networking.
@@ -46,4 +54,52 @@ export function displayMapLabel(value: string | null | undefined): string {
 
 export function weaponCategoryLabel(category: string): string {
   return WEAPON_CATEGORY_LABELS[category] ?? displayLabel(category);
+}
+
+export type ContentLabelKind =
+  | "weapon" | "attachment" | "equipment" | "perk"
+  | "weaponSkin" | "operatorSkin" | "map" | "mode" | "achievement" | "rank";
+
+/** Resolve the canonical display field from a content definition, falling back to the stable ID. */
+export function labelFromContentDefinition(definition: { name?: string; title?: string; label?: string } | null | undefined, id: string | null | undefined): string {
+  return definition?.name?.trim() || definition?.title?.trim() || definition?.label?.trim() || displayLabel(id);
+}
+
+/**
+ * Shared content-name resolver. Stable IDs are retained in storage, networking
+ * and rules; only presentation is resolved through the canonical content source.
+ */
+export function contentLabel(kind: ContentLabelKind, id: string | null | undefined): string {
+  const key = id?.trim() ?? "";
+  if (!key) return "";
+  switch (kind) {
+    case "weapon": {
+      const item = WEAPONS.find(entry => entry.id === key) ?? (key === "orbital_reaper" ? weaponById(key) : undefined);
+      return labelFromContentDefinition(item, key);
+    }
+    case "attachment": return labelFromContentDefinition(ATTACHMENTS.find(entry => entry.id === key), key);
+    case "equipment": return labelFromContentDefinition(EQUIPMENT.find(entry => entry.id === key), key);
+    case "perk": return labelFromContentDefinition(PERKS.find(entry => entry.id === key), key);
+    case "weaponSkin": return labelFromContentDefinition(WEAPON_SKINS.find(entry => entry.id === key), key);
+    case "operatorSkin": return labelFromContentDefinition(PLAYER_SKINS.find(entry => entry.id === key), key);
+    case "map": {
+      const variant = key.match(/^(.+?)[_-](day|night|dawn|dusk)$/i);
+      const baseId = variant?.[1] ?? key;
+      const canonicalName = MAP_DOCUMENTS[baseId]?.blueprint?.name;
+      if (canonicalName) return variant ? `${canonicalName} (${displayLabel(variant[2])})` : canonicalName;
+      return displayMapLabel(key);
+    }
+    case "mode": return labelFromContentDefinition((matchModes as Record<string, {label?:string}>)[key], key);
+    case "achievement": return labelFromContentDefinition((achievements as {id:string;title:string}[]).find(entry => entry.id === key), key);
+    case "rank": {
+      const level = Number(key.replace(/^level[_-]?/i, ""));
+      if (Number.isFinite(level) && level > 0) {
+        const rank = (ranks as {level:number;name:string}[]).filter(entry => entry.level <= level).at(-1);
+        if (rank) return rank.name;
+      }
+      return (ranks as {level:number;name:string;shortName?:string}[]).find(entry =>
+        entry.name.toLowerCase() === key.toLowerCase() || entry.shortName?.toLowerCase() === key.toLowerCase()
+      )?.name ?? displayLabel(key);
+    }
+  }
 }

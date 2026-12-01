@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { io as ioClient, type Socket } from "socket.io-client";
 import { useGame } from "@/lib/game-store";
 import { waitForAttachmentSaves } from "@/lib/attachment-save-queue";
-import { displayLabel, displayMapLabel, weaponCategoryLabel } from "@/lib/display-labels";
+import { displayLabel, displayMapLabel, weaponCategoryLabel, contentLabel } from "@/lib/display-labels";
 import { TEAM_IDENTITIES } from "@/lib/team-identity";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { formatPlantTimer } from "@/lib/scoreboard-rules";
@@ -700,7 +700,7 @@ export function Play() {
                     <h4 className="text-white/60 font-semibold text-xs uppercase tracking-widest mb-3">Match at a Glance</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5">
 <SummaryRow label="Host" value={profile?.name ?? "Recruit"} />
-                    <SummaryRow label="Mode" value={MATCH_MODES[roomConfig.mode].label} accent={MATCH_MODES[roomConfig.mode].accentColor} />
+                    <SummaryRow label="Mode" value={contentLabel("mode", roomConfig.mode)} accent={MATCH_MODES[roomConfig.mode].accentColor} />
                     {roomConfig.mode === "killconfirmed" && <SummaryRow label="Tag Lifetime" value={roomConfig.tagLifetimeMs === KC_TAG_LIFETIME_INFINITE_MS ? "Infinite" : `${roomConfig.tagLifetimeMs / 1000}s`} />}
                     {roomConfig.mode === "killconfirmed" && <SummaryRow label="Denial Scoring" value={roomConfig.denialScoreEnabled ? "+1 Point" : "Off"} />}
                     <SummaryRow
@@ -708,7 +708,7 @@ export function Play() {
                       value={roomConfig.mode === "survival" ? `${roomConfig.survivalPlayers} player${roomConfig.survivalPlayers === 2 ? "s" : ""}` : roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `${cap} players` : `${roomConfig.teamSize}v${roomConfig.teamSize}`}
                     />
                     {roomConfig.mode === "survival" && <SummaryRow label="Survival Tier" value={SURVIVAL_TIER_INFO[roomConfig.survivalTier].label} accent={SURVIVAL_TIER_INFO[roomConfig.survivalTier].color} />}
-                    <SummaryRow label="Map" value={displayMapLabel(MAP_LIST.find((m) => m.id === roomConfig.mapId)?.name ?? roomConfig.mapId)} accent={MAP_LIST.find((m) => m.id === roomConfig.mapId)?.accentColor} />
+                    <SummaryRow label="Map" value={contentLabel("map", roomConfig.mapId)} accent={MAP_LIST.find((m) => m.id === roomConfig.mapId)?.accentColor} />
                     <SummaryRow
                       label="Bots"
                       value={
@@ -991,7 +991,7 @@ function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] mb-3">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/40 border border-white/5 text-white/60">
-            <MapGlyph className="w-3 h-3" style={{ color: mapDef?.accentColor }} /> {displayMapLabel(mapDef?.name ?? room.mapName ?? room.mapId)}
+            <MapGlyph className="w-3 h-3" style={{ color: mapDef?.accentColor }} /> {contentLabel("map", mapDef?.id ?? room.mapId)}
           </span>
           {room.operationId ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200">Operations campaign</span>
