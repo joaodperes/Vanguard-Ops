@@ -390,7 +390,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
             <div className="text-2xl font-bold tracking-widest text-amber-300 mb-1">{tutorial ? "TAP TO TRAIN" : firingRange ? "TAP TO TEST" : "TAP TO PLAY"}</div>
             <div className="text-sm text-white/60">Left stick to move (push far = sprint) · Drag right to look</div>
             <div className="text-xs text-white/40 mt-1">Left: Jump + weapon swap · Right: Fire + ADS + Reload + Quick Melee</div>
-            <div className="text-xs text-white/40 mt-2">{operationId ? "Operations" : contentLabel("mode", mode)} · {mapId ? contentLabel("map", mapId) : ""}</div>
+            <div className="text-xs text-white/40 mt-2">{operationId ? "Operations" : contentLabel("mode", mode)} · {mapId ? contentLabel("map", mapId, hud?.mapName) : ""}</div>
           </div>
         </button>
       )}

@@ -38,6 +38,7 @@ describe("centralized content display labels",()=>{
     expect(contentLabel("rank","1")).toBeTruthy();
     expect(contentLabel("weapon","missing_weapon")).toBe(displayLabel("missing_weapon"));
     expect(contentLabel("map","missing_map")).toBe(displayLabel("missing_map"));
+    expect(contentLabel("map","custom_map_id","Custom Map Name")).toBe("Custom Map Name");
     expect(contentLabel("perk",null)).toBe("");
   });
   test("weapon challenge descriptions resolve current catalog weapon names",()=>{

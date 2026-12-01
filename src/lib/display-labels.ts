@@ -74,7 +74,7 @@ export function labelFromContentDefinition(definition: { name?: string; title?: 
  * Shared content-name resolver. Stable IDs are retained in storage, networking
  * and rules; only presentation is resolved through the canonical content source.
  */
-export function contentLabel(kind: ContentLabelKind, id: string | null | undefined): string {
+export function contentLabel(kind: ContentLabelKind, id: string | null | undefined, fallbackName?: string): string {
   const key = id?.trim() ?? "";
   if (!key) return "";
   switch (kind) {
@@ -98,7 +98,7 @@ export function contentLabel(kind: ContentLabelKind, id: string | null | undefin
       const baseId = variant?.[1] ?? key;
       const canonicalName = MAP_DOCUMENTS[baseId]?.blueprint?.name;
       if (canonicalName) return variant ? `${canonicalName} (${displayLabel(variant[2])})` : canonicalName;
-      return displayMapLabel(key);
+      return fallbackName?.trim() || displayMapLabel(key);
     }
     case "mode": return labelFromContentDefinition((matchModes as Record<string, {label?:string}>)[key], key);
     case "achievement": return labelFromContentDefinition((achievements as {id:string;title:string}[]).find(entry => entry.id === key), key);
