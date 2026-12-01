@@ -5,6 +5,10 @@ import { MAP_DOCUMENTS } from "./map-documents";
 import matchModes from "../data/catalogs/match-modes.json";
 import achievements from "../data/catalogs/achievements.json";
 import ranks from "../data/catalogs/ranks.json";
+import { COSMETICS } from "./cosmetics";
+import { WONDER_MODULES, WONDER_FINISHES, WONDER_KILL_EFFECTS } from "./wonder-expansion";
+import { TEAM_IDENTITIES } from "./team-identity";
+import { SURVIVAL_TIER_INFO } from "./survival";
 
 /**
  * Presentation-only labels for IDs coming from game rules, maps and API data.
@@ -58,7 +62,8 @@ export function weaponCategoryLabel(category: string): string {
 
 export type ContentLabelKind =
   | "weapon" | "attachment" | "equipment" | "perk"
-  | "weaponSkin" | "operatorSkin" | "map" | "mode" | "achievement" | "rank";
+  | "weaponSkin" | "operatorSkin" | "cosmetic" | "wonderModule" | "wonderFinish" | "wonderKillEffect"
+  | "team" | "survivalTier" | "map" | "mode" | "achievement" | "rank";
 
 /** Resolve the canonical display field from a content definition, falling back to the stable ID. */
 export function labelFromContentDefinition(definition: { name?: string; title?: string; label?: string } | null | undefined, id: string | null | undefined): string {
@@ -82,6 +87,12 @@ export function contentLabel(kind: ContentLabelKind, id: string | null | undefin
     case "perk": return labelFromContentDefinition(PERKS.find(entry => entry.id === key), key);
     case "weaponSkin": return labelFromContentDefinition(WEAPON_SKINS.find(entry => entry.id === key), key);
     case "operatorSkin": return labelFromContentDefinition(PLAYER_SKINS.find(entry => entry.id === key), key);
+    case "cosmetic": return labelFromContentDefinition(COSMETICS.find(entry => entry.id === key), key);
+    case "wonderModule": return labelFromContentDefinition(WONDER_MODULES.find(entry => entry.id === key), key);
+    case "wonderFinish": return labelFromContentDefinition(WONDER_FINISHES.find(entry => entry.id === key), key);
+    case "wonderKillEffect": return labelFromContentDefinition(WONDER_KILL_EFFECTS.find(entry => entry.id === key), key);
+    case "team": return TEAM_IDENTITIES[key as keyof typeof TEAM_IDENTITIES]?.label ?? displayLabel(key);
+    case "survivalTier": return SURVIVAL_TIER_INFO[key as keyof typeof SURVIVAL_TIER_INFO]?.label ?? displayLabel(key);
     case "map": {
       const variant = key.match(/^(.+?)[_-](day|night|dawn|dusk)$/i);
       const baseId = variant?.[1] ?? key;

@@ -3,6 +3,10 @@ import {contentLabel,labelFromContentDefinition,displayLabel} from "../src/lib/d
 import {WEAPONS,ATTACHMENTS,WEAPON_SKINS,PLAYER_SKINS} from "../src/lib/game-data";
 import {EQUIPMENT} from "../src/lib/equipment";
 import {PERKS} from "../src/lib/perks";
+import {COSMETICS} from "../src/lib/cosmetics";
+import {WONDER_MODULES,WONDER_FINISHES,WONDER_KILL_EFFECTS} from "../src/lib/wonder-expansion";
+import {SURVIVAL_TIER_INFO} from "../src/lib/survival";
+import {TEAM_IDENTITIES} from "../src/lib/team-identity";
 import {MAP_DOCUMENTS} from "../src/lib/map-documents";
 import modes from "../src/data/catalogs/match-modes.json";
 import achievements from "../src/data/catalogs/achievements.json";
@@ -15,6 +19,12 @@ describe("centralized content display labels",()=>{
     expect(contentLabel("perk",PERKS[0].id)).toBe(PERKS[0].name);
     expect(contentLabel("weaponSkin",WEAPON_SKINS[0].id)).toBe(WEAPON_SKINS[0].name);
     expect(contentLabel("operatorSkin",PLAYER_SKINS[0].id)).toBe(PLAYER_SKINS[0].name);
+    expect(contentLabel("cosmetic",COSMETICS[0].id)).toBe(COSMETICS[0].name);
+    expect(contentLabel("wonderModule",WONDER_MODULES[0].id)).toBe(WONDER_MODULES[0].name);
+    expect(contentLabel("wonderFinish",WONDER_FINISHES[0].id)).toBe(WONDER_FINISHES[0].name);
+    expect(contentLabel("wonderKillEffect",WONDER_KILL_EFFECTS[0].id)).toBe(WONDER_KILL_EFFECTS[0].name);
+    expect(contentLabel("team","red")).toBe(TEAM_IDENTITIES.red.label);
+    expect(contentLabel("survivalTier","default")).toBe(SURVIVAL_TIER_INFO.default.label);
   });
   test("maps and modes use catalog names, not generated ID text",()=>{
     const mapId=Object.keys(MAP_DOCUMENTS)[0];
