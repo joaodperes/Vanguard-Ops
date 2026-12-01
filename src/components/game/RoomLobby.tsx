@@ -1,7 +1,7 @@
 "use client";
 import type { LobbyState } from "@/lib/fps-engine";
 import type { GameMode } from "@/lib/game-protocol";
-import { displayLabel } from "@/lib/display-labels";
+import { displayLabel, contentLabel } from "@/lib/display-labels";
 import { teamIdentity } from "@/lib/team-identity";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,7 @@ interface Props {
 // roster and can leave. Renders as a full-screen modal so the underlying 3D
 // scene is dimmed but visible.
 export function RoomLobby({ state, mode, operationId, onStart, onLeave, socketConnected }: Props) {
-  const modeLabel = operationId ? "Operations · Co-op Campaign" : mode === "ctf" ? "Capture the Flag" : mode === "searchdestroy" ? "Search & Destroy" : mode === "hardpoint" ? "Hardpoint" : mode === "frontier" ? "Frontier" : mode === "tdm" ? "Team Deathmatch" : mode === "killconfirmed" ? "Kill Confirmed" : mode === "survival" ? "Survival" : mode === "gungame" ? "Gun Game" : "Free-For-All";
+  const modeLabel = operationId ? "Operations · Co-op Campaign" : contentLabel("mode", mode);
   const ModeIcon = operationId ? Swords : mode === "ctf" ? Flag : (mode === "tdm" || mode === "killconfirmed" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier") ? Shield : mode === "survival" ? Skull : mode === "gungame" ? Swords : Users;
   const humans = state.players.filter((p) => !p.isBot);
   // Round 20a: Derive connection status from the prop (no effect needed).
