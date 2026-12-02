@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createMossDecalMaterial, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
@@ -11391,7 +11391,10 @@ export class FPSEngine {
     } else {
       // Capture the tracer against PRE-destruction geometry; the finishing
       // shot is still blocked by the panel it breaks.
-      if(special?.kind!=="bolt")this.spawnTracer(origin,dir,this.getCurrentSkinId(),this.eff.coverPenetration??0,this.eff.range);
+      // Bolts draw their own muted streak too: an online match gets one from the
+      // server's accepted shotFx, so skipping it here left the crossbow firing
+      // completely invisible shots in solo play.
+      this.spawnTracer(origin,dir,this.getCurrentSkinId(),this.eff.coverPenetration??0,this.eff.range);
       for (let i = 0; i < pellets; i++) {
         const pdir = multiPelletShotgun
           ? shotgunPelletDirection(dir, {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery}, this.aiming, undefined, i)
@@ -11448,7 +11451,9 @@ export class FPSEngine {
           }
         }
         if (victim && special?.kind === "arc") {
-          this.chainArcOffline(victim, w.id);
+          // The Feedback Loop grip turns the discharge into a taser on the SAME
+          // victim, so it must not chain to anybody else.
+          if(arcChainsEnabled(this.getCurrentAttachments().grip))this.chainArcOffline(victim, w.id);
           if(this.getCurrentAttachments().grip==="grip_feedback_loop" && victim.alive){
             const until=performance.now()+FEEDBACK_LOOP_TASER_MS;
             this.botTacticalAdsBlockedUntil.set(victim.id,Math.max(this.botTacticalAdsBlockedUntil.get(victim.id)??0,until));
@@ -13468,8 +13473,12 @@ export class FPSEngine {
             }
           }else{
             const chronoRecall=w.wonder?.kind==="chrono"&&!!this.chronoAnchor&&this.chronoAnchor.expiresAt>Date.now();
-            if((this.mousePressedThisFrame||this.touchPressedThisFrame)&&
-                (this.ammoInMag>0||chronoRecall)&&ready)this.fireOneShot(w);
+            // A single-bolt crossbow is paced by its own nock, so a HELD trigger
+            // re-fires the moment that nock completes. Requiring a fresh press
+            // edge swallowed every pull made during the reload — the crossbow
+            // looked like it fired once and then stopped dealing damage.
+            const triggerIntent=this.mousePressedThisFrame||this.touchPressedThisFrame||(singleBolt&&wantFire);
+            if(triggerIntent&&(this.ammoInMag>0||chronoRecall)&&ready)this.fireOneShot(w);
           }
         }
       }

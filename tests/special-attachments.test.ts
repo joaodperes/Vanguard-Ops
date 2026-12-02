@@ -1,6 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,heatVentDurationMs,computeEffectiveStats,weaponById} from "../src/lib/game-data";
-import {burstShotIntervalMs,HYPERBURST_INTRA_BURST_MULTIPLIER,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
+import {arcChainsEnabled,crossbowReloadControlsCadence,crossbowReloadCycleMs,burstShotIntervalMs,HYPERBURST_INTRA_BURST_MULTIPLIER,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -87,6 +87,40 @@ describe("Special attachment compatibility",()=>{
     expect(a.effects).toEqual({});
     expect(FEEDBACK_LOOP_TASER_MS).toBe(500);
     expect(compatibleAttachments("pistol_arc","grip")).toContain("grip_feedback_loop");
+  });
+  test("Feedback Loop suppresses the arc chain, every other grip keeps it",()=>{
+    // Both the server and the offline engine ask this before walking the arc.
+    expect(arcChainsEnabled("grip_feedback_loop")).toBe(false);
+    expect(arcChainsEnabled(null)).toBe(true);
+    expect(arcChainsEnabled(undefined)).toBe(true);
+    expect(arcChainsEnabled("grip_balanced")).toBe(true);
+    expect(arcChainsEnabled("grip_precision_charge")).toBe(true);
+    // The chain it replaces: arc jumps still exist on the base pistol, so the
+    // grip is the only thing standing between a hit and extra victims.
+    expect(weaponById("pistol_arc").special?.kind).toBe("arc");
+    const arc=weaponById("pistol_arc").special as {jumps:number;radius:number;decay:number};
+    expect(arc.jumps).toBeGreaterThan(0);
+    expect(arc.radius).toBeGreaterThan(0);
+    expect(arc.decay).toBeGreaterThan(0);
+  });
+  test("a single-bolt crossbow is paced by its nock, not by its fire rate",()=>{
+    // The nock cycle (not fireRate) gates the next bolt, which is why the HUD
+    // must accept a HELD trigger on this weapon and why the server needs the
+    // same latency grace a reload gets.
+    const w=weaponById("crossbow_reclaimer");
+    const bare=computeEffectiveStats(w,{sight:null,barrel:null,grip:null,magazine:null});
+    expect(bare.magSize).toBe(1);
+    expect(crossbowReloadControlsCadence(bare.magSize)).toBe(true);
+    const special=w.special as {kind:string;quickReloadSeconds:number};
+    expect(special.kind).toBe("bolt");
+    const fresh=crossbowReloadCycleMs(bare.reloadTime,special.quickReloadSeconds,false);
+    const reclaimed=crossbowReloadCycleMs(bare.reloadTime,special.quickReloadSeconds,true);
+    expect(reclaimed).toBeLessThan(fresh);
+    expect(fresh).toBeGreaterThanOrEqual(1000);
+    // A quiver holds several bolts, so it is NOT reload-paced.
+    const quiver=computeEffectiveStats(w,{sight:null,barrel:null,grip:null,magazine:"mag_bolt_quiver"});
+    expect(quiver.magSize).toBeGreaterThan(1);
+    expect(crossbowReloadControlsCadence(quiver.magSize)).toBe(false);
   });
   test("CDP charges on four enemy hits and emits a HUD-only disruption pulse",()=>{
     expect(CDP_HITS_PER_PULSE).toBe(4);

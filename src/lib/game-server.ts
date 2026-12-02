@@ -94,7 +94,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, shotWouldOverheat, type HeatConfig, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, shotWouldOverheat, type HeatConfig, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -121,6 +121,7 @@ import { createOnlineMatchToken, resolveSocketPlayerKey } from "./auth";
 import { SlidingWindowLimiter } from "./rate-limit";
 import {
   MAX_ACTIVE_ROOMS,
+  DEFAULT_RELOAD_GRACE_MS,
   clampPlayerMovementStep,
   isAllowedSocketOrigin,
   isReloadLocked,
@@ -3687,7 +3688,12 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         throwKnifeFrom(room,p,msg.origin,msg.dir,now,room.mode==="gungame"?"default":msg.skinId);
         return;
       }
-      if (weapon.special?.kind === "bolt" && now < (room.boltReadyAt.get(p.id) ?? 0)) return;
+      // The nock window is measured from the receipt of the previous bolt, so a
+      // client that fires the frame its own reload completes lands a few ms
+      // early. Without the same latency grace the ordinary reload path uses,
+      // those fully-reloaded bolts were dropped in silence.
+      if (weapon.special?.kind === "bolt" &&
+        now < (room.boltReadyAt.get(p.id) ?? 0) - DEFAULT_RELOAD_GRACE_MS) return;
       if(heavy && (room.boltCharges.get(p.id)??2)<=0) return;
       if (weapon.special?.kind === "bolt") {
         const charges = room.boltCharges.get(p.id) ?? (heavy?2:0);
@@ -4227,7 +4233,11 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
               room.poison.set(hit.victim.id,{...burn,
                 attackerId:p.id,weaponId:msg.weaponId});
             }
-            if (!hit.shield && weapon.special?.kind === "arc" && !room.ended) applyArcChains(room, p, hit.victim, eff.damage, weapon.special);
+            // The Feedback Loop grip replaces the chain with a taser on the same
+            // victim: "No chaining to other players". Every other arc grip still
+            // hands the discharge on to nearby enemies.
+            if (!hit.shield && weapon.special?.kind === "arc" && !room.ended &&
+              arcChainsEnabled(attsForShot?.grip)) applyArcChains(room, p, hit.victim, eff.damage, weapon.special);
             if (!hit.shield && weapon.special?.kind === "bolt" && !room.ended && attsForShot?.barrel === "barrel_poison" && hit.victim.alive) {
               room.poison.set(hit.victim.id, { attackerId: p.id, weaponId: msg.weaponId, expiresAt: now + 4000, tickAt: now + 500 });
             }

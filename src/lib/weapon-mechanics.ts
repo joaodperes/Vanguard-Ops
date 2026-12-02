@@ -182,6 +182,13 @@ export function burstShotIntervalMs(fireRate: number, category: string, hyperbur
 /** Feedback Loop's returning arc briefly disrupts ADS, but deals no return damage. */
 export const FEEDBACK_LOOP_TASER_MS = 500;
 
+/** The Feedback Loop grip REPLACES the arc chain with a taser on the victim it
+ * already hit ("No chaining to other players"). Both the authoritative server
+ * and the offline engine must skip their chain walk when this grip is fitted. */
+export function arcChainsEnabled(grip: string | null | undefined): boolean {
+  return grip !== "grip_feedback_loop";
+}
+
 /** CDP pulses after four direct enemy hits; pulse is HUD-only disruption. */
 export const CDP_HITS_PER_PULSE = 4;
 export const CDP_PULSE_RADIUS = 5.5;

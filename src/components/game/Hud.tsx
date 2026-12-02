@@ -781,12 +781,20 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
         )}
         {hud.wonderRechargeMs === undefined && hud.heat === undefined && hud.weaponId!=="baton" && lowAmmo && !hud.reloading && <div className="text-rose-400 text-[10px] mt-1 flex items-center justify-end gap-1"><AlertTriangle className="w-2.5 h-2.5" /> LOW AMMO — RELOAD</div>}
         {/* Weapon slot indicator: 3 mini-slots showing 1=primary, 2=secondary, 3=melee.
-            The active slot is highlighted; others are dim. Weapon name shows under each. */}
+            The active slot is highlighted; others are dim. Weapon name shows under each.
+            Gun Game issues ONE tier weapon per spawn, so the armory slots would
+            advertise guns the player is not carrying — show only the tier gun. */}
         <div className="mt-2 flex items-center justify-end gap-1.5">
-          <SlotPip n={1} name={hud.emptyPrimary ? "Empty" : hud.primaryName} active={slotNum === 1} color="emerald" weaponId={hud.emptyPrimary ? undefined : hud.primaryWeaponId} />
-          <SlotPip n={2} name={hud.secondaryName} active={slotNum === 2} color="amber" weaponId={hud.secondaryWeaponId} />
-          <SlotPip n={3} name={hud.meleeName} active={slotNum === 3} color="rose" weaponId={hud.meleeWeaponId} />
-          {hud.wonderWeaponId && <SlotPip n={4} name={hud.wonderName??"Wonder"} active={slotNum===4} color="violet" weaponId={hud.wonderWeaponId} status={wonderSlotStatus} chargeProgress={wonderSlotProgress} />}
+          {mode === "gungame" ? (
+            <SlotPip n={1} name={hud.weaponName} active color="violet" weaponId={hud.weaponId} />
+          ) : (
+            <>
+              <SlotPip n={1} name={hud.emptyPrimary ? "Empty" : hud.primaryName} active={slotNum === 1} color="emerald" weaponId={hud.emptyPrimary ? undefined : hud.primaryWeaponId} />
+              <SlotPip n={2} name={hud.secondaryName} active={slotNum === 2} color="amber" weaponId={hud.secondaryWeaponId} />
+              <SlotPip n={3} name={hud.meleeName} active={slotNum === 3} color="rose" weaponId={hud.meleeWeaponId} />
+              {hud.wonderWeaponId && <SlotPip n={4} name={hud.wonderName??"Wonder"} active={slotNum===4} color="violet" weaponId={hud.wonderWeaponId} status={wonderSlotStatus} chargeProgress={wonderSlotProgress} />}
+            </>
+          )}
         </div>
       </div>
       )}
