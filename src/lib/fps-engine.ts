@@ -85,6 +85,7 @@ import type { MaterialCoverImpact, GunGameAttachmentKits } from "./game-protocol
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
 import { meleeSwingPose } from "./melee-styles";
 import { adsClearance } from "./viewmodel-clearance";
+import { combatantMarkers, friendlyMarkerVisible } from "./combatant-markers";
 import { sightRiserHeight } from "./viewmodel-sight-clearance";
 import { decayViewmodelKick, viewmodelKickPerShot } from "./viewmodel-motion";
 import { buildMeleeWeaponParts } from "./melee-model";
@@ -8160,6 +8161,11 @@ export class FPSEngine {
   // ---- Humanoid model builder ----
   // Articulated body: torso, head, arms (upper+lower), legs (upper+lower), weapon in hands.
   private addCombatantMesh(c: Combatant) {
+    // The local player is drawn by the first-person rig only. A second body for
+    // ourselves is the "impostor" bug: it stands at spawn wearing our name, our
+    // skin and our current weapon, never shoots, never dies and never appears on
+    // the scoreboard, because it has no simulation behind it at all.
+    if (c.isSelf || c.id === this.selfId) return;
     const skin = playerSkinById(c.playerSkinId);
     const isBoss = isSurvivalBoss(c.id, c.name, c.isBot);
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -8553,6 +8559,7 @@ export class FPSEngine {
     switch (msg.t) {
       case "joined": {
         this.selfId = msg.selfId;
+        this.reclaimSelfCombatants();
         this.scoreLimit = msg.config.scoreLimit;
         this.configuredTimeLimitSec = msg.config.timeLimit;
         this.denialScoreEnabled = msg.config.denialScoreEnabled === true;
@@ -9528,6 +9535,7 @@ export class FPSEngine {
         this.ctfResetDurationMs = ctfResetMs(msg.config.ctfFlagResetMs);
         // Same semantics as "joined" but for the room-lobby flow.
         this.selfId = msg.selfId;
+        this.reclaimSelfCombatants();
         this.scoreLimit = msg.config.scoreLimit;
         this.configuredTimeLimitSec = msg.config.timeLimit;
         this.denialScoreEnabled = msg.config.denialScoreEnabled === true;
@@ -9792,8 +9800,33 @@ export class FPSEngine {
     this.addCombatantMesh(c);
   }
 
+  /** Strip the body (if any) that was built for the local player by mistake. */
+  private dropSelfBody(c: Combatant): void {
+    c.isSelf = true;
+    if (!c.group) return;
+    this.scene.remove(c.group);
+    this.disposeCombatantObject(c.group);
+    this.frozenFx?.delete(c.id);
+    c.riotShieldModel = undefined;
+    c.group = undefined;
+    c.parts = undefined;
+    c.bossVisual = undefined;
+  }
+
+  /** Snapshots can reach us before the server tells us which id is ours, and a
+   *  room can hand out ids in any order. Any combatant that turns out to be the
+   *  local player loses its third-person body the moment we learn the id. */
+  private reclaimSelfCombatants(): void {
+    if (!this.selfId) return;
+    for (const c of this.combatants.values())
+      if (c.id === this.selfId) this.dropSelfBody(c);
+  }
+
   private ensureCombatant(p: SnapshotPlayer): Combatant {
     let c = this.combatants.get(p.id);
+    // Late self-identification: entries created before we knew our own id are
+    // repaired here instead of keeping a cosmetic clone at spawn forever.
+    if (c && !c.isSelf && p.id === this.selfId) this.dropSelfBody(c);
     if (!c) {
       c = {
         id: p.id, name: p.name, team: p.team, isBot: p.isBot, isSelf: p.id === this.selfId,
@@ -14071,6 +14104,7 @@ export class FPSEngine {
           if (c.healthBarBg) c.healthBarBg.visible = false;
           if (c.friendlyMarker) c.friendlyMarker.visible = false;
           if (c.shieldMesh) c.shieldMesh.visible = false;
+          if (c.teamRing) c.teamRing.visible = false;
         } else {
           c.group.visible = true;
           // IK is only updated while alive. Without a death-specific arm
@@ -14089,6 +14123,7 @@ export class FPSEngine {
           if (c.healthBarBg) c.healthBarBg.visible = false;
           if (c.friendlyMarker) c.friendlyMarker.visible = false;
           if (c.shieldMesh) c.shieldMesh.visible = false;
+          if (c.teamRing) c.teamRing.visible = false;
         }
       } else if (!c.alive) {
         c.group.visible = false;
@@ -14097,6 +14132,7 @@ export class FPSEngine {
           if (c.healthBarBg) c.healthBarBg.visible = false;
         if (c.friendlyMarker) c.friendlyMarker.visible = false;
         if (c.shieldMesh) c.shieldMesh.visible = false;
+        if (c.teamRing) c.teamRing.visible = false;
       } else {
         // Server respawns and offline respawns both reset the entire rig.
         // Otherwise the weapon can reappear at the fallen position for a frame.
@@ -14109,10 +14145,19 @@ export class FPSEngine {
         c.group.position.y = c.pos[1] + (c.downed ? 0.22 : 0);
         c.group.rotation.z = 0;
         c.group.visible = true;
-        if (c.nameSprite) c.nameSprite.visible = detailsVisible && !this.insideSmoke(c.pos);
-        if (c.healthBarBg) c.healthBarBg.visible = this.showHealthBars&&detailsVisible;
+        // Name plate, health bar and the team ring on the floor all obey one
+        // rule (combatant-markers.ts): smoke hides every world marker. The ring
+        // used to punch straight through a cloud because smoke writes no depth,
+        // which turned cover into a free enemy locator.
+        const markers = combatantMarkers(
+          { alive: true, detailsVisible, inSmoke: this.insideSmoke(c.pos) },
+          this.showHealthBars,
+        );
+        if (c.nameSprite) c.nameSprite.visible = markers.name;
+        if (c.teamRing) c.teamRing.visible = markers.groundRing;
+        if (c.healthBarBg) c.healthBarBg.visible = markers.healthBar;
         if (c.healthBar) {
-          c.healthBar.visible = this.showHealthBars&&detailsVisible;
+          c.healthBar.visible = markers.healthBar;
           const pct = Math.max(0, Math.min(1,c.health / (c.survivalMaxHealth ?? c.bossMaxHealth ?? c.eliteMaxHealth ?? MAX_HEALTH)));
           (c.healthBar as THREE.Mesh).scale.x = pct;
           (c.healthBar as THREE.Mesh).position.x = -0.45 * (1 - pct);
@@ -14130,11 +14175,14 @@ export class FPSEngine {
       // A smoke cloud is opaque to EVERYTHING, including HUD markers: an ally
       // standing in smoke must not be a free target-locator through the screen.
       if (c.friendlyMarker) {
-        const isFriendly = (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf")
-          && c.team === this.opts.team
-          && c.id !== this.selfId
-          && c.alive
-          && !this.insideSmoke(c.pos);
+        const isFriendly = friendlyMarkerVisible({
+          alive: c.alive,
+          detailsVisible,
+          inSmoke: this.insideSmoke(c.pos),
+          teamMode: this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf",
+          sameTeam: c.team === this.opts.team,
+          isSelf: c.id === this.selfId,
+        });
         c.friendlyMarker.visible = isFriendly;
         if (isFriendly) {
           // Gentle spin + vertical bob so the marker is eye-catching but not distracting.
