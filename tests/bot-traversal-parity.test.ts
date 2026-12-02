@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { MAPS, MAP_LIST } from "../src/lib/game-protocol";
 import { mapCoverIndex } from "../src/lib/map-cover-index";
-import { botNextWaypoint } from "../src/lib/bot-routing";
+import { botLadderPortals, botNextWaypoint } from "../src/lib/bot-routing";
 import type { MapDef, Vec3 } from "../src/lib/game-protocol";
 import {
   botReachableNodes,
@@ -73,19 +73,45 @@ describe("bot traversal parity", () => {
     expect(failures).toEqual([]);
   });
 
-  test("ladder-served surfaces stay player-only", () => {
-    // Bots never climb: ladders are excluded from bot physics and from the
-    // router. A ladder-served deck that a walking agent can stand on would mean
-    // that assumption broke, so assert the opposite here.
+  test("every ladder-served deck is walk-reachable", () => {
+    // Agents climb now: a rung column is a route, not a wall. If a ladder tops
+    // out onto a deck, a walking agent must be able to get up there — that is
+    // the whole point of teaching bots to hold a rung.
     const failures: string[] = [];
     for (const id of mapIds) {
       const m = map(id);
       const nodes = nodesFor(id);
       for (const surface of surfaceAccess(m)) {
         if (!surface.ladderServed || surface.stairServed) continue;
-        if (walkingAgentCanReach(nodes, surface)) {
-          failures.push(`${id}: ${fmt(surface.box.pos)} top ${surface.top.toFixed(1)}`);
-        }
+        if (walkingAgentCanReach(nodes, surface)) continue;
+        failures.push(`${id}: ${fmt(surface.box.pos)} top ${surface.top.toFixed(1)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test("every ladder column leads somewhere a walking agent can stand", () => {
+    const failures: string[] = [];
+    for (const id of mapIds) {
+      const m = map(id);
+      const nodes = nodesFor(id);
+      const columns = new Map<string, { x: number; z: number; top: number }>();
+      for (const box of m.cover) {
+        if (!box.ladder) continue;
+        const key = `${Math.round(box.pos[0] * 2)},${Math.round(box.pos[2] * 2)}`;
+        const top = box.pos[1] + box.size[1];
+        const found = columns.get(key);
+        if (found) found.top = Math.max(found.top, top);
+        else columns.set(key, { x: box.pos[0], z: box.pos[2], top });
+      }
+      for (const column of columns.values()) {
+        const foot = [column.x, 0, column.z] as Vec3;
+        const portals = botLadderPortals(m.cover, foot);
+        const climb = portals.find(p => p.climb && p.point[1] > 0.5);
+        if (!climb) { failures.push(`${id}: column ${fmt([column.x, 0, column.z])} has no landing`); continue; }
+        const landed = nodes.some(n => Math.hypot(n[0] - climb.point[0], n[2] - climb.point[2]) < 3 &&
+          Math.abs(n[1] - climb.point[1]) < 1);
+        if (!landed) failures.push(`${id}: landing ${fmt(climb.point)} unreachable`);
       }
     }
     expect(failures).toEqual([]);

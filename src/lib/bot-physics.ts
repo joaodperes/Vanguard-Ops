@@ -3,7 +3,7 @@
  * CoverBox.size contains HALF-extents, not full box dimensions.
  */
 import type { CoverBox, Vec3 } from "./game-protocol";
-import { PLAYER_RADIUS, PLAYER_HEIGHT } from "./game-protocol";
+import { LADDER_CLIMB_SPEED, PLAYER_RADIUS, PLAYER_HEIGHT } from "./game-protocol";
 
 // Auto-generated stairs are at most 0.5 units tall. A 1.3-unit step allowance
 // made chest-high cover effectively intangible while a bot was still climbing it.
@@ -32,7 +32,10 @@ export function botGroundHeight(cover: CoverBox[], x: number, z: number, feetY: 
     // reaches that tread. Recognize stair support at capsule contact so each
     // successive 0.5-high riser is walkable; NEVER inflate normal roofs,
     // crates or platforms, which would allow stepping up outside their edge.
-    const reach = c.kind === "stair" ? PLAYER_RADIUS : 0;
+    // The same contact rule applies to a floor already level with the feet —
+    // a hatch cover, a catwalk plank or a plank deck is stood on by the
+    // capsule's edge, not only by its centre — but never to a *step up*.
+    const reach = c.kind === "stair" || top <= feetY + 0.02 ? PLAYER_RADIUS : 0;
     if (Math.abs(x - c.pos[0]) <= c.size[0] + reach + EPS &&
         Math.abs(z - c.pos[2]) <= c.size[2] + reach + EPS) ground = top;
   }
@@ -199,4 +202,101 @@ export function botHasJumpClearance(cover:CoverBox[],pos:Vec3):boolean {
   return !cover.some(c=>c.kind!=="accent"&&!c.ladder&&Math.abs(pos[0]-c.pos[0])<c.size[0]+PLAYER_RADIUS&&
     Math.abs(pos[2]-c.pos[2])<c.size[2]+PLAYER_RADIUS&&
     c.pos[1]-c.size[1]>pos[1]+.1&&c.pos[1]-c.size[1]<pos[1]+PLAYER_HEIGHT+3.15);
+}
+
+/** How far a walking agent will detour to reach the foot of a ladder. */
+export const BOT_LADDER_FOOT_REACH = 3.2;
+/** Reach at which a walking agent can grab a rung, from the foot of the column. */
+export const BOT_LADDER_REACH = 1.6;
+/** How far past the top rung a climber can step sideways onto a deck. */
+export const BOT_LADDER_LANDING_REACH = 1.2;
+
+/** The rung volume a bot is holding, mirroring the player's ladderAt().
+ *  Rungs at or below the feet are stood on; rungs above the shoulders are out
+ *  of reach. Rungs never block movement, so the climber hugs the wall. */
+export function botLadderAt(
+  cover: readonly CoverBox[], x: number, z: number, feetY: number, radius = PLAYER_RADIUS,
+): CoverBox | null {
+  for (const cov of cover) {
+    if (!cov.ladder) continue;
+    const topY = cov.pos[1] + cov.size[1], bottomY = cov.pos[1] - cov.size[1];
+    if (topY <= feetY + 0.06) continue;
+    if (bottomY > feetY + PLAYER_HEIGHT * 0.6) continue;
+    if (Math.abs(x - cov.pos[0]) < cov.size[0] + radius &&
+        Math.abs(z - cov.pos[2]) < cov.size[2] + radius) return cov;
+  }
+  return null;
+}
+
+/** Highest rung of the column `rung` belongs to, so a bot knows how far up the
+ *  ladder actually goes. */
+export function botLadderCrest(cover: readonly CoverBox[], rung: CoverBox): number {
+  let crest = rung.pos[1] + rung.size[1];
+  for (const cov of cover) {
+    if (!cov.ladder) continue;
+    if (Math.abs(cov.pos[0] - rung.pos[0]) > rung.size[0] + 0.4) continue;
+    if (Math.abs(cov.pos[2] - rung.pos[2]) > rung.size[2] + 0.4) continue;
+    crest = Math.max(crest, cov.pos[1] + cov.size[1]);
+  }
+  return crest;
+}
+
+/**
+ * Vertical step for a bot holding a ladder. `climb` is the direction the route
+ * asks for: +1 up, -1 down, 0 hold. Gravity is suspended while climbing, so a
+ * bot that stops mid-flight hangs instead of dropping, exactly like a player who
+ * lets go of the keys. Holding at ground level is not climbing: the caller keeps
+ * using botNextFeetY so a bot standing at the foot stays planted.
+ */
+export function botLadderClimb(
+  cover: readonly CoverBox[], pos: Vec3, dt: number, climb: number,
+): { feet: number; climbing: boolean } {
+  const rung = botLadderAt(cover, pos[0], pos[2], pos[1]);
+  if (!rung) return { feet: pos[1], climbing: false };
+  const support = botGroundHeight(cover as CoverBox[], pos[0], pos[2], pos[1]);
+  const crest = botLadderCrest(cover, rung);
+  const step = Math.max(-1, Math.min(1, climb)) * LADDER_CLIMB_SPEED * dt;
+  if (climb > 0) {
+    // Never climb past the top rung: the deck above is walked onto, not gripped.
+    return { feet: Math.min(crest, pos[1] + step), climbing: true };
+  }
+  if (climb < 0) {
+    return { feet: Math.max(support, pos[1] + step), climbing: true };
+  }
+  // No vertical intent: hold position in the air, stand on the ground otherwise.
+  if (pos[1] > support + 0.08) return { feet: pos[1], climbing: true };
+  return { feet: pos[1], climbing: false };
+}
+
+/**
+ * Where a bot ends up after climbing the column it can grab from here. The
+ * landing must be a real surface within a step of the crest: a ladder that tops
+ * out in mid-air is not a route, and pretending otherwise makes bots hover.
+ */
+export function botLadderLanding(
+  cover: readonly CoverBox[], x: number, z: number, feetY: number,
+): Vec3 | null {
+  const rung = botLadderAt(cover, x, z, feetY);
+  if (!rung) return null;
+  const crest = botLadderCrest(cover, rung);
+  let best: Vec3 | null = null, bestGap = Infinity;
+  for (const cov of cover) {
+    if (cov.ladder || cov.kind === "accent") continue;
+    const top = cov.pos[1] + cov.size[1];
+    if (top < crest - 0.35 || top > crest + 0.6) continue;
+    // The landing has to be within arm's reach of the column, not across the room.
+    // A climber keeps hold of the rungs while stepping sideways onto the deck,
+    // so the landing may sit a short stride away from the column, not just
+    // directly above it.
+    const dx = Math.abs(cov.pos[0] - rung.pos[0]) - cov.size[0];
+    const dz = Math.abs(cov.pos[2] - rung.pos[2]) - cov.size[2];
+    if (dx > BOT_LADDER_LANDING_REACH || dz > BOT_LADDER_LANDING_REACH) continue;
+    const px = Math.max(cov.pos[0] - cov.size[0], Math.min(rung.pos[0], cov.pos[0] + cov.size[0]));
+    const pz = Math.max(cov.pos[2] - cov.size[2], Math.min(rung.pos[2], cov.pos[2] + cov.size[2]));
+    const gap = Math.hypot(px - x, pz - z);
+    if (gap >= bestGap) continue;
+    bestGap = gap;
+    best = [px, top, pz];
+  }
+  return best;
 }

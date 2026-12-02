@@ -14,8 +14,8 @@
  * deliberately player-only until agents learn to climb.
  */
 import type { CoverBox, MapDef, Vec3 } from "./game-protocol";
-import { botStairPortals, botTraversableEdge } from "./bot-routing";
-import { botGroundHeight } from "./bot-physics";
+import { botLadderPortals, botStairPortals, botTraversableEdge } from "./bot-routing";
+import { botGroundHeight, botMoveBlocked } from "./bot-physics";
 import { mapCoverIndex } from "./map-cover-index";
 
 /** Matches bot-routing's A* grid so reachability and routing agree. */
@@ -62,6 +62,13 @@ export function botReachableNodes(
     for (const portal of botStairPortals(cover, current[0], current[2], current[1], index)) {
       const feet = botTraversableEdge(current, portal[0], portal[2], cover, hazards, index);
       if (feet !== null) push([portal[0], feet, portal[2]]);
+    }
+    // Ladders: climb volumes, not treads. A walking agent changes level here by
+    // holding a rung, so the flood follows the same landings the router offers.
+    for (const portal of botLadderPortals(cover, current)) {
+      // Foot steps are ordinary swept edges; climbs are the rung itself.
+      if (!portal.climb && botMoveBlocked(cover, current, portal.point, current[1])) continue;
+      push([portal.point[0], portal.point[1], portal.point[2]]);
     }
     const ix = Math.round(current[0] / NAV_GRID), iz = Math.round(current[2] / NAV_GRID);
     for (const [dx, dz] of DIRECTIONS) {

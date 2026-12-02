@@ -177,7 +177,7 @@ import {
 import { buildLavaSurface } from "./lava-surface";
 import {
   BOT_STEP_HEIGHT, botGroundHeight, botMoveBlocked as blocksBotMotion,
-  resolveBotOverlap, botNextFeetY,
+  resolveBotOverlap, botNextFeetY, botLadderClimb,
 } from "@/lib/bot-physics";
 
 import { useGame } from "./game-store";
@@ -588,6 +588,8 @@ interface BotAI {
   stuckSince: number;
   nextRouteAt?: number;
   routeWaypoint?: Vec3 | null;
+  /** True while the bot is holding a ladder rung this tick. */
+  climbingLadder?: boolean;
   lastPosX: number;
   lastPosZ: number;
   nextCombatJumpAt?:number;
@@ -15304,7 +15306,17 @@ export class FPSEngine {
         c.ai.envJumpVelocityY = undefined;
       }
     } else {
-      c.pos[1] = botNextFeetY(this.coverNear(c.pos[0],c.pos[2],2.5), c.pos, dt);
+      // Ladders are climb volumes, not stairs: a bot holding a rung rides it
+      // toward the height its route asks for and hangs when it lets go, exactly
+      // like a player. Climbing suspends gravity, so the stuck detector below
+      // must not read a vertical-only climb as being jammed.
+      const climbCover = this.coverNear(c.pos[0],c.pos[2],2.5);
+      const climbGoal = ai.routeWaypoint ?? null;
+      const wanted = climbGoal ? climbGoal[1] - c.pos[1] : 0;
+      const climb = botLadderClimb(climbCover, c.pos, dt,
+        Math.abs(wanted) > 0.4 ? Math.sign(wanted) * Math.min(1, Math.abs(wanted)) : -1);
+      if (climb.climbing) { c.pos[1] = climb.feet; ai.climbingLadder = true; }
+      else { ai.climbingLadder = false; c.pos[1] = botNextFeetY(climbCover, c.pos, dt); }
     }
     c.pos = this.clamp(this.collideBots(c.pos, c.pos[1]));
     // ---- Task 16-a: stuck detection & recovery ----
@@ -15316,7 +15328,9 @@ export class FPSEngine {
     // flip strafe dir, nudge sideways, re-run collideBots.
     {
       const wanderDist = Math.hypot(ai.wanderTarget[0] - c.pos[0], ai.wanderTarget[2] - c.pos[2]);
-      const hasIntent = ai.targetId !== null || wanderDist > 1.5;
+      // A bot climbing a ladder makes no horizontal progress by design.
+      if (ai.climbingLadder) ai.stuckSince = 0;
+      const hasIntent = !ai.climbingLadder && (ai.targetId !== null || wanderDist > 1.5);
       const moved = Math.hypot(c.pos[0] - ai.lastPosX, c.pos[2] - ai.lastPosZ);
       if (hasIntent && moved < 0.05) {
         if (ai.stuckSince === 0) ai.stuckSince = now;

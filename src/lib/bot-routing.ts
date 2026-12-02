@@ -7,7 +7,7 @@
  * No teleporting, magical climbing or unverified jump links.
  */
 import type { CoverBox, EnvironmentObject, Vec3 } from "./game-protocol";
-import { botGroundHeight, botMoveBlocked } from "./bot-physics";
+import { BOT_LADDER_FOOT_REACH, botGroundHeight, botLadderLanding, botMoveBlocked, botPositionEmbedded, resolveBotOverlap } from "./bot-physics";
 import { MAP_BLUEPRINTS, nextRegionPortal, type MapRegion } from "./map-blueprints";
 import type {CoverSpatialIndex} from "./cover-spatial-index";
 import {floodgateWaterEffect} from "./map-battle-events";
@@ -219,6 +219,80 @@ function stairCrestsNear(cover: CoverBox[], x: number, z: number, reach: number)
   return out;
 }
 
+/** Ladder columns collapsed to one record each: a ladder is many rung boxes and
+ *  the router only needs where it starts, how high it goes and how wide it is. */
+interface LadderColumn { x: number; z: number; hx: number; hz: number; bottom: number; crest: number }
+
+const ladderColumns = new WeakMap<CoverBox[], LadderColumn[]>();
+
+function ladderColumnsOf(cover: CoverBox[]): LadderColumn[] {
+  const cached = ladderColumns.get(cover);
+  if (cached) return cached;
+  const byKey = new Map<string, LadderColumn>();
+  for (const box of cover) {
+    if (!box.ladder) continue;
+    const key = `${Math.round(box.pos[0] * 2)},${Math.round(box.pos[2] * 2)}`;
+    const top = box.pos[1] + box.size[1], bottom = box.pos[1] - box.size[1];
+    const found = byKey.get(key);
+    if (!found) {
+      byKey.set(key, { x: box.pos[0], z: box.pos[2], hx: box.size[0], hz: box.size[2], bottom, crest: top });
+      continue;
+    }
+    found.bottom = Math.min(found.bottom, bottom);
+    found.crest = Math.max(found.crest, top);
+    found.hx = Math.max(found.hx, box.size[0]);
+    found.hz = Math.max(found.hz, box.size[2]);
+  }
+  const columns = [...byKey.values()];
+  ladderColumns.set(cover, columns);
+  return columns;
+}
+
+/**
+ * Both ends of every ladder a bot standing here can use. Rungs are climb
+ * volumes, never solids, so a bot can only change level by *using* a column:
+ * the search has to be offered the landing above (and the floor below) as a
+ * node, validated against a real surface within a step of the crest.
+ */
+export function botLadderPortals(
+  cover: CoverBox[], from: Vec3,
+): { point: Vec3; climb: boolean; cost: number }[] {
+  const out: { point: Vec3; climb: boolean; cost: number }[] = [];
+  const [x, feet, z] = from;
+  for (const column of ladderColumnsOf(cover)) {
+    // Two hops, exactly like a player: walk to the foot of the ladder, then
+    // climb. The foot is an off-lattice standing point, so it is offered as its
+    // own node with a normal swept edge; the landing is only offered from there.
+    const toFoot = Math.max(0, Math.abs(x - column.x) - column.hx);
+    const toFootZ = Math.max(0, Math.abs(z - column.z) - column.hz);
+    const footDistance = Math.hypot(toFoot, toFootZ);
+    if (footDistance <= BOT_LADDER_FOOT_REACH) {
+      const ground = botGroundHeight(cover, column.x, column.z, feet + 0.5);
+      // The foot is where the bot stands to grab a rung. A ladder column can sit
+      // inside a crane or scaffold volume, so the standing point is resolved out
+      // of any overlap instead of being rejected as unreachable.
+      const atFoot = footDistance < 0.35;
+      let foot: Vec3 = [column.x, ground, column.z];
+      if (botPositionEmbedded(cover, foot, ground)) foot = resolveBotOverlap(cover, foot, ground);
+      const footClear = atFoot || !botMoveBlocked(cover, from, [foot[0], feet, foot[2]], feet);
+      if (Math.abs(ground - feet) <= 2.5 && footClear) {
+        const climbCost = Math.abs(feet - ground) + footDistance;
+        if (!atFoot) out.push({ point: [foot[0], ground, foot[2]], climb: false, cost: climbCost });
+        // Standing at the foot (or close enough to grab): the landing above and
+        // the floor below become reachable in one climb.
+        if (atFoot && column.crest > feet + 0.5) {
+          const landing = botLadderLanding(cover, column.x, column.z, column.bottom + 0.2);
+          if (landing) out.push({ point: landing, climb: true, cost: Math.abs(landing[1] - feet) * 1.35 });
+        }
+        if (atFoot && feet > ground + 0.5 && column.crest > ground + 0.5) {
+          out.push({ point: [foot[0], ground, foot[2]], climb: true, cost: (feet - ground) * 1.35 });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export function botNextWaypoint(
   start: readonly number[], goal: readonly number[], cover: CoverBox[],
   bounds: number, _legacyStep = 3, hazards: readonly Hazard[] = [], regions: readonly MapRegion[] = [],
@@ -241,6 +315,9 @@ export function botNextWaypoint(
   nodes.set(startKey, startNode);
   let closest = startNode, destination: Node | null = null;
   let expansions = 0;
+  // Climbing is only worth probing when the route changes level at all; flat
+  // chases (the overwhelming majority) never touch a rung column.
+  const laddersUseful = Math.abs(target[1] - sy) >= 0.8;
 
   while (heap.length && expansions++ < maxExpansions) {
     const cur = heap.pop()!;
@@ -273,6 +350,23 @@ export function botNextWaypoint(
       nodes.set(portalKey, portalNode);
       parents.set(portalKey, cur.key);
       heap.push(portalNode);
+    }
+
+    // Ladder columns: the rungs themselves are not walkable, so a bot can only
+    // change level here by climbing. Offer the landing above and the floor
+    // below as nodes, priced by the climb.
+    for (const portal of laddersUseful ? botLadderPortals(cover, [curX, cur.y, curZ]) : []) {
+      const [px, py, pz] = portal.point;
+      const key = `L${Math.round(px * 5)},${Math.round(pz * 5)},${Math.round(py * 2)}`;
+      const cost = cur.g + portal.cost;
+      if (cost >= (bestCost.get(key) ?? Infinity) - 1e-6) continue;
+      const h = heuristic(Math.round(px / GRID), Math.round(pz / GRID), py);
+      const ladderNode: Node = { x: Math.round(px / GRID), z: Math.round(pz / GRID), y: py,
+        g: cost, f: cost + h, key, wx: px, wz: pz };
+      bestCost.set(key, cost);
+      nodes.set(key, ladderNode);
+      parents.set(key, cur.key);
+      heap.push(ladderNode);
     }
 
     for (const [dx, dz] of DIRECTIONS) {

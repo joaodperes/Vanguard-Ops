@@ -234,13 +234,39 @@ a post inside a staircase is unreachable geometry nobody can stand next to.
 Dustwater's water-tower flight, Compound's service stair and Bunker's mezzanine
 hatch were all walled in by their own cover before this pass existed.
 
-### Ladders and agent parity
+### Ladders: climb volumes, and agents that use them
 
-Ladders are player-only. Rungs are climb volumes, not treads: `botGroundHeight`
-and `botMoveBlocked` skip every `c.ladder` box, so a walking agent treats a
-ladder column as empty air, and `tests/bot-traversal-parity.test.ts` asserts
-that a ladder-served deck stays unreachable for bots. Every surface served by a
-*staircase* must be reachable by a walking agent, and the router now probes the
-crest of any flight it can step onto (`botStairPortals`), because generated
-flights are 1.1–1.4 m wide and rarely land on the 2 m plan lattice the A* walks.
-Without that probe a roof with a perfectly good staircase reads as unreachable.
+Ladder rungs are **climb volumes, never solids**. `kind:"stair"` with
+`ladder:true` is how every ladder in the game is built, so:
+
+- rungs never carry weight — `botGroundHeight` and `botMoveBlocked` skip them,
+  and a bot cannot stand on one any more than a player can;
+- the player grabs one with `ladderAt()` and rides it at `LADDER_CLIMB_SPEED`
+  (W/S, gravity suspended, jump to bail out);
+- agents do the same. `botLadderAt()` mirrors the player's grab test,
+  `botLadderClimb()` is the vertical step (up, down, or hold), and the stuck
+  detector ignores bots that are climbing, because a climber makes no horizontal
+  progress by design.
+
+A ladder is only a *route* if it tops out somewhere. `botLadderLanding()`
+requires a real surface within a step of the crest and within a stride of the
+column (`BOT_LADDER_LANDING_REACH`); a ladder that ends in mid-air offers no
+edge, and bots will not hover on it. The router offers ladders as two nodes —
+walk to the foot (`BOT_LADDER_FOOT_REACH`), then climb to the landing — priced
+by the climb, and only when the route actually changes level
+(`|goal.y − start.y| ≥ 0.8`), so flat chases never pay for the check.
+
+`tests/bot-ladders.test.ts` covers the physics (grab, climb rate, crest clamp,
+hanging, sliding, landings, mid-air refusal) and climbs the shipyard crane
+end-to-end on real geometry. `tests/bot-traversal-parity.test.ts` requires every
+ladder column to lead somewhere a walking agent can stand, and every
+ladder-served deck to be reachable. Today that is 9 columns — Forest Warfare's
+eight tree ladders and Breakwater's crane — and the canopy above them
+(180 elevated surfaces) is fully walkable by agents once they are up.
+
+One support rule matters here: a floor that is already level with a bot's feet
+supports it at capsule contact (`PLAYER_RADIUS`), the same way a step does. The
+canopy decks are built from 0.2 m plank strips, and a centre-only ground test
+left agents falling through gaps a player simply walks over. The rule applies
+only to floors at foot level — never to a step *up* — so no agent can climb
+outside the edge of a roof or a crate.

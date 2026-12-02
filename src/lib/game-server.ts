@@ -115,7 +115,7 @@ import {
 } from "./dynamic-environment";
 import {
   botGroundHeight, botMoveBlocked as blocksBotMotion,
-  resolveBotOverlap, botNextFeetY,
+  resolveBotOverlap, botNextFeetY, botLadderClimb,
 } from "./bot-physics";
 import { createOnlineMatchToken, resolveSocketPlayerKey } from "./auth";
 import { SlidingWindowLimiter } from "./rate-limit";
@@ -196,6 +196,8 @@ interface BotAI {
   stuckSince: number;
   nextRouteAt?: number;
   routeWaypoint?: Vec3 | null;
+  /** True while the bot is holding a ladder rung this tick. */
+  climbingLadder?: boolean;
   wantsHighGround?:boolean;
   highGroundPatrol?:HighGroundGoal|null;
   highGroundExpiresAt?:number;
@@ -5067,7 +5069,15 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       bot.ai.envJumpVelocityY = undefined;
     }
   } else {
-    bot.pos[1] = botNextFeetY(roomCoverNear(room,bot.pos[0],bot.pos[2],2.5), bot.pos, 1 / 20);
+    // Same ladder rule as the offline engine: hold a rung and ride it toward the
+    // height the route asks for; gravity is suspended while climbing.
+    const climbCover = roomCoverNear(room,bot.pos[0],bot.pos[2],2.5);
+    const climbGoal = bot.ai.routeWaypoint ?? null;
+    const wanted = climbGoal ? climbGoal[1] - bot.pos[1] : 0;
+    const climb = botLadderClimb(climbCover, bot.pos, 1 / 20,
+      Math.abs(wanted) > 0.4 ? Math.sign(wanted) * Math.min(1, Math.abs(wanted)) : -1);
+    if (climb.climbing) { bot.pos[1] = climb.feet; bot.ai.climbingLadder = true; }
+    else { bot.ai.climbingLadder = false; bot.pos[1] = botNextFeetY(climbCover, bot.pos, 1 / 20); }
   }
   bot.pos = clampToArena(room, collideBots(room, bot.pos, bot.pos[1]));
   // ---- Task 16-a: stuck detection & recovery (mirrors the offline engine) ----
@@ -5079,7 +5089,9 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   // flip strafe dir, nudge sideways, re-run collideBots.
   {
     const wanderDist = Math.hypot(ai.wanderTarget[0] - bot.pos[0], ai.wanderTarget[2] - bot.pos[2]);
-    const hasIntent = ai.targetId !== null || wanderDist > 1.5;
+    // A bot climbing a ladder makes no horizontal progress by design.
+    if (bot.ai.climbingLadder) ai.stuckSince = 0;
+    const hasIntent = !bot.ai.climbingLadder && (ai.targetId !== null || wanderDist > 1.5);
     const moved = Math.hypot(bot.pos[0] - ai.lastPosX, bot.pos[2] - ai.lastPosZ);
     if (hasIntent && moved < 0.05) {
       if (ai.stuckSince === 0) ai.stuckSince = now;

@@ -35,7 +35,7 @@ describe("Climbable ladders (Breakwater crane and Forest Warfare)",()=>{
     expect(top(sorted[0])).toBeLessThanOrEqual(.45);
     expect(Math.abs(top(sorted.at(-1)!)-(ladder!.h??0))).toBeLessThan(.01);
     for(let i=1;i<sorted.length;i++)expect(top(sorted[i])-top(sorted[i-1])).toBeLessThanOrEqual(.42);
-    // The column is air for bots (they route via stairs) and for bullets (stair kind).
+    // Rungs support nobody: bots hold them (botLadderClimb) instead of standing on them.
     const [x,,z]=sorted[0].pos;
     expect(botMoveBlocked(rungs,[x,0,z+3],[x,0,z-3],0)).toBe(false);
     expect(botGroundHeight(rungs,x,z,0)).toBe(0);
