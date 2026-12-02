@@ -184,20 +184,24 @@ Afterlight and Dustwater, but the rule is global and lives in one place:
 | `STAIR_HEADROOM_M` | 1.8 m | standing height required above a tread |
 | `STAIR_STEP_ALLOWANCE_M` | 0.55 m | geometry within one step of a tread is a landing to walk onto, not a ceiling |
 | `STAIR_WELL_MARGIN_M` | 0.3 m | openings are cut wider than the tread so shoulders and camera clear the sill |
+| `STAIR_CORRIDOR_MARGIN_M` | 0.5 m | a carved corridor must clear the actor capsule (0.45 m radius), not just the tread |
+| `STAIR_WALL_MIN_HEIGHT_M` | 1.0 m | only bodies taller than this are walls; thin slabs above a tread are landings |
 
 Three mechanisms enforce it:
 
 1. **Builders** size their openings from the flight with `stairWellSpan()`
    (tread, run and rise), never from a fixed hatch square. The Afterlight city
    blocks cut their interior stairwell this way.
-2. **The map compiler** runs `openStairWells()` over the final collision set
-   (`applyMapFootprint` in `src/lib/map-footprint.ts`). Any slab, deck or railing
-   that still caps a tread is split open into a stairwell, keeping the rest of
-   the surface walkable. This is what protects hand-authored JSON maps.
-3. **`bun run content:validate`** fails if any compiled map caps a flight, so a
-   regression cannot ship. `tests/stair-headroom.test.ts` asserts the same for
-   every map, plus the repair pass's behaviour (flush landings untouched,
-   deterministic, idempotent).
+2. **The map compiler** runs `openStairCorridors(openStairWells(...))` over the
+   final collision set (`applyMapFootprint` in `src/lib/map-footprint.ts`). Any
+   slab, deck or railing that still caps a tread is split open into a stairwell,
+   then any body standing *through* the flight is carved out of the corridor.
+   This is what protects hand-authored JSON maps.
+3. **`bun run content:validate`** fails if any compiled map caps or walls in a
+   flight, so a regression cannot ship. `tests/stair-headroom.test.ts` and
+   `tests/stair-corridor.test.ts` assert the same for every map, plus the repair
+   passes' behaviour (flush landings untouched, capsule-width carve, identity
+   preserved on split cover, deterministic, idempotent).
 
 Ladders are deliberately excluded from the tread rule: rungs are climb volumes,
 not surfaces you walk off (the traversal tests already require a clear hatch
@@ -205,3 +209,38 @@ above every ladder top). When a flight genuinely needs to pass a deck, author
 the stair *beside* it and land on the deck edge — e.g. Breakwater's west stack
 access climbs alongside the 6.4 m gantry instead of under it — because carving
 an opening large enough would disconnect the walkway above.
+
+### Lateral limit: a flight is a corridor
+
+Headroom alone is not enough. A wall, railing, machine body or cover post can
+stand through the treads, leaving the 1.8 m ceiling test satisfied and the
+staircase unusable — the capsule is blocked at tread height while the flight
+looks perfectly open. `findStairCorridorBlockages()` reports every tread whose
+climbing corridor is intruded on:
+
+- the body must reach higher than one step (0.55 m) above the tread, so low
+  trim and plinths under the flight are walked over rather than reported;
+- the body must start at or below that step height, so a slab hanging above the
+  tread stays a *headroom* problem instead of being carved laterally;
+- it must be at least `STAIR_WALL_MIN_HEIGHT_M` tall, so a landing flush with
+  the crest is never mistaken for a wall;
+- the test uses the player capsule at the tread centre, so a flight running
+  flush past a facade without clipping it is legal.
+
+`openStairCorridors()` then repairs it, repeatedly until the corridor is clear:
+a body overhanging the flight is split around it (keeping its `ballisticId`
+suffixes and its far edge), and a body entirely inside the corridor is removed —
+a post inside a staircase is unreachable geometry nobody can stand next to.
+Dustwater's water-tower flight, Compound's service stair and Bunker's mezzanine
+hatch were all walled in by their own cover before this pass existed.
+
+### Ladders and agent parity
+
+Ladders are player-only. Rungs are climb volumes, not treads: `botGroundHeight`
+and `botMoveBlocked` skip every `c.ladder` box, so a walking agent treats a
+ladder column as empty air, and `tests/bot-traversal-parity.test.ts` asserts
+that a ladder-served deck stays unreachable for bots. Every surface served by a
+*staircase* must be reachable by a walking agent, and the router now probes the
+crest of any flight it can step onto (`botStairPortals`), because generated
+flights are 1.1–1.4 m wide and rarely land on the 2 m plan lattice the A* walks.
+Without that probe a roof with a perfectly good staircase reads as unreachable.

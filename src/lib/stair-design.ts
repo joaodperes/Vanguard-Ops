@@ -14,6 +14,7 @@
  *    a capped flight either.
  */
 import type { CoverBox, MapDef, Vec3 } from "./game-protocol";
+import { PLAYER_RADIUS } from "./game-protocol";
 
 /** Full standing height an actor needs above a tread. */
 export const STAIR_HEADROOM_M = 1.8;
@@ -23,6 +24,9 @@ export const STAIR_STEP_ALLOWANCE_M = 0.55;
 /** Openings are cut a little wider than the tread footprint so shoulders and
  *  the camera never clip the sill. */
 export const STAIR_WELL_MARGIN_M = 0.3;
+/** A carved corridor has to clear the actor capsule, not just the tread: a
+ *  fragment left within shoulder reach still walls the flight in. */
+export const STAIR_CORRIDOR_MARGIN_M = 0.5;
 /** Smallest piece a carved slab may be split into; anything thinner is noise. */
 export const STAIR_MIN_FRAGMENT_M = 0.05;
 
@@ -149,12 +153,16 @@ function mergeSpans(spans: readonly Span[], margin: number): Span[] {
 /** Split one slab around a rectangular opening, keeping its identity on the
  *  largest surviving piece. */
 function carveAround(
-  box: CoverBox, opening: Span, inheritedId: boolean,
+  box: CoverBox, opening: Span, inheritedId: boolean, dropEnclosed = false,
 ): CoverBox[] {
   const own = spanOf(box);
   const ix0 = clamp(opening.x0, own.x0, own.x1), ix1 = clamp(opening.x1, own.x0, own.x1);
   const iz0 = clamp(opening.z0, own.z0, own.z1), iz1 = clamp(opening.z1, own.z0, own.z1);
   if (ix1 - ix0 <= EPSILON || iz1 - iz0 <= EPSILON) return [box];
+  // A body completely inside the opening cannot survive the split: it sits
+  // inside the corridor (a post standing in a flight) and must go.
+  if (dropEnclosed && ix0 <= own.x0 + EPSILON && ix1 >= own.x1 - EPSILON &&
+      iz0 <= own.z0 + EPSILON && iz1 >= own.z1 - EPSILON) return [];
   const pieces: CoverBox[] = [];
   const push = (x0: number, x1: number, z0: number, z1: number) => {
     const hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
@@ -179,6 +187,9 @@ function carveAround(
   return pieces.map((piece, i) => ({ ...piece, ballisticId: `${box.ballisticId}~${i + 1}` }));
 }
 
+/** A body has to be a wall, not a landing: thin slabs above a tread are steps. */
+export const STAIR_WALL_MIN_HEIGHT_M = 1.0;
+
 /** Open a well through every slab, deck, mezzanine or railing that caps a
  *  flight. Pure and deterministic: the client and the authoritative server
  *  compile the identical collision set from it. */
@@ -200,6 +211,111 @@ export function openStairWells(cover: readonly CoverBox[]): CoverBox[] {
     let pieces: CoverBox[] = [box];
     for (const opening of mergeSpans(openings, STAIR_WELL_MARGIN_M)) {
       pieces = pieces.flatMap(piece => carveAround(piece, opening, !!box.ballisticId));
+    }
+    result.push(...pieces);
+  }
+  return result;
+}
+
+export interface StairCorridorHit {
+  /** Tread whose climbing corridor is intruded on. */
+  tread: Vec3;
+  treadTop: number;
+  /** Solid standing in the corridor. */
+  blocker: string;
+  blockerPos: Vec3;
+  treadIndex: number;
+  blockerIndex: number;
+}
+
+/**
+ * A tread can be perfectly open above and still be unusable: a wall, railing or
+ * machine body standing *through* the flight blocks the capsule at tread height
+ * while leaving the 1.8 m headroom test satisfied. This is the lateral half of
+ * the same design limit — a flight is a corridor, not just a height budget.
+ *
+ * A solid counts when its body reaches higher than one step above the tread
+ * (lower geometry is simply walked over) and its bottom is at or below that
+ * step height (sitting above it is a ceiling cap, handled by headroom). The
+ * test uses the player capsule at the tread centre, so a flight running flush
+ * past a facade without clipping it is not a violation.
+ */
+export function findStairCorridorBlockages(cover: readonly CoverBox[]): StairCorridorHit[] {
+  const hits: StairCorridorHit[] = [];
+  for (let t = 0; t < cover.length; t++) {
+    const tread = cover[t];
+    if (tread.kind !== "stair" || tread.ladder) continue;
+    const top = treadTop(tread);
+    const ceilingFrom = top + STAIR_STEP_ALLOWANCE_M;
+    for (let b = 0; b < cover.length; b++) {
+      if (b === t) continue;
+      const blocker = cover[b];
+      if (blocker.kind === "stair" || blocker.kind === "accent" || blocker.ladder) continue;
+      if (blocker.size[1] * 2 < STAIR_WALL_MIN_HEIGHT_M - EPSILON) continue; // a slab, not a wall
+      if (treadTop(blocker) <= top + EPSILON) continue;          // walked over
+      if (boxBottom(blocker) > ceilingFrom + EPSILON) continue;   // above: a cap
+      if (boxBottom(blocker) > top - EPSILON &&
+          boxBottom(blocker) <= ceilingFrom + EPSILON) {
+        // Starts between the tread and one step above it: a step, not a wall.
+        if (treadTop(blocker) - top <= STAIR_STEP_ALLOWANCE_M + EPSILON) continue;
+      }
+      const reachX = blocker.size[0] + PLAYER_RADIUS - EPSILON;
+      const reachZ = blocker.size[2] + PLAYER_RADIUS - EPSILON;
+      if (Math.abs(tread.pos[0] - blocker.pos[0]) >= reachX) continue;
+      if (Math.abs(tread.pos[2] - blocker.pos[2]) >= reachZ) continue;
+      hits.push({
+        tread: [...tread.pos] as Vec3, treadTop: top,
+        blocker: blocker.kind ?? "solid", blockerPos: [...blocker.pos] as Vec3,
+        treadIndex: t, blockerIndex: b,
+      });
+    }
+  }
+  return hits.sort((a, b) => a.treadIndex - b.treadIndex || a.blockerIndex - b.blockerIndex);
+}
+
+/** Public audit shape: flights walled in by their own surroundings. */
+export function stairCorridorIssues(map: Pick<MapDef, "cover">): Omit<StairCorridorHit, "treadIndex" | "blockerIndex">[] {
+  return findStairCorridorBlockages(map.cover).map(
+    ({ tread, treadTop, blocker, blockerPos }) => ({ tread, treadTop, blocker, blockerPos }),
+  );
+}
+
+/** Open the climbing corridor of every flight that a solid passes through.
+ *  Same carve as the well repair: the offending body keeps its identity and is
+ *  split around the flight instead of being deleted, so facades stay solid
+ *  everywhere the player is not walking. */
+export function openStairCorridors(cover: readonly CoverBox[], passes = 4): CoverBox[] {
+  if (!cover.length) return [...cover];
+  // A body split around one tread can still catch the next one down the flight,
+  // so carve until the whole corridor is clear (bounded: every pass either
+  // resolves a hit or produces no new geometry).
+  let current = [...cover];
+  for (let pass = 0; pass < passes; pass++) {
+    if (!findStairCorridorBlockages(current).length) return current;
+    const opened = openStairCorridorPass(current);
+    if (opened.length === current.length) return opened;
+    current = opened;
+  }
+  return current;
+}
+
+function openStairCorridorPass(cover: readonly CoverBox[]): CoverBox[] {
+  const hits = findStairCorridorBlockages(cover);
+  if (!hits.length) return [...cover];
+  const openingsByBlocker = new Map<number, Span[]>();
+  for (const hit of hits) {
+    const list = openingsByBlocker.get(hit.blockerIndex) ?? [];
+    list.push(spanOf(cover[hit.treadIndex]));
+    openingsByBlocker.set(hit.blockerIndex, list);
+  }
+  const result: CoverBox[] = [];
+  for (let i = 0; i < cover.length; i++) {
+    const openings = openingsByBlocker.get(i);
+    if (!openings?.length) { result.push(cover[i]); continue; }
+    const box = cover[i];
+    let pieces: CoverBox[] = [box];
+    for (const opening of mergeSpans(openings, STAIR_CORRIDOR_MARGIN_M)) {
+      pieces = pieces.flatMap(piece => carveAround(piece, opening, !!box.ballisticId, true));
     }
     result.push(...pieces);
   }

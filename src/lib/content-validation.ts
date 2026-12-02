@@ -23,7 +23,7 @@ import {
 import { MAP_BLUEPRINTS, validateBlueprint } from "./map-blueprints";
 import {MAP_DOCUMENTS,validateMapDocument} from "./map-documents";
 import {MAPS} from "./game-protocol";
-import {STAIR_HEADROOM_M, findStairBlockages} from "./stair-design";
+import {STAIR_HEADROOM_M, findStairBlockages, findStairCorridorBlockages} from "./stair-design";
 import {validateObjectives} from "./map-objectives";
 
 export interface ContentValidationInput {
@@ -191,6 +191,19 @@ export function validateGameContent(overrides: ContentValidationInput = {}): str
     issues.push(`runtime map ${mapId}: ${capped.length} stair tread(s) capped below `+
       `${STAIR_HEADROOM_M}m (worst ${worst.headroom}m ${worst.blocker} at `+
       `${worst.tread.map(v=>Math.round(v*10)/10).join(",")})`);
+  }
+
+  // Lateral half of the same limit: a tread can have all the headroom in the
+  // world and still be unusable because a wall, railing or machine body stands
+  // through the flight. openStairCorridors() carves those at compile time; this
+  // gate proves the repair reached every map, hand-authored JSON included.
+  for(const [mapId,map] of Object.entries(MAPS)){
+    const walled=findStairCorridorBlockages(map.cover);
+    if(!walled.length)continue;
+    const worst=walled[0];
+    issues.push(`runtime map ${mapId}: ${walled.length} stair tread(s) walled in `+
+      `(${worst.blocker} at ${worst.blockerPos.map(v=>Math.round(v*10)/10).join(",")} `+
+      `blocks tread ${worst.tread.map(v=>Math.round(v*10)/10).join(",")})`);
   }
 
   for(const [mapId,layout] of Object.entries(CTF_LAYOUTS)) {

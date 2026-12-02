@@ -11,7 +11,7 @@ import { detectLegacyStairFlights } from "./legacy-stair-flights";
 import { expandCitySpawnPositions } from "./city-spawn-layout";
 
 import {legacyObjectiveMap} from "./map-objectives";
-import { openStairWells } from "./stair-design";
+import { openStairCorridors, openStairWells } from "./stair-design";
 
 export type MapPace = "compact" | "balanced" | "tactical";
 export const MAP_FOOTPRINT: Record<MapId, { scale: number; pace: MapPace; description: string }> = {
@@ -167,7 +167,7 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
     // Design limit: no compiled map may ship a flight that is capped by a
     // slab, deck, mezzanine or railing. Builders size their own openings; this
     // pass also covers hand-authored geometry (see stair-design.ts).
-    cover:openStairWells(fullCover),
+    cover:openStairCorridors(openStairWells(fullCover)),
     spawns:expandedSpawns,
     props,biome:visuals.biome,surfaces:visuals.surfaces,accentColor:visuals.palette.accent,
     theme:{...paletteToGameTheme(visuals,scaledBase.theme),fogNear:Math.max(35,scaledBase.theme.fogNear),

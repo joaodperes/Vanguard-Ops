@@ -14,7 +14,11 @@ import {floodgateWaterEffect} from "./map-battle-events";
 import { lavaSurfaceY, overLava, spikesActive, withinEnvironment, withinLava } from "./dynamic-environment";
 
 type Hazard = { type: string; pos: readonly number[]; size: readonly number[] };
-type Node = { x: number; z: number; y: number; g: number; f: number; key: string };
+type Node = { x: number; z: number; y: number; g: number; f: number; key: string;
+  /** Off-lattice standing point (stair portal); defaults to the grid position. */ wx?: number; wz?: number };
+/** Where a node physically is: lattice nodes use their grid multiply, stair
+ *  portals carry the exact tread centre they were created on. */
+const nodeX = (n: Node) => n.wx ?? n.x * GRID;
 const GRID = 2;
 const STEP = 0.2;   // sample narrow 0.3-wide high-rise treads without skipping a riser
 const MAX_EXPANSIONS = 1000;
@@ -157,6 +161,64 @@ function segmentIntersectsBox(
   return true;
 }
 
+/**
+ * Flights generated against a building wall are typically 1.1-1.4 wide and sit
+ * wherever the wall happens to be, so their centre rarely falls on the 2 m plan
+ * lattice the A* walks. A bot standing beside such a flight sees no node on it
+ * and reports the roof above as unreachable while a player strolls up the same
+ * treads. These portals hand the search the exact crest of every flight it can
+ * step onto from the current position.
+ */
+export function botStairPortals(
+  cover: CoverBox[], x: number, z: number, feet: number, index?: CoverSpatialIndex,
+): Vec3[] {
+  const reach = 2.6, highest = feet + 0.55, lowest = feet - 2.5;
+  const out: Vec3[] = [];
+  void index;
+  for (const box of stairCrestsNear(cover, x, z, reach)) {
+    if (box.kind !== "stair" || box.ladder) continue;
+    const top = box.pos[1] + box.size[1];
+    if (top > highest || top < lowest) continue;
+    const px = Math.max(box.pos[0] - box.size[0], Math.min(x, box.pos[0] + box.size[0]));
+    const pz = Math.max(box.pos[2] - box.size[2], Math.min(z, box.pos[2] + box.size[2]));
+    if (Math.hypot(px - x, pz - z) > reach) continue;
+    out.push([px, top, pz]);
+  }
+  return out;
+}
+
+/** Treads indexed on an 8 m lattice so the portal probe stays a handful of box
+ *  tests per expansion instead of a broadphase sweep over every wall. */
+const STAIR_CELL = 8;
+const stairIndexes = new WeakMap<CoverBox[], Map<string, CoverBox[]>>();
+
+function stairCellKey(x: number, z: number) {
+  return `${Math.floor(x / STAIR_CELL)},${Math.floor(z / STAIR_CELL)}`;
+}
+
+function stairCrestsNear(cover: CoverBox[], x: number, z: number, reach: number): CoverBox[] {
+  let cells = stairIndexes.get(cover);
+  if (!cells) {
+    cells = new Map();
+    for (const box of cover) {
+      if (box.kind !== "stair" || box.ladder) continue;
+      const key = stairCellKey(box.pos[0], box.pos[2]);
+      const list = cells.get(key);
+      if (list) list.push(box); else cells.set(key, [box]);
+    }
+    stairIndexes.set(cover, cells);
+  }
+  const radius = Math.ceil(reach / STAIR_CELL);
+  const out: CoverBox[] = [];
+  const cx = Math.floor(x / STAIR_CELL), cz = Math.floor(z / STAIR_CELL);
+  for (let i = cx - radius; i <= cx + radius; i++)
+    for (let j = cz - radius; j <= cz + radius; j++) {
+      const list = cells.get(`${i},${j}`);
+      if (list) out.push(...list);
+    }
+  return out;
+}
+
 export function botNextWaypoint(
   start: readonly number[], goal: readonly number[], cover: CoverBox[],
   bounds: number, _legacyStep = 3, hazards: readonly Hazard[] = [], regions: readonly MapRegion[] = [],
@@ -194,10 +256,31 @@ export function botNextWaypoint(
       break;
     }
 
+    // Off-lattice stair portals: a narrow flight hugging a wall never touches a
+    // lattice node, so offer its crest whenever the bot can step onto it.
+    const curX = cur.wx ?? cur.x * GRID, curZ = cur.wz ?? cur.z * GRID;
+    for (const portal of botStairPortals(cover, curX, curZ, cur.y, index)) {
+      const [px, py, pz] = portal;
+      const portalKey = `p${Math.round(px * 5)},${Math.round(pz * 5)},${Math.round(py * 2)}`;
+      const step = botTraversableEdge([curX, cur.y, curZ], px, pz, cover, hazards, index);
+      if (step === null) continue;
+      const cost = cur.g + Math.hypot(px - curX, pz - curZ) + Math.abs(step - cur.y) * 0.65;
+      if (cost >= (bestCost.get(portalKey) ?? Infinity) - 1e-6) continue;
+      const h = heuristic(Math.round(px / GRID), Math.round(pz / GRID), step);
+      const portalNode: Node = { x: Math.round(px / GRID), z: Math.round(pz / GRID), y: step,
+        g: cost, f: cost + h, key: portalKey, wx: px, wz: pz };
+      bestCost.set(portalKey, cost);
+      nodes.set(portalKey, portalNode);
+      parents.set(portalKey, cur.key);
+      heap.push(portalNode);
+    }
+
     for (const [dx, dz] of DIRECTIONS) {
       const x = cur.x + dx, z = cur.z + dz, wx = x * GRID, wz = z * GRID;
       if (Math.abs(wx) >= bounds - 2 || Math.abs(wz) >= bounds - 2) continue;
-      const from: Vec3 = [cur.x * GRID, cur.y, cur.z * GRID];
+      const from: Vec3 = cur.wx === undefined
+        ? [cur.x * GRID, cur.y, cur.z * GRID]
+        : [cur.wx, cur.y, cur.wz!];
       // The first edge begins at the bot's actual location, not the
       // rounded grid centre, avoiding false starts inside adjacent walls.
       if (cur.key === startKey) { from[0] = start[0]; from[2] = start[2]; }
@@ -247,7 +330,7 @@ export function botNextWaypoint(
     cursor = parents.get(cursor)!;
   }
   const next = nodes.get(cursor);
-  return next ? [next.x * GRID, next.y, next.z * GRID] : null;
+  return next ? [nodeX(next), next.y, next.wx === undefined ? next.z * GRID : next.wz!] : null;
 }
 
 /** Bounded, collision-proved progress when the flood makes A* too expensive.
