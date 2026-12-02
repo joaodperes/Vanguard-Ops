@@ -1586,7 +1586,7 @@
     "slot": "magazine",
     "unlockLevel": 26,
     "unlockCost": 850,
-    "description": "Limited drill rounds punch through glass and thin/wreckable cover (glass, thin wood, light panels) and detonate on the far side of the panel. Concrete, reinforced walls and structural objects stop them.",
+    "description": "Limited drill rounds punch through glass and thin/wreckable cover (glass, thin wood, light panels) and detonate on the far side of the panel with a Frag-sized blast. Concrete, reinforced walls and structural objects stop them. Heaviest impact blast in the game.",
     "exclusiveWeaponIds": [
       "dmr_heavy"
     ],
@@ -1647,7 +1647,7 @@
     "slot": "barrel",
     "unlockLevel": 29,
     "unlockCost": 920,
-    "description": "Longshot rounds gain explosive impact and a small blast radius, trading slower reloads and aim-down-sight handling.",
+    "description": "Longshot rounds gain explosive impact with a Frag-sized blast radius, trading slower reloads and aim-down-sight handling. Damage falls off with distance from the impact.",
     "exclusiveWeaponIds": [
       "sniper_lr"
     ],

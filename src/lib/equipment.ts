@@ -2,8 +2,12 @@
  * the player's Loadout row; clients send only use intent to the match server.
  * Stock refills on respawn, not on weapon swaps.
  */
+/** The Frag Grenade's blast is the reference "area" every thrown charge uses.
+ * Impact charges (Explosive Payload, Drillcharge) reuse it so a burst reads as
+ * one consistent piece of the world rather than a per-item private radius. */
+export const FRAG_BLAST_RADIUS = 12;
 export const EQUIPMENT = [
-  { id: "frag", unlockLevel: 1, name: "Frag Grenade", type: "blast", charges: 2, cooldownMs: 900, radius: 12, damage: 140, description: "Large-area blast with strong center damage, falloff and cover protection." },
+  { id: "frag", unlockLevel: 1, name: "Frag Grenade", type: "blast", charges: 2, cooldownMs: 900, radius: FRAG_BLAST_RADIUS, damage: 140, description: "Large-area blast with strong center damage, falloff and cover protection." },
   { id: "flashbang", unlockLevel: 5, name: "Flashbang", type: "flash", charges: 2, cooldownMs: 1000, radius: 14, damage: 0, description: "Wide-area whiteout and reduced hearing for up to 3.6 seconds. All movement and weapon controls remain available." },
   { id: "smoke", unlockLevel: 7, name: "Smoke Grenade", type: "smoke", charges: 2, cooldownMs: 1000, radius: 7.5, damage: 0, description: "Deploys a dense 7.5m smoke cloud for 10 seconds that breaks sightlines and bot targeting across objectives." },
   { id: "mine", unlockLevel: 10, name: "Proximity Mine", type: "mine", charges: 2, cooldownMs: 1000, radius: 2.4, damage: 140, description: "One-hit takedown for the enemy that triggers it; nearby enemies take splash damage. Persists until the owner dies or leaves. Gunfire can detonate it; kills credit its owner." },

@@ -1,5 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,heatVentDurationMs,computeEffectiveStats,weaponById} from "../src/lib/game-data";
+import {EQUIPMENT} from "../src/lib/equipment";
 import {arcChainsEnabled,crossbowReloadControlsCadence,crossbowReloadCycleMs,burstShotIntervalMs,HYPERBURST_INTRA_BURST_MULTIPLIER,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
@@ -132,26 +133,35 @@ describe("Special attachment compatibility",()=>{
     expect(fourth.pulse).toBe(true);expect(fourth.hits).toBe(0);
     expect(advanceCdpHitCount(0).pulse).toBe(false);
   });
-  test("Drillcharge is a limited penetrator with a compact splash blast",()=>{
+  test("Drillcharge is a limited penetrator with a Frag-sized, heaviest splash blast",()=>{
     const atts={sight:null,barrel:null,grip:null,magazine:"mag_drillcharge"};
     const stats=computeEffectiveStats(weaponById("dmr_heavy"),atts);
     expect(stats.magSize).toBe(2);
     expect(stats.coverPenetration).toBeGreaterThan(weaponById("dmr_heavy").stats.coverPenetration??0);
     expect(stats.damage).toBeGreaterThan(weaponById("dmr_heavy").stats.damage);
-    expect(DRILLCHARGE_BLAST_RADIUS).toBeLessThan(3);
+    // Both impact charges burst over the Frag Grenade's footprint.
+    expect(DRILLCHARGE_BLAST_RADIUS).toBe(EQUIPMENT.find(e=>e.id==="frag")!.radius);
+    // ...and the drill round is the harder-hitting of the pair.
+    expect(DRILLCHARGE_BLAST_DAMAGE).toBeGreaterThan(EXPLOSIVE_PAYLOAD_BLAST_DAMAGE);
     expect(drillchargeSplashDamage(0)).toBe(DRILLCHARGE_BLAST_DAMAGE);
     expect(drillchargeSplashDamage(DRILLCHARGE_BLAST_RADIUS)).toBe(0);
     expect(drillchargeSplashDamage(1)).toBeGreaterThan(0);
   });
-  test("Explosive Payload adds compact impact splash without direct damage inflation",()=>{
+  test("Explosive Payload adds Frag-sized impact splash without direct damage inflation",()=>{
     const atts={sight:null,barrel:"barrel_explosive_payload",grip:null,magazine:null};
     const stats=computeEffectiveStats(weaponById("sniper_lr"),atts);
     expect(stats.damage).toBe(weaponById("sniper_lr").stats.damage);
     expect(stats.reloadTime).toBeGreaterThan(weaponById("sniper_lr").stats.reloadTime);
     expect(stats.adsTime).toBeGreaterThan(weaponById("sniper_lr").stats.adsTime);
-    expect(EXPLOSIVE_PAYLOAD_BLAST_RADIUS).toBeLessThan(3);
+    expect(EXPLOSIVE_PAYLOAD_BLAST_RADIUS).toBe(EQUIPMENT.find(e=>e.id==="frag")!.radius);
     expect(explosivePayloadSplashDamage(0)).toBe(EXPLOSIVE_PAYLOAD_BLAST_DAMAGE);
     expect(explosivePayloadSplashDamage(EXPLOSIVE_PAYLOAD_BLAST_RADIUS)).toBe(0);
+    // Frag-sized area must not turn a body shot into a Frag-sized hit: the
+    // far edge of the burst is worth a fraction of the centre.
+    expect(explosivePayloadSplashDamage(EXPLOSIVE_PAYLOAD_BLAST_RADIUS/2))
+      .toBeCloseTo(EXPLOSIVE_PAYLOAD_BLAST_DAMAGE/2,5);
+    expect(explosivePayloadSplashDamage(EXPLOSIVE_PAYLOAD_BLAST_RADIUS*0.99))
+      .toBeLessThan(1);
   });
   test("Precision Charge converts Electron to semi-auto, ramps damage and heat to lethal maximum",()=>{
     const atts={sight:null,barrel:null,grip:"grip_precision_charge",magazine:null};

@@ -1,3 +1,5 @@
+import { FRAG_BLAST_RADIUS } from "./equipment";
+
 /** Standard semi-auto pistols and revolvers only.
  * Burst, Arc and full-auto machine pistols are deliberately excluded.
  * The same allowlist is used by the viewmodel, client trigger and server. */
@@ -198,16 +200,19 @@ export function advanceCdpHitCount(currentHits:number):{hits:number;pulse:boolea
   return next>=CDP_HITS_PER_PULSE?{hits:0,pulse:true}:{hits:next,pulse:false};
 }
 
-/** Drillcharge uses a two-round magazine and a compact impact blast. */
-export const DRILLCHARGE_BLAST_RADIUS = 2.2;
-export const DRILLCHARGE_BLAST_DAMAGE = 22;
+/** Drillcharge uses a two-round magazine and a Frag-sized impact blast.
+ * Its detonation is the heaviest of the two impact charges: the round already
+ * costs most of the magazine and must be spent through cover to pay off. */
+export const DRILLCHARGE_BLAST_RADIUS = FRAG_BLAST_RADIUS;
+export const DRILLCHARGE_BLAST_DAMAGE = 32;
 export function drillchargeSplashDamage(distance:number):number{
   if(!Number.isFinite(distance)||distance<0||distance>=DRILLCHARGE_BLAST_RADIUS)return 0;
   return DRILLCHARGE_BLAST_DAMAGE*(1-distance/DRILLCHARGE_BLAST_RADIUS);
 }
 
-/** Longshot explosive payload uses a compact impact blast with damage falloff. */
-export const EXPLOSIVE_PAYLOAD_BLAST_RADIUS = 2.0;
+/** Longshot explosive payload bursts over the same Frag-sized footprint, with
+ * damage falloff from the impact point. It sits below the Drillcharge. */
+export const EXPLOSIVE_PAYLOAD_BLAST_RADIUS = FRAG_BLAST_RADIUS;
 export const EXPLOSIVE_PAYLOAD_BLAST_DAMAGE = 24;
 export function explosivePayloadSplashDamage(distance:number):number{
   if(!Number.isFinite(distance)||distance<0||distance>=EXPLOSIVE_PAYLOAD_BLAST_RADIUS)return 0;
