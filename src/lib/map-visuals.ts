@@ -534,7 +534,22 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
     if(p.kind==="container"&&p.tilt){const count=Math.ceil(h/.42),rise=h/count,stepDepth=(p.w??8)/count;for(let i=0;i<count;i++){const top=(i+1)*rise;result.push({kind:"stair",pos:[p.x-(p.w??8)/2+(i+.5)*stepDepth,top/2,p.z],size:[stepDepth/2,top/2,(p.d??7)/2],material:"reinforced"});}continue;}
     // Tower crane: lattice mast, boom and the hoist rope column. The rope spans
     // the hook block to the boom's underside exactly like the rendered model.
-    if(p.kind==="crane"){const cw=p.w??29;result.push({kind:"solid",pos:[p.x,h*1.3,p.z],size:[.7,h*1.3,.7]});result.push({kind:"solid",pos:[p.x+cw*.55,h*1.767,p.z],size:[.12,h*.717,.12]});result.push({kind:"solid",pos:[p.x+cw*.15,h*2.55,p.z],size:[cw*.95/2,.33,.4]});continue;}
+    if(p.kind==="crane"){
+      // The boom, its walk plate and the hoist column all hang off local +x, so a
+      // quarter-turn has to rotate those offsets exactly like the rendered model
+      // (group.rotation.y = quarter*90°). Breakwater's crane is turned 180° about
+      // its mast so the lookout nest faces the climber instead of their back.
+      const cw=p.w??29,quarter=(((p.turns??0)%4)+4)%4,swapped=quarter%2===1;
+      const turn=(dx:number,dz:number):[number,number]=>{
+        switch(quarter){case 1:return [dz,-dx];case 2:return [-dx,-dz];case 3:return [-dz,dx];default:return [dx,dz];}
+      };
+      const [ropeX,ropeZ]=turn(cw*.55,0),[boomX,boomZ]=turn(cw*.15,0);
+      result.push({kind:"solid",pos:[p.x,h*1.3,p.z],size:[.7,h*1.3,.7]});
+      result.push({kind:"solid",pos:[p.x+ropeX,h*1.767,p.z+ropeZ],size:[.12,h*.717,.12]});
+      result.push({kind:"solid",pos:[p.x+boomX,h*2.55,p.z+boomZ],
+        size:[swapped?.4:cw*.95/2,.33,swapped?cw*.95/2:.4]});
+      continue;
+    }
     let size:Vec3|null=null;
     if(p.kind==="tree")size=[0.45,Math.min(3,h)/2,0.45];
     if(p.kind==="rock")size=[(p.w??4)/2,h*.38,(p.d??3)/2];

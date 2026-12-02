@@ -4,7 +4,7 @@ import {propColliders} from "../src/lib/map-visuals";
 import {cityCoverKey,hiddenCityColliderKeys,hiddenDetailedPropColliderKeys} from "../src/lib/city-render-colliders";
 import {surfaceBumpScale} from "../src/lib/map-materials";
 import {
-  CASTLE_RUBBLE_MAX_PROUD,CASTLE_SLIT_HEIGHT,CASTLE_WALL_MIN_HEIGHT,
+  CASTLE_MASONRY_MATERIALS,CASTLE_RUBBLE_MAX_PROUD,CASTLE_SLIT_HEIGHT,CASTLE_WALL_MIN_HEIGHT,
   castleWallDressing,castleWalls,
 } from "../src/lib/castle-wall-dressing";
 import {
@@ -43,29 +43,37 @@ describe("Climbable ladders (Breakwater crane and Forest Warfare)",()=>{
     expect(LADDER_CLIMB_SPEED).toBeLessThan(6);
   });
 
-  test("Breakwater's ladder rests on the crane mast and tops out on the lookout landing",()=>{
+  test("Breakwater's crane ladder tops out facing the lookout nest",()=>{
     const props=MAPS.shipyard.props??[];
     const ladder=props.find(p=>p.kind==="ladder")!;
     const crane=props.find(p=>p.kind==="crane")!;
-    const mast=propColliders([crane],[]).find(c=>c.kind==="solid"&&Math.abs(c.pos[0]-crane.x)<.01)!;
-    const mastFace=mast.pos[0]+mast.size[0];
-    // Within one rung depth of the mast body: the ladder leans on it, not on thin air.
+    const colliders=propColliders([crane],[]);
+    const mast=colliders.find(c=>c.kind==="solid"&&Math.abs(c.pos[0]-crane.x)<.01&&Math.abs(c.pos[2]-crane.z)<.01)!;
+    // The ladder leans on the mast face that is on its own side of the tower.
+    const ladderSide=Math.sign(ladder.x-mast.pos[0]);
+    const mastFace=mast.pos[0]+ladderSide*mast.size[0];
     expect(Math.abs(ladder.x-mastFace)).toBeLessThan(.25);
-    expect(ladder.x).toBeGreaterThan(mastFace);
     expect(Math.abs((ladder.h??0)-top(mast))).toBeLessThan(.2);
-    const landing=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<.01&&
-      c.pos[0]-c.size[0]>mastFace+.5&&c.pos[0]-c.size[0]<mastFace+1.6);
+    // A climber holds those rungs facing the tower, so the lookout nest has to
+    // stand on the far side of the mast — behind the climber's back was the bug.
+    const landing=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<1&&
+      Math.sign(c.pos[0]-mast.pos[0])===-ladderSide);
     expect(landing).toBeDefined();
-    // Standing on the top rung, the landing is one step up and one stride east.
+    // The climb crest and the nest are both carried by the boom's walk plate, so
+    // the crossing over the mast cap is steel, not air.
+    const boom=colliders.find(c=>c.kind==="solid"&&c.size[0]>5)!;
+    for(const cx of [ladder.x,landing!.pos[0]]){
+      expect(Math.abs(cx-boom.pos[0])).toBeLessThanOrEqual(boom.size[0]);
+      expect(Math.abs(crane.z-boom.pos[2])).toBeLessThanOrEqual(boom.size[2]);
+    }
+    // One low step up onto the nest, and the nest is not floating.
     expect(top(landing!)-(ladder.h??0)).toBeGreaterThan(0);
     expect(top(landing!)-(ladder.h??0)).toBeLessThan(.55);
-    expect(landing!.pos[0]-landing!.size[0]-(ladder.x+PLAYER_RADIUS)).toBeGreaterThan(.1);
-    expect(landing!.pos[0]-landing!.size[0]-(ladder.x+PLAYER_RADIUS)).toBeLessThan(1.2);
-    // The landing joins the lookout deck, which sits on the boom collision.
-    const deck=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<.01&&c!==landing&&
+    expect(top(landing!)).toBeGreaterThan(top(boom));
+    const deck=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<1&&c!==landing&&
       Math.abs(top(c)-top(landing!))<.01)!;
     expect(touchesXZ(landing!,deck,.01)).toBe(true);
-    const boom=propColliders([crane],[]).find(c=>c.kind==="solid"&&c.size[0]>5)!;
+    // The deck rides the same boom, further out along it.
     expect(deck.pos[0]).toBeGreaterThan(boom.pos[0]-boom.size[0]);
     expect(deck.pos[0]+deck.size[0]).toBeLessThan(boom.pos[0]+boom.size[0]);
   });
@@ -210,13 +218,18 @@ describe("Emberhold masonry dressing",()=>{
       const dz=Math.max(0,Math.abs(rubble.z-wall.box.pos[2])-wall.box.size[2]);
       const proud=Math.max(dx-rubble.w/2,dz-rubble.d/2);
       expect(proud).toBeLessThanOrEqual(CASTLE_RUBBLE_MAX_PROUD);
-      expect(rubble.y+rubble.h/2).toBeLessThan(.75); // low enough to step over even if touched
+      // Low enough to step over where it lies: Emberhold's castle stands on the
+      // raised courtyard, so the foot of a wall is at its own base, not at y=0.
+      expect(rubble.y+rubble.h/2).toBeLessThan(wall.baseY+.75);
     }
     // Deterministic: identical input yields identical dressing.
     expect(castleWallDressing(cover)).toEqual(details);
-    // Timber and destructible masonry parts are never dressed.
-    for(const box of cover)if(box.ballisticId)
+    // Timber and light props are never dressed. Masonry is dressed whether or
+    // not it carries a ballistic id: the castle walls are authored segments, and
+    // skipping ids was what left Emberhold's battlements bare.
+    for(const box of cover)if(box.material&&!CASTLE_MASONRY_MATERIALS.has(box.material))
       expect(walls.some(w=>w.box===box)).toBe(false);
+    expect(walls.some(w=>!!w.box.ballisticId)).toBe(true);
   });
 });
 
