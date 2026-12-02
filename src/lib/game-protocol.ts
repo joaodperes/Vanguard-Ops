@@ -1558,6 +1558,7 @@ export type C2S =
   | { t: "chat"; text: string }
   | { t: "weaponSwap"; slot: "primary" | "secondary" | "melee" | "wonder" }   // player changed weapon slot
   | { t: "queueLoadout"; loadout: LoadoutWire }  // validated by server; equips on next respawn
+  | { t: "respawnRequest" } // the player has been dead long enough and clicked to come back
   | { t: "queueFrontierLoadout"; presetId: import("./game-mode-rules").FrontierLoadoutPresetId }
   // ---- Room lobby system ----
   | { t: "voteMap"; mapId: MapId }

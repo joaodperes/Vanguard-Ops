@@ -1,6 +1,6 @@
 "use client";
 import {useSettings} from "@/lib/settings-store";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HudState, ScoreRow } from "@/lib/fps-engine";
 import { formatMatchClock } from "@/lib/match-clock";
 import { operationById, OPERATION_DEADLINE_SECONDS } from "@/lib/operations";
@@ -28,6 +28,7 @@ interface Props {
   onExitMech?: () => void;
   onSpectatorCycle?: (direction:number) => void;
   onDropBomb?: () => void;
+  onRespawn?: () => void;
   mode: GameMode;
   crosshairColor?: string;
   crosshairSize?: number;
@@ -37,9 +38,10 @@ interface Props {
   scopeOverlay?: boolean;
 }
 
-export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mode, crosshairColor = "#22c55e", crosshairSize = 8, reticleStyle = "classic", showPing = true, isTouch = false, scopeOverlay = true }: Props) {
+export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onRespawn, mode, crosshairColor = "#22c55e", crosshairSize = 8, reticleStyle = "classic", showPing = true, isTouch = false, scopeOverlay = true }: Props) {
   const scoreboardKey=useSettings(s=>s.settings.keyBindings.Tab);
   const [showScoreboard, setShowScoreboard] = useState(false);
+  const scoreboardScrollRef = useRef<HTMLDivElement | null>(null);
   const [hitFlash, setHitFlash] = useState(0);
   const [dmgFlash, setDmgFlash] = useState(0);
   const [killstreakShown, setKillstreakShown] = useState<string | null>(null);
@@ -50,6 +52,25 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
     const timeout = setTimeout(() => setEliminationShown(undefined), 1500);
     return () => clearTimeout(timeout);
   }, [hud.lastElimination?.at]);
+
+  // The HUD root is pointer-events-none, and while the pointer is locked the
+  // browser delivers wheel events to the canvas rather than to the panel, so an
+  // `overflow-y-auto` scoreboard could not be scrolled at all. Drive the scroll
+  // container ourselves while the board is open.
+  const scoreboardVisible = (showScoreboard || hud.controllerScoreboard) && (hud.pointerLocked || !!hud.matchEnding);
+  useEffect(() => {
+    if (!scoreboardVisible) return;
+    const onWheel = (e: WheelEvent) => {
+      const el = scoreboardScrollRef.current;
+      if (!el) return;
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 0) return;
+      e.preventDefault();
+      el.scrollTop = Math.max(0, Math.min(max, el.scrollTop + e.deltaY));
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [scoreboardVisible]);
 
   useEffect(() => {
     const dn = (e: KeyboardEvent) => {
@@ -909,7 +930,17 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
           ) : hud.respawnIn < 0 ? (
               <div className="text-amber-200 text-lg font-bold tracking-widest">{mode==="searchdestroy"?"TEAMMATE VIEW · WAIT FOR NEXT ROUND":"ELIMINATED · WAIT FOR NEXT ROUND"}</div>
             ) : (
-              <div className="text-white/70 text-lg">Respawning in <span className="text-white font-bold text-2xl">{hud.respawnIn}</span>s</div>
+              hud.respawnReady ? (
+                <div className="flex flex-col items-center gap-2">
+                  <button type="button" onClick={()=>onRespawn?.()}
+                    className="pointer-events-auto rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-6 py-2 text-lg font-black tracking-[0.18em] text-emerald-100 shadow-lg hover:bg-emerald-500/35 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300">
+                    {isTouch ? "TAP TO RESPAWN" : "CLICK TO RESPAWN"}
+                  </button>
+                  <div className="text-[11px] text-white/45">{isTouch ? "Tap anywhere to redeploy" : "Click or press SPACE"}</div>
+                </div>
+              ) : (
+                <div className="text-white/70 text-lg">Respawning in <span className="text-white font-bold text-2xl">{hud.respawnIn}</span>s</div>
+              )
             )}
         </div>
       )}
@@ -1007,7 +1038,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
                   {scoreboardRuleLabels.map((label) => <span key={label}>{label}</span>)}
                 </div>
                 {/* team panels */}
-              <div className="flex flex-col sm:flex-row gap-2 p-2 max-h-[50vh] overflow-y-auto custom-scroll">
+              <div ref={scoreboardScrollRef} className="flex flex-col sm:flex-row gap-2 p-2 max-h-[50vh] overflow-y-auto custom-scroll pointer-events-auto">
                 <TeamPanel team="red" score={Math.round(hud.teamScores.red)} rows={hud.scoreboard.filter(r => r.team === "red")} selfTeam={selfTeam} limit={hud.scoreLimit} scoreLabel={scoreColumnLabel} teamAlive={hud.teamAlive?.red} isAttacker={mode==="searchdestroy"&&hud.searchDestroy?.attackerTeam==="red"} mode={mode} />
                 <TeamPanel team="blue" score={Math.round(hud.teamScores.blue)} rows={hud.scoreboard.filter(r => r.team === "blue")} selfTeam={selfTeam} limit={hud.scoreLimit} scoreLabel={scoreColumnLabel} teamAlive={hud.teamAlive?.blue} isAttacker={mode==="searchdestroy"&&hud.searchDestroy?.attackerTeam==="blue"} mode={mode} />
               </div>
@@ -1024,7 +1055,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, mod
               <div className="px-4 py-2 border-b border-white/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/65">
                   {scoreboardRuleLabels.map((label) => <span key={label}>{label}</span>)}
                 </div>
-                <div className="max-h-[50vh] overflow-y-auto custom-scroll">
+                <div ref={scoreboardScrollRef} className="max-h-[50vh] overflow-y-auto custom-scroll pointer-events-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-white/40 text-xs uppercase">

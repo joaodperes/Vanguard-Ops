@@ -1,7 +1,7 @@
 import {DEFAULT_CONTROLS,canonicalKey,stick,type ControlSettings} from "./control-settings";
 import { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
-import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
+import { canRequestRespawn, resolveRespawnPromptState, resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { accumulateDamageContribution, isAssistContributionEligible } from "./combat-assists";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
 import { resolveBotPursuitSpeed } from "./bot-movement-rules";
@@ -85,6 +85,7 @@ import type { MaterialCoverImpact, GunGameAttachmentKits } from "./game-protocol
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
 import { meleeSwingPose } from "./melee-styles";
 import { adsClearance } from "./viewmodel-clearance";
+import { decayViewmodelKick, viewmodelKickPerShot } from "./viewmodel-motion";
 import { buildMeleeWeaponParts } from "./melee-model";
 import { automaticBloom } from "./automatic-spread";
 import { fullWonderCharges, drainedWonderCharges, tickWonderCharges, spendWonderCharge, spendHellfireFuelOnShot, accelerateWonderCharge, refundWonderCharge, wonderCooldownMs, type WonderChargeRules, type WonderChargeState } from "./wonder-charge";
@@ -296,6 +297,9 @@ export interface HudState {
   weaponId: string;
   alive: boolean;
   respawnIn: number;
+  /** True once the respawn timer has elapsed: the HUD swaps the countdown for
+   *  the click-to-respawn prompt instead of reviving the player. */
+  respawnReady?: boolean;
   kills: number;
   deaths: number;
   score: number;
@@ -901,6 +905,10 @@ export class FPSEngine {
   private health = MAX_HEALTH;
   private alive = true;
   private respawnAt = 0;
+  /** The death timer is out: the player comes back when they click, never on
+   *  their own. Bots still cycle automatically (server side). */
+  private respawnReady = false;
+  private respawnRequestedAt = 0;
   private onGround = true;
   private cameraFeetY: number | null = null;
   private lastGroundedAt = -Infinity;
@@ -5706,6 +5714,9 @@ export class FPSEngine {
     on(document, "mousedown", (e) => {
       if (this.touchMode || this.inputSuspended) return;
       this.unlockAudio();
+      // Pointer lock sends clicks to the canvas, not to the HUD, so the death
+      // screen's prompt is picked up here as well as on the button.
+      if (e.button === 0 && !this.alive && this.respawnReady) { this.requestRespawn(); return; }
       if (e.button === 0) { this.mouseDown = true; this.mousePressedThisFrame = true; }
       if(e.button===2){
         if(this.mechActive){this.mechRightDown=true;this.mechRightPressed=true;}
@@ -5725,6 +5736,8 @@ export class FPSEngine {
         e.preventDefault();if(!e.repeat)this.cycleSpectatorTarget(e.code==="ArrowRight"?1:-1);return;
       }
       if (this.inputSuspended || (!this.pointerLocked&&!(this.touchMode||this.controllerActive)&&!this.controllerActive)) return;
+      // Death screen: the prompt reads "click or press SPACE".
+      if (!this.alive && this.respawnReady && !e.repeat && (e.code === "Space" || e.code === "Enter")) { e.preventDefault(); this.requestRespawn(); return; }
       if(e.code==="KeyV"){e.preventDefault();if(!e.repeat)this.touchSpecialAction();return;}
       if(this.bayonetChargeActive){e.preventDefault();return;}
       const code=canonicalKey(this.controls.keyBindings,e.code);if(!code)return;
@@ -6061,6 +6074,8 @@ export class FPSEngine {
   }
   setTouchFire(b: boolean) {
     if (b && !this.touchFiring) { this.unlockAudio(); this.touchPressedThisFrame = true; }
+    // Tapping the fire button on the death screen is the mobile respawn gesture.
+    if (b && !this.alive && this.respawnReady) { this.touchFiring = false; this.requestRespawn(); return; }
     this.touchFiring = b;
   }
   setTouchADS(b:boolean){this.touchAiming=b;this.manualAiming=this.isAkimboActive()||!!this.mechActive?false:b;}
@@ -8991,7 +9006,7 @@ export class FPSEngine {
         if (msg.playerId === this.selfId) {
           this.equipQueuedLoadout();
           this.pos.set(msg.pos[0], msg.pos[1], msg.pos[2]);
-          this.health = msg.health; this.alive = true; this.respawnAt = 0; this.lastDeath=undefined;
+          this.health = msg.health; this.alive = true; this.respawnAt = 0; this.respawnReady = false; this.lastDeath=undefined;
           this.mechActive=null;this.mechRightDown=false;
           this.lastPlayerRespawnAt = performance.now();
           // Wonder charges persist without a refill. New queued kits start empty.
@@ -9149,7 +9164,7 @@ export class FPSEngine {
           this.saveAmmoToSlot(this.currentSlot);
           this.survivalDowned = true;
           this.survivalDownedUntil=msg.selfReviveUntil??0;
-          this.alive = true; this.health = 1; this.respawnAt = 0;
+          this.alive = true; this.health = 1; this.respawnAt = 0; this.respawnReady = false;
           this.sprinting = false; this.reloading = false;
           this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
           // Downed status disallows the normal swap action, so activate the
@@ -9173,7 +9188,7 @@ export class FPSEngine {
           this.survivalDownedUntil=0;
           this.lastPlayerRespawnAt = performance.now();
           this.pos.set(...msg.pos); this.vel.set(0,0,0);
-          this.alive = true; this.health = msg.health; this.respawnAt = 0; this.lastDeath = undefined;
+          this.alive = true; this.health = msg.health; this.respawnAt = 0; this.respawnReady = false; this.lastDeath = undefined;
           this.sprinting = false; this.reloading = false;
           this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
           this.currentSlot = "primary"; this.weaponId = this.primaryWeaponId;
@@ -9838,6 +9853,34 @@ export class FPSEngine {
         : this.eff.magSize;
   }
 
+  /** Show the death screen's click-to-respawn prompt (timer elapsed). */
+  private armRespawnPrompt(now: number) {
+    const state = resolveRespawnPromptState({
+      alive: this.alive, respawnAt: this.respawnAt, now,
+      eliminationOnly: this.opts.mode === "searchdestroy" || this.opts.mode === "survival",
+    });
+    this.respawnReady = state === "ready";
+  }
+
+  /** The player asked to come back: click on the death screen, Space, or the
+   *  prompt button. Offline revives immediately; online the server decides and
+   *  answers with the authoritative "respawn" event. */
+  requestRespawn() {
+    const state = resolveRespawnPromptState({
+      alive: this.alive, respawnAt: this.respawnAt, now: performance.now(),
+      eliminationOnly: this.opts.mode === "searchdestroy" || this.opts.mode === "survival",
+    });
+    if (!canRequestRespawn(state) || !this.respawnReady) return;
+    const now = performance.now();
+    if (this.opts.online) {
+      if (now - this.respawnRequestedAt < 400) return;
+      this.respawnRequestedAt = now;
+      this.socket?.emit("message", { t: "respawnRequest" });
+      return;
+    }
+    this.respawnSelf();
+  }
+
   private respawnSelf() {
     this.equipQueuedLoadout();
     const sp = this.pickSpawn(this.opts.team as string);
@@ -9867,7 +9910,7 @@ export class FPSEngine {
     // Offline protection is part of the shared fresh-life transition; online
     // protection is assigned authoritatively by the server.
     if (!this.opts.online) this.selfSpawnProtectedUntil = transition.spawnProtectedUntil;
-    this.respawnAt = 0;
+    this.respawnAt = 0; this.respawnReady = false;
   }
 
   private spawnScavengerPickup(id: string, pos: Vec3, expiresAt: number) {
@@ -12352,12 +12395,12 @@ export class FPSEngine {
       weapon.id === "pistol_bastion" ? 0.75 : 0.6;
     this.yaw += (Math.random() - 0.5) * kick * yawVariance;
     // A heavy shot must also be visible in the weapon/hands, not just the
-    // camera. This remains rigid-body motion shared by all viewmodel parts.
-    const visualWeight = Math.max(1, Math.min(1.7,
-      this.eff.recoil / 1.65 + (weapon.category === "lmg" ? 0.25 : 0)));
-    const perk = recoilMultiplier(this.activePerkId);
-    this.vmRecoilZ = Math.min(0.115, this.vmRecoilZ + 0.04 * visualWeight * perk);
-    this.vmRecoilPitch = Math.min(0.17, this.vmRecoilPitch + 0.05 * visualWeight * perk);
+    // camera. This remains rigid-body motion shared by all viewmodel parts, but
+    // close-quarter automatics get a much smaller model kick: at 700+ rpm a big
+    // vertical model punch reads as permanent shake over the target.
+    const modelKick = viewmodelKickPerShot(weapon.category, this.eff.recoil, recoilMultiplier(this.activePerkId));
+    this.vmRecoilZ = Math.min(modelKick.travelCap, this.vmRecoilZ + modelKick.travel);
+    this.vmRecoilPitch = Math.min(modelKick.pitchCap, this.vmRecoilPitch + modelKick.pitch);
   }
 
   private triggerMuzzleFlash(akimboHand?: AkimboHand) {
@@ -13210,8 +13253,13 @@ export class FPSEngine {
       if (!this.opts.online && this.opts.mode !== "searchdestroy" && this.respawnAt === 0) {
         this.respawnAt = now + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? RESPAWN_DELAY_MS);
       }
-      if (!this.opts.online && this.opts.mode !== "searchdestroy" && this.respawnAt && now >= this.respawnAt) {
-        this.respawnSelf();
+      // The death timer only ARMS the prompt: nothing comes back on its own.
+      // Online too — the client estimate is what draws the prompt, and the
+      // server waits for the click. Survival reinforcement is a shared wave
+      // pool with no death timer, so it keeps its automatic return.
+      if (this.opts.mode !== "searchdestroy" && this.respawnAt && now >= this.respawnAt) {
+        if (this.opts.mode === "survival") { if (!this.opts.online) this.respawnSelf(); }
+        else this.armRespawnPrompt(now);
       }
       if (now - this.lastHudAt > 100) {
         this.lastHudAt = now;
@@ -13539,9 +13587,10 @@ export class FPSEngine {
       this.akimboLeftLight.intensity*=.6;
     }
     this.akimboKick.left*=.78;this.akimboKick.right*=.78;
-    // Decay viewmodel recoil each frame.
-    this.vmRecoilZ *= 0.82;
-    this.vmRecoilPitch *= 0.82;
+    // Decay viewmodel recoil on wall-clock time, so a 144 Hz client and a 60 Hz
+    // client see the same settle instead of a faster-snapping model on high fps.
+    this.vmRecoilZ = decayViewmodelKick(this.vmRecoilZ, dt);
+    this.vmRecoilPitch = decayViewmodelKick(this.vmRecoilPitch, dt);
 
     const now = performance.now();
     this.tracers = this.tracers.filter((t) => {
@@ -13722,8 +13771,11 @@ export class FPSEngine {
     if (!this.alive && this.respawnAt === 0 && !this.opts.online && this.opts.mode !== "searchdestroy") {
       this.respawnAt = now + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? RESPAWN_DELAY_MS);
     }
-    if (!this.alive && this.respawnAt && now >= this.respawnAt && !this.opts.online && this.opts.mode !== "searchdestroy") {
-      this.respawnSelf();
+    if (!this.alive && this.respawnAt && now >= this.respawnAt) {
+      // Local, server and client agree on "time is up"; the player still has to
+      // ask to come back. Survival keeps its automatic reinforcement return.
+      if (this.opts.mode === "survival" && !this.opts.online) this.respawnSelf();
+      else this.armRespawnPrompt(now);
     }
 
     // Physics remains exact; ease only the first-person camera across stair risers.
@@ -15954,6 +16006,7 @@ export class FPSEngine {
       weaponId: this.weaponId,
       alive: this.alive,
       respawnIn: this.alive ? 0 : this.opts.mode==="searchdestroy" ? -1 : Math.max(0, Math.ceil((this.respawnAt - now) / 1000)),
+      respawnReady: !this.alive && this.respawnReady,
       kills: this.kills,
       deaths: this.deaths,
       score: this.opts.online

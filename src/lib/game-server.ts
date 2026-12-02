@@ -75,7 +75,7 @@ import { EXPLO_FUSE_MS, EXPLO_RADIUS, EXPLO_DAMAGE, explonandoDamage, explonando
 import { calculateThrowPath } from "./throw-trajectory";
 import { buildGunGameWeapons, buildGunGameAttachments, normalizeGunGameConfig, canCompleteGunGame } from "./gun-game";
 import { canStartWeaponReload, crossbowReloadCycleMs, crossbowReloadControlsCadence, isFanHammer, FAN_HAMMER_FIRE_RATE, FAN_HAMMER_SPREAD_MULTIPLIER } from "./weapon-mechanics";
-import { botReloadDurationMs, incrementalReloadStepMs, shouldBotSmartReload, weaponReloadDurationMs } from "./weapon-reload-rules";
+import { botReloadDurationMs, incrementalReloadStepMs, playerReloadWindowMs, shouldBotSmartReload, weaponReloadDurationMs } from "./weapon-reload-rules";
 import { weaponFireIntervalMs, weaponShotReady } from "./weapon-fire-rules";
 import { chooseBotPatrolPoint, botPatrolDistance } from "./bot-patrol";
 import { botNextWaypoint, botHighGroundWaypoint, botEntersHazard, botMapRouteGoal } from "./bot-routing";
@@ -254,6 +254,9 @@ interface Room {
   routeBudget?: BotRouteBudget;
   actorIndex?: ActorSpatialIndex<PlayerNet>;
   respawnTimers: Map<string, number>;
+  // Players whose respawn delay expired but who have not clicked to respawn
+  // yet. Nothing comes back automatically: the death screen asks first.
+  awaitingRespawn: Map<string, number>;
   chat: { name: string; text: string; team: string; at: number }[];
   survivalObjective?: SurvivalObjective;
   // survival mode state
@@ -783,7 +786,7 @@ function createLobbyRoom(
     assists: new Map(), damageContributions: new Map(), scores: new Map(), teamScores: { red: 0, blue: 0 }, flags: createCtfFlags(map), overtime: false, orbitalCharge:0, orbitalHolders:new Set<string>(), tags: new Map(), tagConfirmations: new Map(), tagDenials: new Map(),
     startTime: Date.now(), timeLeft: config.timeLimit, ended: false,
     state: "lobby",
-    tick: null, respawnTimers: new Map(), chat: [],
+    tick: null, respawnTimers: new Map(), awaitingRespawn: new Map(), chat: [],
     wave: 0, waveActive: false, prepLeft: isSurvival ? 2 : 0,
     reinforcements: 0, reinforcementsMax: 0, downed: new Set(),
     survivalRanks:new Map(), survivalOffers:new Map(), survivalUpgradeDeadline:null, survivalPauseStartedAt:null, survivalMenuPaused:false, survivalSelfReviveUntil:new Map(), survivalSelfReviveUsedWave:new Map(), survivalRerolls:new Map(), survivalLastKillAt:new Map(), survivalLastHeadshotKillAt:new Map(),
@@ -2502,6 +2505,50 @@ function refillPlayerWonderAmmo(room: Room, p: PlayerNet) {
   room.hellfireUntil.delete(p.id);
 }
 
+/** Apply a fresh life. Shared by the automatic bot path and by a player's
+ *  explicit click-to-respawn, so both produce identical state. */
+function performRespawn(room: Room, p: PlayerNet) {
+  const sp = pickSpawn(p.team, room);
+  const transition = resolveRespawnState({
+    position: sp, maxHealth: MAX_HEALTH, now: Date.now(), spawnProtectionMs: 2500,
+  });
+  p.pos = transition.position;
+  p.health = transition.health;
+  p.alive = transition.alive;
+  p.riotShieldRaised=false;
+  const currentKit=room.loadouts.get(p.id);
+  // Bulwark is also a Wonder: keep broken-shield cooldown across death.
+  if(currentKit?.perkId!=="wonder_weapon" || currentKit.wonderWeaponId!==RIOT_SHIELD_ID){
+    p.riotShieldHp=RIOT_SHIELD_HP;p.riotShieldReadyAt=0;
+  }
+  room.lastDamagedAt.delete(p.id);
+  room.equipmentFlashUntil.delete(p.id);
+  room.equipmentAdsBlockedUntil.delete(p.id);
+  room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); if(room.bayonetCharges.has(p.id))finishServerBayonetCharge(room,p.id,"end");
+  for(const key of room.specialAmmo.keys())if(key.startsWith(p.id+":"))room.specialAmmo.delete(key);
+  applyQueuedLoadout(room, p);
+  refillPlayerWonderAmmo(room, p);
+  // Death restores normal-mode knives, but never shortcuts Gun Game's recharge.
+  if(room.mode!=="gungame"){
+    room.throwingKnives.set(p.id,fullThrowingKnives());
+    syncThrowingKnifeAmmo(room,p,Date.now());
+  }
+  // Fresh life: no target memory may survive the bot's death.
+  const revivedBot=room.bots.get(p.id);
+  if(revivedBot){revivedBot.ai.lastSighting=null;revivedBot.ai.lastAlert=null;revivedBot.ai.investigationLookAt=null;revivedBot.ai.targetId=null;room.equipmentBotNextAt.set(p.id,Date.now()+3000+Math.random()*2000);}
+  room.orbitalHolders.delete(p.id);
+  const reserve = equipmentById(room.loadouts.get(p.id)?.equipmentId).charges;
+  room.equipmentCharges.set(p.id,reserve);
+  room.equipmentRechargeAt.set(p.id,0);
+  if (!p.isBot) syncServerTactical(room,p.id);
+  // Spawn protection: 2.5s grace period after respawn so the player can orient
+  // before bots start shooting them. Bots also skip spawn-protected targets.
+  p.spawnProtectedUntil = transition.spawnProtectedUntil;
+  room.respawnTimers.delete(p.id);
+  room.awaitingRespawn.delete(p.id);
+  io.to(room.id).emit("message", { t: "respawn", playerId: p.id, pos: sp, health: MAX_HEALTH } as S2C);
+}
+
 function scheduleRespawn(room: Room, p: PlayerNet) {
   room.burstState.delete(p.id);
   room.poison.delete(p.id);
@@ -2514,44 +2561,12 @@ function scheduleRespawn(room: Room, p: PlayerNet) {
   const delay = respawnDelayForMode(room.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS);
   if (delay === null || room.respawnTimers.has(p.id)) return;
   const timer = setTimeout(() => {
-    const sp = pickSpawn(p.team, room);
-    const transition = resolveRespawnState({
-      position: sp, maxHealth: MAX_HEALTH, now: Date.now(), spawnProtectionMs: 2500,
-    });
-    p.pos = transition.position;
-    p.health = transition.health;
-    p.alive = transition.alive;
-    p.riotShieldRaised=false;
-    const currentKit=room.loadouts.get(p.id);
-    // Bulwark is also a Wonder: keep broken-shield cooldown across death.
-    if(currentKit?.perkId!=="wonder_weapon" || currentKit.wonderWeaponId!==RIOT_SHIELD_ID){
-      p.riotShieldHp=RIOT_SHIELD_HP;p.riotShieldReadyAt=0;
-    }
-    room.lastDamagedAt.delete(p.id);
-    room.equipmentFlashUntil.delete(p.id);
-    room.equipmentAdsBlockedUntil.delete(p.id);
-    room.specialFlashAt.delete(p.id); room.suppressionProgress.delete(p.id); room.suppressionUntil.delete(p.id); if(room.bayonetCharges.has(p.id))finishServerBayonetCharge(room,p.id,"end");
-    for(const key of room.specialAmmo.keys())if(key.startsWith(p.id+":"))room.specialAmmo.delete(key);
-    applyQueuedLoadout(room, p);
-    refillPlayerWonderAmmo(room, p);
-    // Death restores normal-mode knives, but never shortcuts Gun Game's recharge.
-    if(room.mode!=="gungame"){
-      room.throwingKnives.set(p.id,fullThrowingKnives());
-      syncThrowingKnifeAmmo(room,p,Date.now());
-    }
-    // Fresh life: no target memory may survive the bot's death.
-    const revivedBot=room.bots.get(p.id);
-    if(revivedBot){revivedBot.ai.lastSighting=null;revivedBot.ai.lastAlert=null;revivedBot.ai.investigationLookAt=null;revivedBot.ai.targetId=null;room.equipmentBotNextAt.set(p.id,Date.now()+3000+Math.random()*2000);}
-    room.orbitalHolders.delete(p.id);
-    const reserve = equipmentById(room.loadouts.get(p.id)?.equipmentId).charges;
-    room.equipmentCharges.set(p.id,reserve);
-    room.equipmentRechargeAt.set(p.id,0);
-    if (!p.isBot) syncServerTactical(room,p.id);
-    // Spawn protection: 2.5s grace period after respawn so the player can orient
-    // before bots start shooting them. Bots also skip spawn-protected targets.
-    p.spawnProtectedUntil = transition.spawnProtectedUntil;
     room.respawnTimers.delete(p.id);
-    io.to(room.id).emit("message", { t: "respawn", playerId: p.id, pos: sp, health: MAX_HEALTH } as S2C);
+    // Bots keep cycling through lives on their own; a human stays down until
+    // they click the prompt, so nobody is yanked back into the fight. Survival
+    // returns reinforcements automatically — its overlay has no death timer.
+    if (p.isBot || room.mode === "survival") { performRespawn(room, p); return; }
+    room.awaitingRespawn.set(p.id, Date.now());
   }, delay) as unknown as number;
   room.respawnTimers.set(p.id, timer);
 }
@@ -2641,6 +2656,7 @@ function disbandRoom(room: Room, message: string) {
   room.tick = null;
   for (const timer of room.respawnTimers.values()) clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
   room.respawnTimers.clear();
+  room.awaitingRespawn.clear();
   // Notify every connected operative before removing their shared room channel.
   io.to(room.id).emit("message", { t: "roomDisbanded", message } satisfies S2C);
   for (const playerId of room.players.keys()) {
@@ -2672,6 +2688,7 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
     clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
   }
   room.respawnTimers.clear();
+  room.awaitingRespawn.clear();
   const standings = allCombatants(room).map((p) => ({
     id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths,
     assists: room.assists.get(p.id) ?? 0,
@@ -3708,16 +3725,23 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           // chamber, the fire-rate interval still controls its follow-up shot.
           room.boltReadyAt.set(p.id,now+interval);
         }else{
-          const reclaimed = charges > 0;
-          if(reclaimed)room.boltCharges.set(p.id,charges-1);
-          // Use the same attachment/perk-adjusted reload as the local client.
-          // No free quick nocks without a previously reclaimed bolt.
-          const reloadMul = reloadDurationMultiplier(cadenceLoadout?.perkId) *
-            (room.mode === "survival" ? survivalReloadMultiplier(
-              room.survivalRanks.get(p.id) ?? {}, now - (room.survivalLastKillAt.get(p.id) ?? -Infinity)
-            ) : 1);
-          room.boltReadyAt.set(p.id,now+crossbowReloadCycleMs(
-            cadenceEff.reloadTime,weapon.special.quickReloadSeconds,reclaimed,reloadMul));
+          // The single-bolt chamber is armed by its reload message (which also
+          // spent any reclaimed bolt). Firing spends that nock, so the next
+          // bolt needs a fresh reload — the same rule the client's chamber
+          // follows. Re-arming here with a full nock would reject the bolt the
+          // client had already fired.
+          room.boltReadyAt.set(p.id,now+playerReloadWindowMs({
+            reloadSeconds:cadenceEff.reloadTime,
+            quickReloadSeconds:weapon.special.quickReloadSeconds,
+            bolt:true,boltCharges:0,
+            modifiers:{
+              frontier:room.mode==="frontier",
+              perkMultiplier:reloadDurationMultiplier(cadenceLoadout?.perkId),
+              survivalMultiplier:room.mode === "survival" ? survivalReloadMultiplier(
+                room.survivalRanks.get(p.id) ?? {}, now - (room.survivalLastKillAt.get(p.id) ?? -Infinity)
+              ) : 1,
+            },
+          }).ms);
         }
       }
       if(acceptedHand){
@@ -5257,6 +5281,7 @@ function purgePlayerStateFromRoom(room: Room, playerId: string): void {
     clearTimeout(pendingRespawn as unknown as ReturnType<typeof setTimeout>);
     room.respawnTimers.delete(playerId);
   }
+  room.awaitingRespawn.delete(playerId);
   room.players.delete(playerId);
   room.sockets.delete(playerId);
   room.scores.delete(playerId);
@@ -5454,6 +5479,16 @@ async function handle(socket: any, msg: C2S) {
     }
     case "leaveMatch": {
       removePlayerFromRoom(socket);
+      break;
+    }
+    case "respawnRequest": {
+      // The player clicked the death-screen prompt. Ignored unless the server
+      // itself decided their respawn delay is over.
+      const room = rooms.get(socketToRoom.get(socket.id) ?? "");
+      const p = room?.players.get(socket.id);
+      if (!room || !p || p.isBot || p.alive || !room.awaitingRespawn.has(p.id)) return;
+      if (room.state !== "playing") { room.awaitingRespawn.delete(p.id); return; }
+      performRespawn(room, p);
       break;
     }
     case "state": {
@@ -5874,14 +5909,31 @@ async function handle(socket: any, msg: C2S) {
         room.specialHeat.set(socket.id, { ...old, ventUntil: now + ventMs });
       }
       const reloadStats = computeEffectiveStats(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
-      const reloadMs=weaponReloadDurationMs(reloadStats.reloadTime, {
-        frontier: room.mode === "frontier",
-        perkMultiplier: reloadDurationMultiplier(loadout?.perkId),
-        survivalMultiplier: room.mode === "survival"
-          ? survivalReloadMultiplier(room.survivalRanks.get(socket.id)??{},Date.now()-(room.survivalLastKillAt.get(socket.id)??-Infinity)) : 1,
-        akimboSingleHand: msg.frontierAkimboReloadCount === 1 &&
-          room.mode === "frontier" && isAkimboWeapon(player.weaponId,reloadAtts?.grip),
+      // A crossbow re-nocks instead of changing a magazine, and a retrieved
+      // bolt makes that nock quicker. Timing it as an ordinary reload kept the
+      // server's trigger locked for seconds after the client's own nock had
+      // finished, so every follow-up bolt was silently dropped.
+      const reloadWindow = playerReloadWindowMs({
+        reloadSeconds: reloadStats.reloadTime,
+        quickReloadSeconds: special?.kind === "bolt" ? special.quickReloadSeconds : undefined,
+        bolt: special?.kind === "bolt",
+        boltCharges: room.boltCharges.get(socket.id) ?? 0,
+        modifiers: {
+          frontier: room.mode === "frontier",
+          perkMultiplier: reloadDurationMultiplier(loadout?.perkId),
+          survivalMultiplier: room.mode === "survival"
+            ? survivalReloadMultiplier(room.survivalRanks.get(socket.id)??{},Date.now()-(room.survivalLastKillAt.get(socket.id)??-Infinity)) : 1,
+          akimboSingleHand: msg.frontierAkimboReloadCount === 1 &&
+            room.mode === "frontier" && isAkimboWeapon(player.weaponId,reloadAtts?.grip),
+        },
       });
+      const reloadMs = reloadWindow.ms;
+      if (special?.kind === "bolt") {
+        // The reload spends the reclaimed bolt, exactly like the client, and
+        // arms the nock: the shot handler spends it and asks for another.
+        room.boltCharges.set(socket.id, Math.max(0, reloadWindow.chargesLeft));
+        room.boltReadyAt.set(socket.id, Date.now() + reloadMs);
+      }
       room.reloadingPlayers.set(socket.id,Date.now()+reloadMs);
       io.to(room.id).emit("message", { t: "reloadFx", playerId: socket.id } as S2C);
       break;
@@ -5931,7 +5983,9 @@ async function handle(socket: any, msg: C2S) {
       if(arrowMag==="mag_bolt_heavy"){
         // The only source of additional heavy arrows is a retrieved arrow.
         room.boltCharges.set(socket.id,Math.min(2,(room.boltCharges.get(socket.id)??0)+1));
-      }else if(now<(room.boltReadyAt.get(socket.id)??0)){
+      }else if(Number.isFinite(room.boltReadyAt.get(socket.id))&&now<(room.boltReadyAt.get(socket.id)??0)){
+        // Shorten a nock that has not finished yet; a spent or unarmed chamber
+        // must not be re-armed by a pickup.
         room.boltReadyAt.set(socket.id,Math.min(room.boltReadyAt.get(socket.id)!,now+special.quickReloadSeconds*1000));
       }else{
         room.boltCharges.set(socket.id,Math.min(3,(room.boltCharges.get(socket.id)??0)+1));
@@ -6249,6 +6303,7 @@ export async function startGameServer(port = 3003) {
             clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
           }
           room.respawnTimers.clear();
+  room.awaitingRespawn.clear();
           room.ended = true;
         }
         rooms.clear();

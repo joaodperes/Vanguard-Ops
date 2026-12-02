@@ -42,3 +42,28 @@ export function resolveRespawnState(input: RespawnTransitionInput): RespawnTrans
     spawnProtectedUntil: now + protectionMs,
   };
 }
+
+/** Where the death screen stands. Nothing revives automatically once the timer
+ *  runs out: `ready` means the prompt is up and waiting for the player. */
+export type RespawnPromptState = "alive" | "waiting" | "ready";
+
+export function resolveRespawnPromptState(input: {
+  alive: boolean;
+  respawnAt: number;
+  now: number;
+  /** Search & Destroy returns players only when the next round starts. */
+  eliminationOnly?: boolean;
+}): RespawnPromptState {
+  if (input.alive) return "alive";
+  if (input.eliminationOnly) return "waiting";
+  const respawnAt = Number.isFinite(input.respawnAt) ? input.respawnAt : 0;
+  const now = Number.isFinite(input.now) ? input.now : 0;
+  if (respawnAt <= 0) return "waiting";
+  return now >= respawnAt ? "ready" : "waiting";
+}
+
+/** A respawn request is honoured only from the prompt state, so a click that
+ *  lands while the countdown is still running cannot cut the timer short. */
+export function canRequestRespawn(state: RespawnPromptState): boolean {
+  return state === "ready";
+}

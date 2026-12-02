@@ -165,12 +165,6 @@ export function Play() {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  // Items 13/20: map availability is per mode, so state how many arenas the
-  // chosen mode supports instead of leaving the player to count filtered cards.
-  const modeMapCount = MAP_LIST.filter(m => mapAllowedForMode(roomConfig.mode, m.id)).length;
-  const visibleMapCount = MAP_LIST.filter(m => mapAllowedForMode(roomConfig.mode, m.id) &&
-    (roomConfig.mode === "ctf" || mapPaceFilter === "all" ||
-      (MAP_BLUEPRINTS.maps[m.id]?.pace ?? MAP_FOOTPRINT[m.id]?.pace ?? "balanced") === mapPaceFilter)).length;
   const launchInProgress = useRef(false);
   const appliedDefaultDifficultyFor = useRef<string | null>(null);
   // Apply the profile preference once when this player's room-creation screen
@@ -534,13 +528,12 @@ export function Play() {
               {/* Map selection spans alongside team size and bot fill. */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
                 {/* Map choice */}
-                <Section icon={<MapIcon className="w-4 h-4 text-cyan-400" />} title="Map Choice"
-                  hint={`${modeMapCount} ${modeMapCount === 1 ? "arena supports" : "arenas support"} ${MATCH_MODES[roomConfig.mode].label}${visibleMapCount !== modeMapCount ? ` · ${visibleMapCount} shown` : ""}`}>
+                <Section icon={<MapIcon className="w-4 h-4 text-cyan-400" />} title="Map Choice">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex flex-wrap gap-2" role="group" aria-label="Filter maps by size and combat pace">
                       {([
-                        ["all", "All sizes"], ["compact", "Compact · intense"],
-                        ["balanced", "Balanced"], ["tactical", "Tactical · spacious"],
+                        ["all", "All sizes"], ["compact", "Compact"],
+                        ["balanced", "Balanced"], ["tactical", "Tactical"],
                       ] as const).map(([value, label]) => (
                         <button
                           key={value} type="button"
@@ -610,7 +603,8 @@ export function Play() {
                                 )}
                               </div>
                               <div className="mt-auto pt-2 flex flex-wrap items-center gap-2 text-[10px] text-white/40">
-                                <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/70 font-semibold capitalize">{(MAP_BLUEPRINTS.maps[m.id]?.pace ?? MAP_FOOTPRINT[m.id]?.pace ?? "balanced")}</span>
+                                {/* Size/pace lives in the filter above; the card
+                                    only carries the biome and the capacity. */}
                                 {m.biome && <span className="rounded px-1.5 py-0.5 font-semibold capitalize" style={{color:m.accentColor,background:`${m.accentColor}20`}}>{displayLabel(m.biome)}</span>}
                                 {/* Capacity follows the map: the largest legal
                                     team size here is what this arena can hold.

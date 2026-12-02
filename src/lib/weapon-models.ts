@@ -938,7 +938,13 @@ export function buildFirstPersonWeapon(
     case "bullpup":{
       const compactButt=id==="rifle_burst" || id==="rifle_hydra";
       const hydra=id==="rifle_hydra";
-      const stem=box(0,.052,rearZ-.035,w*(compactButt?.92:1.05),compactButt?.105:.12,
+      // A bullpup butt sits directly under the eye. Its top line must stay well
+      // below the mechanical sight, otherwise the rear of the gun fills the
+      // sight picture while aiming and hides the target's body. Keep 30 mm of
+      // clearance under the sight axis and grow the butt up to that line.
+      const sightAxis=p.receiver[1]*.47+.038;
+      const buttHeight=Math.min(compactButt?.105:.12,sightAxis-.03);
+      const stem=box(0,buttHeight/2,rearZ-.035,w*(compactButt?.92:1.05),buttHeight,
         hydra?.125:compactButt?.16:.19,bodyMat);
       stem.name="weapon_stock_stem";
       // Reaver BR and Hydra Twin bullpup butts rose into the rear sight

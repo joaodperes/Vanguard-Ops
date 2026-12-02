@@ -1,3 +1,5 @@
+import { crossbowReloadCycleMs } from "./weapon-mechanics";
+
 /**
  * Shared bot reload timing for the offline simulation and authoritative server.
  * Incremental weapons schedule one shell/round at a time; conventional weapons
@@ -62,4 +64,51 @@ export function shouldBotSmartReload(
 ): boolean {
   const lowAmmo = ammoInMag <= Math.max(1, Math.floor(magazineSize * 0.3));
   return lowAmmo && !enemyVisible && skill > 0.4 && canReload && randomRoll < 0.02;
+}
+
+/** Authoritative reload window for a player-initiated reload.
+ *
+ * A crossbow is NOT a magazine reload: it re-nocks, and a retrieved bolt makes
+ * that nock much quicker. The client animates crossbowReloadCycleMs and fires
+ * the instant that animation ends, so the server must time the same window —
+ * arming the plain magazine reload kept the trigger locked for whole seconds
+ * after the client had already loosed, and every follow-up bolt was dropped in
+ * silence (the bolt visibly left the crossbow and dealt no damage).
+ */
+export interface PlayerReloadWindowInput {
+  /** Effective magazine reload time in seconds (computeEffectiveStats().reloadTime). */
+  reloadSeconds: number;
+  /** Crossbow only: the quicker nock funded by a reclaimed bolt. */
+  quickReloadSeconds?: number;
+  bolt?: boolean;
+  boltCharges?: number;
+  modifiers?: WeaponReloadModifiers;
+}
+
+export interface PlayerReloadWindow {
+  /** Milliseconds the reload/nock window lasts. */
+  ms: number;
+  /** True when a retrieved bolt funded the quick nock. */
+  reclaimed: boolean;
+  /** Bolt charges left once this reload has spent one. */
+  chargesLeft: number;
+}
+
+export function playerReloadWindowMs(input: PlayerReloadWindowInput): PlayerReloadWindow {
+  const modifiers = input.modifiers ?? {};
+  const charges = Number.isFinite(input.boltCharges)
+    ? Math.max(0, Math.floor(input.boltCharges as number)) : 0;
+  const reclaimed = !!input.bolt && charges > 0;
+  const baseSeconds = input.bolt
+    ? crossbowReloadCycleMs(
+        input.reloadSeconds,
+        input.quickReloadSeconds ?? input.reloadSeconds,
+        reclaimed,
+      ) / 1000
+    : input.reloadSeconds;
+  return {
+    ms: weaponReloadDurationMs(baseSeconds, modifiers),
+    reclaimed,
+    chargesLeft: reclaimed ? charges - 1 : charges,
+  };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { resolveRespawnState, respawnDelayForMode } from "../src/lib/respawn-rules";
+import { canRequestRespawn, resolveRespawnPromptState, resolveRespawnState, respawnDelayForMode } from "../src/lib/respawn-rules";
 
 describe("shared respawn policy", () => {
   test("uses standard respawn delay for ordinary modes", () => {
@@ -42,5 +42,35 @@ describe("shared fresh-life transition", () => {
     expect(resolveRespawnState({
       position: [1, 0, 1], maxHealth: 125, now: Number.NaN,
     }).spawnProtectedUntil).toBe(0);
+  });
+
+  test("the death screen waits for a click instead of reviving automatically", () => {
+    // Timer still running: countdown, and a click is ignored.
+    const waiting = resolveRespawnPromptState({ alive: false, respawnAt: 4000, now: 1500 });
+    expect(waiting).toBe("waiting");
+    expect(canRequestRespawn(waiting)).toBe(false);
+    // Timer elapsed: prompt up, click honoured.
+    const ready = resolveRespawnPromptState({ alive: false, respawnAt: 4000, now: 4000 });
+    expect(ready).toBe("ready");
+    expect(canRequestRespawn(ready)).toBe(true);
+    // And the prompt stays up however long the player takes.
+    expect(resolveRespawnPromptState({ alive: false, respawnAt: 4000, now: 60_000 })).toBe("ready");
+  });
+
+  test("alive players and elimination-only modes never get a prompt", () => {
+    expect(resolveRespawnPromptState({ alive: true, respawnAt: 0, now: 9000 })).toBe("alive");
+    expect(canRequestRespawn("alive")).toBe(false);
+    // Search & Destroy waits for the next round; Survival's overlay has no
+    // death timer at all (reinforcements arrive on their own).
+    for (const mode of ["searchdestroy", "survival"]) {
+      expect({ mode, state: resolveRespawnPromptState({
+        alive: false, respawnAt: 9000, now: 60_000, eliminationOnly: true,
+      }) }).toEqual({ mode, state: "waiting" });
+    }
+  });
+
+  test("a death with no armed timer shows the countdown, not the prompt", () => {
+    expect(resolveRespawnPromptState({ alive: false, respawnAt: 0, now: 10_000 })).toBe("waiting");
+    expect(resolveRespawnPromptState({ alive: false, respawnAt: Number.NaN, now: Number.NaN })).toBe("waiting");
   });
 });

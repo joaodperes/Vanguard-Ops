@@ -417,22 +417,35 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
     if(cursor<w/2-.01)put((cursor+w/2)/2,h/2,d/2,(w/2-cursor)/2,h/2,wall);
 
     if(interiorStairs){
-      // Square roof hatch: no ceiling slab overlaps the stair exit.
-      const hatchZ=-d/2+3.8,hatchW=4.2,hatchD=4.2;
-      const ax=hatchX-hatchW/2,bx=hatchX+hatchW/2;
-      const az=hatchZ-hatchD/2,bz=hatchZ+hatchD/2;
-      put((-w/2+ax)/2,h+.16,0,(ax+w/2)/2,.16,d/2,"platform");
-      put((bx+w/2)/2,h+.16,0,(w/2-bx)/2,.16,d/2,"platform");
-      put((ax+bx)/2,h+.16,(-d/2+az)/2,(bx-ax)/2,.16,(az+d/2)/2,"platform");
-      put((ax+bx)/2,h+.16,(bz+d/2)/2,(bx-ax)/2,.16,(d/2-bz)/2,"platform");
-      const count=Math.ceil(h/.39),stairRise=h+.32,tread=(d-hatchD)/count;
+      // The stairwell opening is cut from the flight itself. A fixed square
+      // hatch used to leave roof slab hanging over the last steps: the player
+      // then walked into its underside and could never climb out onto the roof.
+      const count=Math.ceil(h/.39),stairRise=h+.32;
       const crest=-d/2+3.6;
+      const runLength=d-4.6,tread=runLength/count;
+      // The well has to be as long as the stretch of flight that would otherwise
+      // pass under the roof with less than a player's height of headroom.
+      const slope=stairRise/Math.max(.01,runLength);
+      const wellRun=Math.min(runLength,(1.8+.32)/slope+tread);
+      const wellZ0=crest-.7,wellZ1=crest+wellRun;
+      const ax=hatchX-1.35,bx=hatchX+1.35;
+      const az=Math.max(-d/2,wellZ0),bz=Math.min(d/2,wellZ1);
+      const slab=(x0:number,x1:number,z0:number,z1:number)=>{
+        const hx=(x1-x0)/2,hz=(z1-z0)/2;
+        if(hx<=.02||hz<=.02)return;
+        put((x0+x1)/2,h+.16,(z0+z1)/2,hx,.16,hz,"platform");
+      };
+      slab(-w/2,ax,-d/2,d/2);
+      slab(bx,w/2,-d/2,d/2);
+      slab(ax,bx,-d/2,az);
+      slab(ax,bx,bz,d/2);
       for(let i=0;i<count;i++){
         const height=stairRise*(i+1)/count,z=crest+(count-1-i)*tread;
         put(hatchX,height/2,z,1.15,height/2+.001,tread/2+.015,"stair");
       }
-      const landingOffset=Math.max(1.2,tread/2+.65);
-      put(hatchX,h+.16,crest+landingOffset,1.8,.16,.6,"platform");
+      // Small bridge from the top of the flight across the well to the roof.
+      const landingOffset=Math.max(1.15,tread/2+.65);
+      put(hatchX,h+.16,crest+landingOffset,1.3,.16,Math.min(.55,(bz-crest)/2-.05),"platform");
     }else{
       // Sealed roof: no hatch, hidden stairs or fake fire-escape access.
       put(0,h+.16,0,w/2,.16,d/2,"platform");
@@ -448,7 +461,12 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
       const height=h*(i+1)/count,z=crest+(count-1-i)*tread;
       put(stairX,height/2,z,1.25,height/2+.001,tread/2+.015,"stair");
     }
-    put(side*(w/2+.95),h+.16,crest,1.45,.16,1.5,"platform");
+    // The landing bridge sits at roof level and must not hang over the treads
+    // that lead up to it: a slab centred on the crest leaves 0.75 m of headroom
+    // over the last steps, so the player walks into its underside and can never
+    // climb out. Push it off the crest, towards the roof, to clear the flight.
+    const landingHalf=1.5;
+    put(side*(w/2+.95),h+.16,crest-landingHalf+.35,1.45,.16,landingHalf,"platform");
 
     // Timber parapets protect the roof perimeter, with one opening at the
     // external stair landing. Their ballistic IDs replicate destruction online.
