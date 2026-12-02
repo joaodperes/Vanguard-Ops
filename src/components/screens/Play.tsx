@@ -613,11 +613,10 @@ export function Play() {
                                 <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/70 font-semibold capitalize">{(MAP_BLUEPRINTS.maps[m.id]?.pace ?? MAP_FOOTPRINT[m.id]?.pace ?? "balanced")}</span>
                                 {m.biome && <span className="rounded px-1.5 py-0.5 font-semibold capitalize" style={{color:m.accentColor,background:`${m.accentColor}20`}}>{displayLabel(m.biome)}</span>}
                                 {/* Capacity follows the map: the largest legal
-                                    team size here is what this arena can hold,
-                                    and the suggestion beside the size picker
-                                    is derived from the same table. */}
+                                    team size here is what this arena can hold.
+                                    This chip is the only player-count label the
+                                    grid carries — no suggested-size duplicates. */}
                                 {roomConfig.mode !== "survival" && <span className="rounded px-1.5 py-0.5 font-semibold text-amber-200 bg-amber-400/15">{roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)!*2} players` : `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)}v${teamSizesForMap(m.id,roomConfig.mode).at(-1)}`}</span>}
-                                {roomConfig.mode !== "survival" && <span className="rounded px-1.5 py-0.5 text-white/45">Suggested {(()=>{const t=recommendedTeamSize(m.id,roomConfig.mode);return roomConfig.mode==="ffa"||roomConfig.mode==="gungame"?`${t*2}`:`${t}v${t}`;})()}</span>}
                               </div>
                             </div>
                           </div>
