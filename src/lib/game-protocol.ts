@@ -64,13 +64,31 @@ export function teamSizesForMap(mapId: MapId | string, mode: GameMode = "tdm"): 
   if (mapId === "forest_warfare") return [5,7,9];
   return [3,5,7];
 }
+/** A recommendation is a *derived* value, never a hand-written one: a lobby that
+ * silently recommends 5 a side on an arena that hosts 12 is a data bug waiting
+ * to be re-typed every time a footprint changes. The recommended size is the
+ * largest legal size that still keeps the arena roomy — sixty percent of the
+ * biggest lobby the map and mode support — so it tracks capacity automatically
+ * (Whiteout Depot 12v12 now recommends 7v7, Afterlight's 24 a side still 9v9). */
+/** Two thirds of the arena's legal capacity: roomy enough to breathe, busy
+ *  enough to find a fight without crossing the whole map. */
+export const RECOMMENDED_CAPACITY_SHARE = 2 / 3;
 export function recommendedTeamSize(mapId: MapId | string, mode: GameMode = "tdm"): TeamSize {
-  if(mode==="searchdestroy"||mode==="hardpoint"||mode==="frontier")return 5;
-  if(mapId==="bunker")return 3;
-  // 9 per side = 18 operatives in both day and night Afterlight editions.
-  if(isAfterlightCityMap(mapId))return 9;
-  if(mapId==="floodgate"||mapId==="compound"||mapId==="skybridge"||mapId==="emberhold")return 7;
-  return 5;
+  const sizes = teamSizesForMap(mapId, mode);
+  if (!sizes.length) return 5;
+  // Objective modes are authored around five a side; the geometry cannot scale.
+  if (mode === "searchdestroy" || mode === "hardpoint") return 5;
+  // The legal sizes per arena are sparse (5, 7, 9, 16, 20, 24), so recommend the
+  // legal lobby closest to the comfort share of the arena's capacity. Ties go to
+  // the larger lobby: an empty arena is worse than a busy one.
+  const target = sizes[sizes.length - 1] * RECOMMENDED_CAPACITY_SHARE;
+  let best = sizes[0];
+  for (const size of sizes) {
+    const better = Math.abs(size - target) < Math.abs(best - target) - 1e-9 ||
+      (Math.abs(size - target) <= Math.abs(best - target) + 1e-9 && size > best);
+    if (better) best = size;
+  }
+  return best;
 }
 export function teamSizeAllowed(mapId: MapId | string, teamSize: number, mode: GameMode = "tdm"): teamSize is TeamSize {
   return teamSizesForMap(mapId,mode).some(size => size === teamSize);
@@ -1382,7 +1400,17 @@ for (const [id, blueprint] of Object.entries(MAP_BLUEPRINTS.maps)) {
 export type GunGameAttachmentKits = Record<string, {
   sight: string | null; barrel: string | null; grip: string | null; magazine: string | null;
 }>;
-export const MAP_LIST: MapDef[] = Object.values(MAPS);
+/** Afterlight City ships once. Day and Night are a room setting
+ * (RoomSummary.timeOfDay), so the neon edition is the *same geometry* with a
+ * different default atmosphere — an alias, not a second map in the picker. */
+export const MAP_EDITION_ALIASES: Readonly<Record<string, MapId>> = { arena_neon: "terminal" };
+/** Resolve any stored/legacy map id to the arena that represents it. */
+export function canonicalMapId(id: MapId | string): MapId {
+  return (MAP_EDITION_ALIASES[id] ?? id) as MapId;
+}
+/** The rotation players choose from: one entry per arena. */
+export const MAP_LIST: MapDef[] = Object.values(MAPS)
+  .filter(map => !(map.id in MAP_EDITION_ALIASES));
 export const CTF_MAP_IDS: readonly MapId[] = MAP_LIST.filter(m=>supportsMapMode(m,"ctf")).map(m=>m.id).sort((a,b)=>{
   const priority=["forest_warfare","orbital_nexus","floodgate","compound","skybridge","whiteout_depot"];
   const rank=(id:string)=>{const i=priority.indexOf(id);return i<0?priority.length:i;};

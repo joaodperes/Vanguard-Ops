@@ -90,6 +90,28 @@ export function gunGameMeleeShortcutWeapon(
  * Only attachment slots the weapon really supports are filled, and every id is
  * re-validated through compatibleAttachments before it is used.
  */
+/**
+ * Hardware that must never appear on a Gun Game tier.
+ *
+ * Every tier is a gun you have to be able to *keep shooting*: if a kit turns the
+ * tier weapon into a one-shot dead end, that player is stuck on that tier until
+ * someone kills them. Heavy Arrows is exactly that case — it disables
+ * conventional reloading and expects you to walk over and reclaim fired arrows,
+ * which a shared Gun Game tier cannot rely on. The launcher/hyperburst swaps are
+ * excluded for the same reason: they quietly change what the tier *is*.
+ */
+export const GUN_GAME_EXCLUDED_ATTACHMENTS: ReadonlySet<string> = new Set([
+  "barrel_mgl_falcon", "barrel_smoke_launcher", "barrel_hyperburst",
+  "barrel_flash_breacher", "grip_overdrive", "grip_fan_hammer", "grip_akimbo",
+  "mag_bolt_heavy",
+]);
+
+/** Attachments a Gun Game tier may roll for one weapon + slot. */
+export function gunGameAttachmentPool(weaponId: string, slot: "sight" | "barrel" | "grip" | "magazine"): string[] {
+  return compatibleAttachments(weaponId, slot)
+    .filter(optionId => !GUN_GAME_EXCLUDED_ATTACHMENTS.has(optionId));
+}
+
 export function buildGunGameAttachments(
   weaponIds: readonly string[],
   random: () => number = Math.random,
@@ -99,14 +121,9 @@ export function buildGunGameAttachments(
     const weapon = WEAPONS.find(w => w.id === id);
     if (!weapon || weapon.wonder || weapon.category === "melee") continue;
     const pick = (slot: "sight" | "barrel" | "grip" | "magazine") => {
-      const options = compatibleAttachments(id, slot);
-      // Game-ending conversion hardware stays out of Gun Game: a Launcher or
-      // Hyperburst swap would silently change which tier the gun belongs to.
-      const filtered = options.filter(optionId =>
-        optionId !== "barrel_mgl_falcon" && optionId !== "barrel_smoke_launcher" &&
-        optionId !== "barrel_hyperburst" && optionId !== "grip_overdrive" &&
-        optionId !== "grip_fan_hammer" && optionId !== "grip_akimbo" &&
-        optionId !== "barrel_flash_breacher");
+      // Game-ending conversion hardware and dead-end magazines stay out of Gun
+      // Game (see GUN_GAME_EXCLUDED_ATTACHMENTS).
+      const filtered = gunGameAttachmentPool(id, slot);
       return filtered.length ? sample(filtered, random) : null;
     };
     kit[id] = { sight: pick("sight"), barrel: pick("barrel"), grip: pick("grip"), magazine: pick("magazine") };

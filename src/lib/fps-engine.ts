@@ -85,6 +85,7 @@ import type { MaterialCoverImpact, GunGameAttachmentKits } from "./game-protocol
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
 import { meleeSwingPose } from "./melee-styles";
 import { adsClearance } from "./viewmodel-clearance";
+import { sightRiserHeight } from "./viewmodel-sight-clearance";
 import { decayViewmodelKick, viewmodelKickPerShot } from "./viewmodel-motion";
 import { buildMeleeWeaponParts } from "./melee-model";
 import { automaticBloom } from "./automatic-spread";
@@ -4539,9 +4540,12 @@ export class FPSEngine {
         rearBase.position.y=-.009;
         scopeGroup.add(rearBase);
       }
+      // The optic sits on its rail *plus* whatever riser the weapon body needs,
+      // so a bulky receiver can never reach into the sight picture (see
+      // sightRiserHeight: the same value also lowers the model when aiming).
       const mountHeight = adsClearance(
         wDef, st, WEAPON_VISUALS[this.weaponId]?.receiver?.[1] ?? .18,
-      ).sightMountY;
+      ).sightMountY + sightRiserHeight(wid, st);
       const bastionIron=wid==="pistol_bastion" && st==="iron";
       // This rear U-notch rests directly on the machined topstrap. A .09 Z
       // offset previously placed it behind the frame, floating in midair.
@@ -5198,9 +5202,13 @@ export class FPSEngine {
     // its separately authored rear-sight coordinate.
     const sightMountHeight=adsClearance(wDef,this.sightDef.type,
       WEAPON_VISUALS[visualWeaponId]?.receiver?.[1] ?? .18).sightMountY*this.vmScale;
+    // Alignment uses the *risen* axis: raising the sight rather than shrinking
+    // the gun is what keeps the body out of the picture, because the whole rigid
+    // model then sits that much lower under the eye.
+    const sightRiser=sightRiserHeight(visualWeaponId,this.sightDef.type)*this.vmScale;
     const sightCenterHeight=visualWeaponId==="pistol_bastion" && this.sightDef.type==="iron"
       ? BASTION_REAR_SIGHT.y*this.vmScale
-      : sightMountHeight+(this.sightDef.type==="iron" ? .013*this.vmScale : 0);
+      : sightMountHeight+sightRiser+(this.sightDef.type==="iron" ? .013*this.vmScale : 0);
     const adsBodyY=this.sightMesh ? -sightCenterHeight : clearance.bodyY;
     const adsTarget = isMagnifiedSight || isSniperScoped
       ? { x: 0, y: adsBodyY, z: -.24 }
