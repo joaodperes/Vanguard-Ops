@@ -33,6 +33,19 @@ export function equipmentAvailable(id: string | null | undefined, level: number)
 }
 export const EQUIPMENT_STORAGE_KEY = "vanguard_equipment";
 export const DEFAULT_EQUIPMENT: EquipmentId = "frag";
+/** Tactical stock carried over when a queued kit changes the tactical item.
+ *
+ *  Stock refills on respawn, never on a swap, and the rule must be identical on
+ *  both sides of the wire: the client used to reset the counter to the new
+ *  item's charges while the server kept the old count, so the HUD promised a
+ *  grenade the server had already spent. One press then cost the predicted
+ *  charge and the authoritative one at once — both charges gone, nothing thrown.
+ *  A swap keeps what is left, capped by the new item's capacity. */
+export function tacticalSupplyAfterKitChange(nextId: string | null | undefined, currentCharges: number): number {
+  const cap = equipmentById(nextId).charges;
+  return Math.max(0, Math.min(cap, Math.floor(currentCharges)));
+}
+
 export function equipmentById(id: string | null | undefined): EquipmentDef {
   return EQUIPMENT.find(e => e.id === id) ?? EQUIPMENT[0];
 }

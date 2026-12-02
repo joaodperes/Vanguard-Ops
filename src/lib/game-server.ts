@@ -31,7 +31,7 @@ import { roomMapCandidates, roomTeamSizeForMap, winningRoomMap } from "./room-fl
 import { recommendedTeamSize, type RoomStatus, isValidKillConfirmedTagLifetimeMs, killConfirmedTagExpiresAt } from "./game-protocol";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,ORBITAL_RULES_VERSION,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,orbitalPulseTargets,orbitalReaperEquipped,ORBITAL_REAPER_SPEED_MULTIPLIER} from "./orbital-reactor";
 import { advanceMatchElapsed } from "./match-clock";
-import { createHardpointState, tickHardpoint, hardpointObjectiveContributors, hardpointZonesForMap, createSearchDestroyState, beginNextSearchDestroyRound, tickSearchDestroy, applySearchDestroyAction, dropSearchDestroyBomb, releaseSearchDestroyPlayer, frontierWeaponIdAllowed, frontierReserveAmmo, distributedObjectivePosition, selectSearchDestroyCarrier, searchDestroySitesForMap, SEARCH_DESTROY_RULES, type HardpointState, type SearchDestroyState, type SearchDestroySite } from "./game-mode-rules";
+import { createHardpointState, tickHardpoint, hardpointObjectiveContributors, hardpointZonesForMap, createSearchDestroyState, beginNextSearchDestroyRound, tickSearchDestroy, applySearchDestroyAction, dropSearchDestroyBomb, releaseSearchDestroyPlayer, frontierWeaponIdAllowed, frontierReserveAmmo, distributedObjectivePosition, selectSearchDestroyCarrier, selectSearchDestroyCarrierOrAny, searchDestroySitesForMap, SEARCH_DESTROY_RULES, type HardpointState, type SearchDestroyState, type SearchDestroySite } from "./game-mode-rules";
 import { fullWonderCharges, drainedWonderCharges, tickWonderCharges, spendWonderCharge, spendHellfireFuelOnShot, accelerateWonderCharge, refundWonderCharge, type WonderChargeState } from "./wonder-charge";
 import { frontierLoadoutForPreset, isFrontierLoadoutPresetId } from "./frontier-loadouts";
 import { selectSmartTarget, selectSmartTargets, SMART_MAX_TAGS, SMART_TAG_MS, HELLFIRE_FUEL_STEP_MS, inFlameCone, sludgeMovementFactor } from "./wonder-tech";
@@ -46,7 +46,7 @@ import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineIn
 // ============================================================================
 import { canHearGunshot, friendlyOnRadar, radarExpiresAt, radarDurationMs } from "./radar";
 import { normalizeTimeOfDay, timeOfDayBotVisionMultiplier } from "./time-of-day";
-import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT } from "./equipment";
+import { equipmentById, tacticalSupplyAfterKitChange, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT } from "./equipment";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, flashFacingExposure, taserMovementJitter, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
 import { botTacticalForArchetype, survivalBotTactical, botTacticalCanUse, planBotTacticalThrow } from "./bot-tactical";
 import { tacticalGrenadePath } from "./tactical-grenades";
@@ -978,7 +978,7 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
     }
     // Resolve after bot fill: an attacker-side bot can carry the bomb when
     // the human player is on defence or no human attacker is present.
-    const carrier=selectSearchDestroyCarrier(actors as import("./game-mode-rules").ModeCombatant[],"red");
+    const carrier=selectSearchDestroyCarrierOrAny(actors as import("./game-mode-rules").ModeCombatant[],"red");
     room.searchDestroyState=carrier
       ? createSearchDestroyState(room.startTime,carrier.id,carrier.pos,room.config.searchDestroyRoundTimeSeconds??120,room.config.searchDestroyRoundsToWin??6)
       : undefined;
@@ -2475,7 +2475,19 @@ function applyQueuedLoadout(room: Room, p: PlayerNet) {
   const queued = room.pendingLoadouts.get(p.id);
   if (!queued || p.isBot) return;
   room.pendingLoadouts.delete(p.id);
+  const previousEquipment = room.loadouts.get(p.id)?.equipmentId;
   room.loadouts.set(p.id, queued);
+  // A swap carries the remaining tactical stock over, capped by the new item —
+  // the exact rule the client predicts with (equipment.ts). Resetting here or
+  // leaving the old count untouched is what desynced a single throw into
+  // spending both charges while nothing left the hand.
+  if (previousEquipment !== queued.equipmentId) {
+    const remaining = room.equipmentCharges.get(p.id);
+    room.equipmentCharges.set(p.id, tacticalSupplyAfterKitChange(
+      queued.equipmentId, remaining ?? equipmentById(previousEquipment).charges));
+    room.equipmentRechargeAt.set(p.id, 0);
+    syncServerTactical(room, p.id);
+  }
   p.weaponId = queued.emptyPrimary?(queued.secondaryWeaponId??"pistol_side"):queued.weaponId;
   if(room.mode==="frontier"){
     room.frontierAmmoRemaining??=new Map();
@@ -3317,6 +3329,7 @@ function tickRoomSimulation(room: Room) {
     room.config.hardpointProgress=Math.max(result.state.objectiveMs.red,result.state.objectiveMs.blue);
     if(room.config.scoreLimit>0&&(result.state.scores.red>=room.config.scoreLimit||result.state.scores.blue>=room.config.scoreLimit)){endMatch(room,"other",result.state.scores.red===result.state.scores.blue?undefined:result.state.scores.red>result.state.scores.blue?"red":"blue");return;}
   }
+  if(room.mode==="searchdestroy"&&room.preMatchCountdown<=0)ensureSearchDestroyState(room,now);
   if(room.mode==="searchdestroy"&&room.preMatchCountdown<=0&&room.searchDestroyState){
     const state=room.searchDestroyState;
     if(state.phase==="round_end"&&now>=state.roundEndUntil){
@@ -3367,6 +3380,19 @@ function tickRoomSimulation(room: Room) {
 }
 
 /** Manage planted recall anchors, decoy signal, and physical drops at 20 Hz. */
+/** A search & destroy room must never run without round state. Rooms that lost
+ *  it (recovered state, a carrier-less start, a late mode switch) kept ticking
+ *  with no fuse, no plant prompt and no win condition, which is exactly "the
+ *  timer and the prompt are gone". Rebuild it from the living roster. */
+function ensureSearchDestroyState(room:Room,now:number):void{
+  if(room.mode!=="searchdestroy"||room.searchDestroyState)return;
+  const actors=allCombatants(room);
+  const carrier=selectSearchDestroyCarrierOrAny(actors as import("./game-mode-rules").ModeCombatant[],"red");
+  if(!carrier)return;
+  room.searchDestroyState=createSearchDestroyState(now,carrier.id,carrier.pos,
+    room.config.searchDestroyRoundTimeSeconds??120,room.config.searchDestroyRoundsToWin??6);
+}
+
 function tickWonderExpansion(room:Room,now:number):void{
   for(const [id,anchor] of room.chronoAnchors)if(anchor.expiresAt<=now)room.chronoAnchors.delete(id);
   for(const [id,decoy] of room.phantomDecoys){

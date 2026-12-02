@@ -100,6 +100,17 @@ export function selectSearchDestroyCarrier<T extends ModeCombatant & { isBot?: b
   return attackers.find(player => !player.isBot) ?? attackers[0];
 }
 
+/** Bomb carrier with a hard fallback. A round with no carrier has no fuse, no
+ *  plant prompt and no way to be won — the client then renders nothing but an
+ *  empty objective bar — so a search & destroy round must always have one:
+ *  living attacker human, else living attacker bot, else any living actor. */
+export function selectSearchDestroyCarrierOrAny<T extends ModeCombatant & { isBot?: boolean }>(
+  combatants: readonly T[], attackerTeam: ModeTeam,
+): T | undefined {
+  return selectSearchDestroyCarrier(combatants, attackerTeam) ??
+    combatants.find(c => c.alive) ?? combatants[0];
+}
+
 export function createSearchDestroyState(now: number, carrierId: string, carrierPos: ModeVec3, roundSeconds: number = SEARCH_DESTROY_RULES.roundSeconds, roundsToWin: number = SEARCH_DESTROY_RULES.roundsToWin): SearchDestroyState {
   const wins=Math.max(1,Math.min(9,Math.floor(roundsToWin)));
   const seconds=Math.max(30,Math.min(600,Math.floor(roundSeconds)));

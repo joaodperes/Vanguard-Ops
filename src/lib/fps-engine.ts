@@ -64,7 +64,7 @@ import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDB
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
-import { equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER, type EquipmentId } from "@/lib/equipment";
+import { equipmentById, tacticalSupplyAfterKitChange, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER, type EquipmentId } from "@/lib/equipment";
 import { equipmentSoundFor, equipmentSoundVolume, type EquipmentAudioPhase } from "@/lib/equipment-audio";
 import { tacticalProjectileVisual } from "@/lib/tactical-projectile-visuals";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, taserMovementJitter, flashFacingExposure, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, flashAudioGain, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
@@ -5938,7 +5938,11 @@ export class FPSEngine {
     this.ammoInMag = next.emptyPrimary ? this.secondaryAmmoInMag : this.primaryAmmoInMag;
     this.aiming = false; this.adsProgress = 0; this.manualAiming = false;
     this.reloading = false; this.equipmentAction = null;
-    this.equipmentCharges = equipmentById(next.equipmentId).charges;
+    // A swap carries the remaining stock over (equipment.ts owns the rule); the
+    // respawn path is what refills it, so the prediction can never promise a
+    // charge the server has already spent — that desync cost a player both
+    // charges on a single throw that then never happened.
+    this.equipmentCharges = tacticalSupplyAfterKitChange(next.equipmentId, this.equipmentCharges);
     this.equipmentNextRechargeAt=0;
     this.equipmentLastAt = -10000;
     this.buildViewmodel();
@@ -14145,6 +14149,11 @@ export class FPSEngine {
         c.group.position.y = c.pos[1] + (c.downed ? 0.22 : 0);
         c.group.rotation.z = 0;
         c.group.visible = true;
+        // The S&D spectator camera sits at the watched teammate's eyes, i.e.
+        // inside their helmet. Hide that rig while it is being watched: the head
+        // mesh otherwise fills the whole screen. The sync restores it next frame
+        // once the spectator switches or respawns.
+        if (c.id === this.spectatorTargetId) c.group.visible = false;
         // Name plate, health bar and the team ring on the floor all obey one
         // rule (combatant-markers.ts): smoke hides every world marker. The ring
         // used to punch straight through a cloud because smoke writes no depth,
