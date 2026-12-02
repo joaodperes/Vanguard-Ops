@@ -11,6 +11,7 @@ import { TACTICAL_COVER, OUTER_SPAWNS } from "./map-tactics";
 import type { SurvivalTier } from "./survival";
 import type { SurvivalUpgradeId, SurvivalUpgradeOffer, SurvivalUpgradeRanks } from "./survival-upgrades";
 import { applyMapFootprint } from "./map-footprint";
+import { balanceSpawnPools } from "./spawn-layout";
 import { MAP_BLUEPRINTS, type MapBlueprint } from "./map-blueprints";
 import type { MapVisualTheme } from "./map-visuals";
 import { FOREST_SPAWNS, FOREST_WARFARE_COVER, FOREST_REGIONS, FOREST_HALF_EXTENT } from "./forest-warfare";
@@ -19,6 +20,11 @@ import type { CtfFlags } from "./ctf-rules";
 export type Vec3 = [number, number, number];
 export type GameMode = "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
 export type MapId = "compound" | "skybridge" | "bunker" | "shipyard" | "terminal" | "arena_neon" | "forest_warfare" | "orbital_nexus" | "floodgate" | "whiteout_depot" | "emberhold" | "dustwater";
+
+// Player capsule, used by movement, hitboxes and spawn legality. Declared before
+// the map compiler because spawn balancing validates anchors while MAPS builds.
+export const PLAYER_RADIUS = 0.45;
+export const PLAYER_HEIGHT = 1.8;
 
 // ---- Room lobby system -------------------------------------------------------
 // Per-team player count options for the "Create a Room" flow. 20 and 24 exist
@@ -1324,8 +1330,11 @@ const BASE_MAPS: Record<MapId, MapDef> = {
   },
 };
 
-/** Expose fully scaled layouts consistently to solo and multiplayer clients. */
-export const MAPS: Record<string, MapDef> = {
+/** Expose fully scaled layouts consistently to solo and multiplayer clients.
+ * The compiled geometry then passes through the spawn balancer, which keeps the
+ * FFA pool evenly spread and makes the team pools exact mirrors of each other:
+ * see spawn-layout.ts for why those are two different problems. */
+const COMPILED_MAPS: Record<string, MapDef> = {
   whiteout_depot: applyMapFootprint(BASE_MAPS.whiteout_depot),
   orbital_nexus: applyMapFootprint(BASE_MAPS.orbital_nexus),
   forest_warfare: applyMapFootprint(BASE_MAPS.forest_warfare),
@@ -1344,6 +1353,20 @@ export const MAPS: Record<string, MapDef> = {
   arena_neon: applyMapFootprint(BASE_MAPS.arena_neon),
   floodgate: applyMapFootprint(BASE_MAPS.floodgate),
 };
+function withBalancedSpawns(id: string, map: MapDef): MapDef {
+  const { ffa, red, blue } = balanceSpawnPools({
+    spawns: map.spawns, objectives: map.objectives ?? [],
+    regions: map.regions ?? [], cover: map.cover, props: map.props, environment: map.environment,
+    // One FFA anchor per player the mode hosts; one team anchor per player on
+    // the largest legal side. The lobby can never offer more than these catch.
+    ffaCount: teamSizesForMap(id, "ffa").at(-1)! * 2,
+    teamCount: teamSizesForMap(id, "tdm").at(-1)!,
+  });
+  return { ...map, spawns: { ffa, red, blue } };
+}
+export const MAPS: Record<string, MapDef> = Object.fromEntries(
+  Object.entries(COMPILED_MAPS).map(([id, map]) => [id, withBalancedSpawns(id, map)]),
+);
 // Any additional JSON blueprint becomes a selectable map automatically. The
 // template chooses a tested 3D theme/core; the new blueprint owns its regions,
 // battle spaces, geometry and spawns. Rebuild/restart to publish editor exports.
@@ -1351,7 +1374,7 @@ for (const [id, blueprint] of Object.entries(MAP_BLUEPRINTS.maps)) {
   if (id in MAPS) continue;
   const template = blueprint.templateMapId && blueprint.templateMapId in BASE_MAPS
     ? blueprint.templateMapId as MapId : "compound";
-  MAPS[id] = applyMapFootprint({...BASE_MAPS[template], id:id as MapId});
+  MAPS[id] = withBalancedSpawns(id, applyMapFootprint({...BASE_MAPS[template], id:id as MapId}));
 }
 
 /** One shared attachment set per Gun Game weapon, resolved at match start so
@@ -1895,6 +1918,4 @@ export function rayCapsule(origin: Vec3, dir: Vec3, center: Vec3, radius: number
   return candidates[0];
 }
 
-export const PLAYER_RADIUS = 0.45;
-export const PLAYER_HEIGHT = 1.8;
 export const EYE_HEIGHT = 1.6;
