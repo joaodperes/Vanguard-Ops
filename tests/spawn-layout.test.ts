@@ -100,6 +100,18 @@ describe("spawn pools are built per mode family", () => {
     }
   });
 
+  test("allies never share a spawn tile", () => {
+    for (const map of MAP_LIST) {
+      const compiled = getMap(map.id, "tdm");
+      for (const side of ["red", "blue"] as const) {
+        const pool = compiled.spawns[side] as Pt[];
+        const pairs = pool.flatMap((p, i) => pool.slice(i + 1).map(q => flat(p, q)));
+        // Two allies on the same tile is a spawn kill waiting to happen.
+        expect({ map: map.id, side, minPair: Math.min(...pairs) >= 5.5 }).toEqual({ map: map.id, side, minPair: true });
+      }
+    }
+  });
+
   test("both sides are equally far from the objective", () => {
     for (const map of MAP_LIST) {
       const compiled = getMap(map.id, "tdm");

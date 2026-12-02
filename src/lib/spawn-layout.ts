@@ -45,6 +45,8 @@ const GRID_STEP = 2.5;
 const FFA_GRID_STEP = 4;
 /** Districts smaller than this are rear pockets, not places to start a match. */
 export const MIN_FFA_REGION_AREA = 600;
+/** Allies may not start closer than this to each other in their own rear. */
+const MIN_TEAM_SPACING = 8;
 
 /** Corner-point spatial index so legality checks stay cheap on the 100k m2 maps. */
 class CoverGrid {
@@ -222,16 +224,23 @@ function pruneToCompactCluster(points: Vec3[], base: Vec3, limit: number): Vec3[
   const first = remaining.reduce((a, b) => (flat(a, base) <= flat(b, base) ? a : b));
   const kept: Vec3[] = [first];
   remaining.splice(remaining.indexOf(first), 1);
-  while (kept.length < limit && remaining.length) {
-    let bestIndex = 0, bestScore = -Infinity;
+  const addBest = (minSpacing: number): boolean => {
+    let bestIndex = -1, bestScore = -Infinity;
     for (let i = 0; i < remaining.length; i++) {
       const spread = Math.min(...kept.map(k => flat(k, remaining[i])));
-      const score = spread - 0.35 * flat(remaining[i], base);
+      if (spread < minSpacing) continue;
+      const score = spread - 0.5 * flat(remaining[i], base);
       if (score > bestScore) { bestScore = score; bestIndex = i; }
     }
+    if (bestIndex < 0) return false;
     kept.push(remaining[bestIndex]);
     remaining.splice(bestIndex, 1);
-  }
+    return true;
+  };
+  // Two allies on the same tile is worse than a slightly longer walk home, so
+  // spacing is a floor first; only a map too cramped for it relaxes the floor.
+  while (kept.length < limit && addBest(MIN_TEAM_SPACING)) { /* spaced */ }
+  while (kept.length < limit && addBest(0)) { /* map is too tight for the floor */ }
   return kept;
 }
 
