@@ -7,6 +7,7 @@ import {MAP_DOCUMENTS} from "./map-documents";
 import type { CoverBox, MapTheme, Vec3 } from "./game-protocol";
 import type { MapBlueprint } from "./map-blueprints";
 import { insideRegions, featureBoxes, type MapFeature } from "./map-blueprints";
+import { stairWellSpan } from "./stair-design";
 import {castleSceneryBoxes,isCastlePropKind} from "./castle-scenery";
 
 import type {MapProp,MapVisualTheme,PropKind,SurfacePattern,SurfaceSlot,SurfaceRecipe} from "./map-theme-contract";
@@ -340,11 +341,17 @@ export function cityInteriorFixtures(p:MapProp):CityFixture[]{
 /** Roof openings are only legal when the interior has a reliably climbable
  * stair flight. Narrow/steep structures use an intact roof and exterior
  * fire escape instead of exposing a fatal, unreachable hatch. */
+/** Run reserved for the front wall, the entrance and the well edge inside a
+ *  city block: the flight spans the rest of the building's depth. */
+const CITY_STAIR_RUN_INSET=4.6;
+
 export function cityHasUsableInteriorStairs(p:MapProp):boolean{
   if(p.roofAccess===false||p.shape==="round")return false;
   const odd=(((p.turns??0)%4)+4)%4%2===1;
   const w=odd?(p.d??20):(p.w??20),d=odd?(p.w??20):(p.d??20),h=p.h??6.4;
-  const tread=(d-5.2)/Math.ceil(h/.39);
+  // Same flight the builder will lay out: a tread narrower than the design
+  // minimum is not a staircase, it is a ramp with delusions.
+  const tread=(d-CITY_STAIR_RUN_INSET)/Math.ceil(h/.39);
   return w>=15.5&&d>=16&&tread>=.55&&h<=7.2;
 }
 /** Collision material is an authored gameplay role, not guessed from a facade
@@ -422,11 +429,11 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
       // then walked into its underside and could never climb out onto the roof.
       const count=Math.ceil(h/.39),stairRise=h+.32;
       const crest=-d/2+3.6;
-      const runLength=d-4.6,tread=runLength/count;
-      // The well has to be as long as the stretch of flight that would otherwise
-      // pass under the roof with less than a player's height of headroom.
-      const slope=stairRise/Math.max(.01,runLength);
-      const wellRun=Math.min(runLength,(1.8+.32)/slope+tread);
+      const runLength=d-CITY_STAIR_RUN_INSET,tread=runLength/count;
+      // Design limit (src/lib/stair-design.ts): the well is sized from the
+      // flight, so no tread ever ends up under the roof without a player's
+      // height of headroom.
+      const wellRun=stairWellSpan({tread,runLength,rise:stairRise,slabThickness:.32}).run;
       const wellZ0=crest-.7,wellZ1=crest+wellRun;
       const ax=hatchX-1.35,bx=hatchX+1.35;
       const az=Math.max(-d/2,wellZ0),bz=Math.min(d/2,wellZ1);

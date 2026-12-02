@@ -11,13 +11,14 @@ import { detectLegacyStairFlights } from "./legacy-stair-flights";
 import { expandCitySpawnPositions } from "./city-spawn-layout";
 
 import {legacyObjectiveMap} from "./map-objectives";
+import { openStairWells } from "./stair-design";
 
 export type MapPace = "compact" | "balanced" | "tactical";
 export const MAP_FOOTPRINT: Record<MapId, { scale: number; pace: MapPace; description: string }> = {
   emberhold: {scale:1,pace:"balanced",description:"A stone keep with four crossings over a lethal lava moat"},
   dustwater: {scale:1,pace:"balanced",description:"A western boomtown with connected interiors, rooftop routes and a water-tower overlook"},
   whiteout_depot: {scale:1,pace:"balanced",description:"Snowbound freight sheds, covered rail platforms and a sheltered service gallery"},
-  floodgate: {scale:1,pace:"tactical",description:"20v20 CTF · covered turbine hall, spillway pressure purges and maintenance-yard flanks"},
+  floodgate: {scale:1,pace:"tactical",description:"16v16 CTF · covered turbine hall, spillway pressure purges and maintenance-yard flanks"},
   orbital_nexus: {scale:1,pace:"balanced",description:"Mirrored flag vaults, reactor deck, jet launch pads and three assault lanes"},
   bunker: {scale:0.72,pace:"compact",description:"Tight vault rooms and rapid circular flanks"},
   shipyard: {scale:0.88,pace:"balanced",description:"Container wharf with stacked freight routes, loading alleys and a climbable crane lookout"},
@@ -78,11 +79,14 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // already provides neighbourhood spawns; retain only its legacy OUTER
   // fallbacks, not the obsolete central arena positions.
   const isAfterlight=base.id==="arena_neon"||base.id==="terminal";
-  const authoredOnly=base.id==="dustwater"||base.id==="shipyard";
+  const fullyAuthored=base.id==="dustwater"||base.id==="shipyard"||base.id==="skybridge";
   const activeLegacySpawns={
-    ffa:authoredOnly?[]:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
-    red:authoredOnly?[]:isAfterlight?scaledBase.spawns.red.slice(-3):scaledBase.spawns.red,
-    blue:authoredOnly?[]:isAfterlight?scaledBase.spawns.blue.slice(-3):scaledBase.spawns.blue,
+    // Dustwater, Breakwater and Ridgefall are fully authored: their obsolete
+    // arena spawns must not clear props around the old coordinate set, which
+    // silently deleted a third of the freight in the container yard.
+    ffa:fullyAuthored?[]:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
+    red:fullyAuthored?[]:isAfterlight?scaledBase.spawns.red.slice(-3):scaledBase.spawns.red,
+    blue:fullyAuthored?[]:isAfterlight?scaledBase.spawns.blue.slice(-3):scaledBase.spawns.blue,
   };
   const allSpawns=[...activeLegacySpawns.ffa,...activeLegacySpawns.red,...activeLegacySpawns.blue,
     ...plan.spawns.ffa,...plan.spawns.red,...plan.spawns.blue];
@@ -106,10 +110,7 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // Preserve the source outer-ring entries as the final entries for diagnostics.
   const addSpawns=(team:"ffa"|"red"|"blue")=>{
     const old=scaledBase.spawns[team], outerLen=team==="ffa"?6:3;
-    // Breakwater is fully authored like Dustwater/Ridgefall: the inherited
-    // arena spawns sat in the middle of the container yard and silently
-    // deleted a third of the freight as "spawn-adjacent" props.
-    if(base.id==="skybridge"||base.id==="dustwater"||base.id==="shipyard")return plan.spawns[team].map(p=>[...p] as Vec3);
+    if(base.id==="skybridge"||base.id==="dustwater")return plan.spawns[team].map(p=>[...p] as Vec3);
     if(isAfterlight)return [...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
     return [...old.slice(0,-outerLen),...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
   };
@@ -163,7 +164,10 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
     size:Math.max(scaledBase.size,Math.ceil(halfExtent)),wallHeight:base.id==="skybridge"?18:Math.max(base.wallHeight,11),
     regions,
     environment:[...legacyEnvironment,...(plan.hazards??[]).map(authoredHazardEnvironment)],
-    cover:fullCover,
+    // Design limit: no compiled map may ship a flight that is capped by a
+    // slab, deck, mezzanine or railing. Builders size their own openings; this
+    // pass also covers hand-authored geometry (see stair-design.ts).
+    cover:openStairWells(fullCover),
     spawns:expandedSpawns,
     props,biome:visuals.biome,surfaces:visuals.surfaces,accentColor:visuals.palette.accent,
     theme:{...paletteToGameTheme(visuals,scaledBase.theme),fogNear:Math.max(35,scaledBase.theme.fogNear),

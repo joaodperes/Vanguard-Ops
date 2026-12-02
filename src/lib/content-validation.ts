@@ -23,6 +23,7 @@ import {
 import { MAP_BLUEPRINTS, validateBlueprint } from "./map-blueprints";
 import {MAP_DOCUMENTS,validateMapDocument} from "./map-documents";
 import {MAPS} from "./game-protocol";
+import {STAIR_HEADROOM_M, findStairBlockages} from "./stair-design";
 import {validateObjectives} from "./map-objectives";
 
 export interface ContentValidationInput {
@@ -177,6 +178,20 @@ export function validateGameContent(overrides: ContentValidationInput = {}): str
   }
   for(const [mapId,map] of Object.entries(MAPS))
     for(const problem of validateObjectives(map))issues.push("runtime map "+mapId+": "+problem);
+
+  // Design limit for every compiled map, authored JSON included: a flight may
+  // never be capped by a slab, mezzanine, deck or railing, or the player walks
+  // into its underside and can never climb out. Builders size their openings
+  // with stairWellSpan(); the compiler's openStairWells() pass enforces it, and
+  // this catches a regression before it ships.
+  for(const [mapId,map] of Object.entries(MAPS)){
+    const capped=findStairBlockages(map.cover,STAIR_HEADROOM_M);
+    if(!capped.length)continue;
+    const worst=capped[0];
+    issues.push(`runtime map ${mapId}: ${capped.length} stair tread(s) capped below `+
+      `${STAIR_HEADROOM_M}m (worst ${worst.headroom}m ${worst.blocker} at `+
+      `${worst.tread.map(v=>Math.round(v*10)/10).join(",")})`);
+  }
 
   for(const [mapId,layout] of Object.entries(CTF_LAYOUTS)) {
     const bp=MAP_BLUEPRINTS.maps[mapId];
