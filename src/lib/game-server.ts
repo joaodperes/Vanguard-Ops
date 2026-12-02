@@ -83,7 +83,7 @@ import { BotRouteBudget, botRouteJitter } from "./bot-performance-budget";
 import {mapCoverIndex,invalidateMapCoverIndex} from "./map-cover-index";
 import {ActorSpatialIndex} from "./actor-spatial-index";
 import {PerformanceSamples} from "./performance-samples";
-import {cityHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "./city-high-ground";
+import {cityHighGroundGoals,surfaceHighGroundGoals,mergeHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "./city-high-ground";
 import { turretCanTrack, turretCanAttack, turretDeployPosition, TURRET_DAMAGE, TURRET_INTERVAL_MS, TURRET_LIFETIME_MS, TURRET_MUZZLE_HEIGHT, TURRET_HP } from "./turret-rules";
 import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, sprintRecoverySpreadMultiplier } from "./movement-rules";
 import { createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, flagAtHome, otherFlag, CTF_SPEED_MULTIPLIER, ctfCarrierWeaponSpeed, type CtfFlags, type FlagTeam } from "./ctf-rules";
@@ -3510,10 +3510,16 @@ function coverForRay(room:Room,origin:Vec3,dir:Vec3,range:number){
   // movement and line of sight already pass (mirrored in the offline engine).
   return roomCoverAlong(room,origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001).filter(occludesShots);
 }
+/** The same perch set the offline engine uses: authored city rooftops plus
+ *  every deck the map's collision proves reachable by stairs or a ladder. */
 function roomHighGroundGoals(room:Room):HighGroundGoal[]{
-  if(room.map.biome!=="city"&&room.map.biome!=="city_day")return [];
   let goals=cityHighGoals.get(room.map);
-  if(!goals){goals=cityHighGroundGoals(room.map.props??[]);cityHighGoals.set(room.map,goals);}
+  if(!goals){
+    const city=room.map.biome==="city"||room.map.biome==="city_day";
+    goals=mergeHighGroundGoals(city?cityHighGroundGoals(room.map.props??[]):[],
+      surfaceHighGroundGoals(room.map));
+    cityHighGoals.set(room.map,goals);
+  }
   return goals;
 }
 

@@ -111,7 +111,7 @@ import { ActorSpatialIndex } from "./actor-spatial-index";
 import { MovementSendBudget } from "./movement-send-budget";
 import { PerformanceSamples } from "./performance-samples";
 import { WorldLightBudget } from "./world-light-budget";
-import {cityHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
+import {cityHighGroundGoals,surfaceHighGroundGoals,mergeHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
 import { cityCoverKey, hiddenCityColliderKeys } from "./city-render-colliders";
 import { castleWallDressing } from "./castle-wall-dressing";
 import { BALLISTIC_MATERIAL_LOOKS, HARD_MATERIAL_TREATMENT, hasBallisticLook, occludesShots,
@@ -810,7 +810,7 @@ export class FPSEngine {
   private updateSamples = new PerformanceSamples();
   private renderSamples = new PerformanceSamples();
   private worldLightBudget: WorldLightBudget | null = null;
-  private highGroundCache:{source:MapDef["props"];goals:HighGroundGoal[]}|null=null;
+  private highGroundCache:{source:MapDef["props"];cover:MapDef["cover"];goals:HighGroundGoal[]}|null=null;
   // Only expensive A* searches are budgeted. Every bot still moves and collides each frame.
   private botRouteBudget = new BotRouteBudget();
   private botEnemySearchCache = new Map<string,{nextAt:number;targetId:string|null}>();
@@ -855,10 +855,15 @@ export class FPSEngine {
     for(const item of this.cityInteriorDetailGroups)
       item.node.visible=Math.abs(item.x-x)<distance&&Math.abs(item.z-z)<distance;
   }
+  /** Perches every map can offer: the authored city rooftops/bandstands plus
+   * decks derived from the map's own collision (containers, catwalks, bridge
+   * towers, tree platforms), so bots take high ground wherever it exists. */
   private highGroundGoals():HighGroundGoal[]{
-    if(this.map.biome!=="city"&&this.map.biome!=="city_day")return [];
-    if(this.highGroundCache?.source!==this.map.props)
-      this.highGroundCache={source:this.map.props,goals:cityHighGroundGoals(this.map.props??[])};
+    const city=this.map.biome==="city"||this.map.biome==="city_day";
+    if(this.highGroundCache?.source!==this.map.props||this.highGroundCache?.cover!==this.map.cover)
+      this.highGroundCache={source:this.map.props,cover:this.map.cover,
+        goals:mergeHighGroundGoals(city?cityHighGroundGoals(this.map.props??[]):[],
+          surfaceHighGroundGoals(this.map))};
     return this.highGroundCache!.goals;
   }
   /** Shared static broadphase with a live dynamic-overlay query on every map. */
@@ -14903,8 +14908,7 @@ export class FPSEngine {
       // walls on every decision tick and never enter patrol mode. Let designated
       // climbers first approach their real stair entry when combat is not
       // immediate; close or clearly visible threats still take precedence.
-      const city=(this.map.biome==="city"||this.map.biome==="city_day");
-      const safeToClimb=city&&ai.wantsHighGround&&!pursueTag&&!ctfObjective&&
+      const safeToClimb=ai.wantsHighGround&&!pursueTag&&!ctfObjective&&
         threatDistance>27;
       if(safeToClimb&&!ai.highGroundPatrol){
         const variation=c.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
@@ -14933,7 +14937,7 @@ export class FPSEngine {
           if(ai.highGroundPatrol&&(now>(ai.highGroundExpiresAt??0)||
             c.pos[1]>=ai.highGroundPatrol.roof[1]-.8))ai.highGroundPatrol=null;
           if(!ai.highGroundPatrol && ai.wantsHighGround &&
-            (this.map.biome==="city"||this.map.biome==="city_day" ? Math.random()<.92 : Math.random()<.55)){
+            Math.random()<(this.map.biome==="city"||this.map.biome==="city_day"?.92:.78)){
             const variation=c.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
             const goal=chooseCityHighGroundGoal(c.pos,this.highGroundGoals(),variation);
             if(goal){

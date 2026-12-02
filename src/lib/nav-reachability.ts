@@ -128,3 +128,128 @@ export function walkingAgentCanReach(nodes: readonly Vec3[], surface: Pick<Surfa
     Math.abs(node[2] - box.pos[2]) < box.size[2] + SURFACE_REACH &&
     Math.abs(node[1] - surface.top) < SURFACE_TOLERANCE);
 }
+
+/** A standable top with the physical way up, so AI can patrol verticality on
+ *  every map instead of only the authored city rooftops. */
+export interface StandableSurface {
+  box: CoverBox;
+  top: number;
+  /** How an agent gets onto it: a stair flight tops out here, or a ladder
+   *  rests against it. "none" means sealed/decorative and is never offered. */
+  via: "stairs" | "ladder" | "none";
+  /** Ground-level staging point for the way up (lowest tread of the serving
+   *  flight, or the foot of the serving ladder column). */
+  entry: Vec3 | null;
+  /** A point on the deck that is clear of masts, trunks and hatches. */
+  stand: Vec3 | null;
+}
+
+const STAND_KINDS: readonly NonNullable<CoverBox["kind"]>[] = ["platform", "cover", "solid"];
+const STAND_CLEARANCE = 1.75;   // room for a crouched-to-standing actor
+const FLIGHT_REACH = 4.0;       // treads this close horizontally serve the deck
+const RUNGS_REACH = 2.4;        // rungs this close horizontally serve the deck
+const ENTRY_RISE = 0.7;         // a tread/ladder within this of the deck serves it
+const MIN_FLIGHT_RISE = 0.95;   // a flight must start at least this far below
+
+/** True when nothing (mast, trunk, hatch, stacked crate) occupies the standing
+ *  space on top of `box` at (x,z). */
+function standingSpaceClear(cover: readonly CoverBox[], box: CoverBox, x: number, z: number): boolean {
+  const deckTop = top(box);
+  for (const other of cover) {
+    if (other === box || other.ladder) continue;
+    const otherTop = top(other);
+    if (otherTop <= deckTop + 0.05) continue;              // below the deck: a support
+    if (other.pos[1] >= deckTop + STAND_CLEARANCE) continue; // above the head
+    if (Math.abs(x - other.pos[0]) >= other.size[0] + 0.35) continue;
+    if (Math.abs(z - other.pos[2]) >= other.size[2] + 0.35) continue;
+    return false;
+  }
+  return true;
+}
+
+/** First clear standing point on a deck: centre first, then a ring inside the
+ *  footprint, so a deck with a mast in the middle still offers its corners. */
+function deckStandPoint(cover: readonly CoverBox[], box: CoverBox): Vec3 | null {
+  const deckTop = top(box);
+  const candidates: Array<[number, number]> = [[0, 0]];
+  for (const f of [0.55, 0.85]) {
+    for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      candidates.push([ux * box.size[0] * f, uz * box.size[2] * f]);
+    }
+  }
+  for (const [dx, dz] of candidates) {
+    const x = box.pos[0] + dx, z = box.pos[2] + dz;
+    if (standingSpaceClear(cover, box, x, z)) return [x, deckTop, z];
+  }
+  return null;
+}
+
+/** Lowest tread of a flight that tops out on this deck; null when unreachable. */
+function stairEntryFor(treads: readonly CoverBox[], box: CoverBox): Vec3 | null {
+  const deckTop = top(box);
+  const flight = treads.filter(tread => nearXZ(tread, box, FLIGHT_REACH) &&
+    top(tread) <= deckTop + ENTRY_RISE && top(tread) >= deckTop - 12);
+  if (!flight.length) return null;
+  // Only treads that actually crest at the deck prove the flight arrives here.
+  const crest = flight.some(tread => Math.abs(top(tread) - deckTop) <= ENTRY_RISE);
+  if (!crest) return null;
+  const bottom = flight.reduce((a, b) => (top(a) <= top(b) ? a : b));
+  // A flight that merely passes by (its lowest tread already at deck height,
+  // e.g. the top of a tower stair beside a lower deck) does not deliver anyone.
+  if (top(bottom) > deckTop - MIN_FLIGHT_RISE) return null;
+  return [bottom.pos[0], top(bottom), bottom.pos[2]];
+}
+
+function ladderEntryFor(rungs: readonly CoverBox[], box: CoverBox): Vec3 | null {
+  const deckTop = top(box);
+  // A ladder "serves" the deck when a rung crests it just below the lip. The
+  // foot is then the bottom of that same column — not the crest rung itself,
+  // which sits metres in the air.
+  const crest = rungs.filter(rung => nearXZ(rung, box, RUNGS_REACH) &&
+    top(rung) >= deckTop - 1.2 && rung.pos[1] < deckTop);
+  if (!crest.length) return null;
+  const near = crest.reduce((a, b) =>
+    Math.hypot(a.pos[0] - box.pos[0], a.pos[2] - box.pos[2]) <=
+    Math.hypot(b.pos[0] - box.pos[0], b.pos[2] - box.pos[2]) ? a : b);
+  const column = rungs.filter(rung => Math.abs(rung.pos[0] - near.pos[0]) < 0.4 &&
+    Math.abs(rung.pos[2] - near.pos[2]) < 0.4);
+  const foot = column.reduce((a, b) => (top(a) <= top(b) ? a : b));
+  return [foot.pos[0], top(foot), foot.pos[2]];
+}
+
+/** Every elevated deck on the map that an agent can actually get onto, with
+ *  its entry point. Shared by client and server bot AI so both ends pick the
+ *  same perches. */
+export function standableSurfaces(
+  map: Pick<MapDef, "cover">,
+  opts: { kinds?: readonly NonNullable<CoverBox["kind"]>[]; minArea?: number;
+    minTop?: number; maxTop?: number } = {},
+): StandableSurface[] {
+  const kinds = opts.kinds ?? STAND_KINDS;
+  const minArea = opts.minArea ?? 1.6;
+  const minTop = opts.minTop ?? 2.2;
+  const maxTop = opts.maxTop ?? 40;
+  // Walls, parapets and boundary ridges are thin slabs: narrow across and tall.
+  // An agent balanced on one is a bug, not a perch. Deck plates (a crane nest,
+  // a catwalk) are the opposite — wide across, thin in height — and stay.
+  const wallLike = (box: CoverBox) =>
+    Math.min(box.size[0], box.size[2]) < 1.2 && box.size[1] > 1.2;
+  const treads = map.cover.filter(box => box.kind === "stair" && !box.ladder);
+  const rungs = map.cover.filter(box => box.kind === "stair" && box.ladder);
+  const out: StandableSurface[] = [];
+  for (const box of map.cover) {
+    if (!box.kind || !kinds.includes(box.kind)) continue;
+    if (box.size[0] * box.size[2] < minArea) continue;
+    if (wallLike(box)) continue;
+    const deckTop = top(box);
+    if (deckTop < minTop || deckTop > maxTop) continue;
+    const stand = deckStandPoint(map.cover, box);
+    if (!stand) continue;
+    const stairs = stairEntryFor(treads, box);
+    const ladder = stairs ? null : ladderEntryFor(rungs, box);
+    const entry = stairs ?? ladder;
+    out.push({ box, top: deckTop, via: stairs ? "stairs" : ladder ? "ladder" : "none",
+      entry: entry ?? null, stand });
+  }
+  return out;
+}
