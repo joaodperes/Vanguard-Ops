@@ -307,8 +307,13 @@ export const FOREST_WARFARE_COVER: CoverBox[]=[
   })),
 ];
 // All spawns are on solid ground around their home tree, outside the ramp lanes.
+// Nine points a side so the valley can actually host its 9v9 ladder; the extra
+// two sit on the authored rear ridge, mirrored across the valley axis.
 export const FOREST_SPAWNS={
-  red:[[-104,0,-29],[-84,0,-29],[-108,0,18],[-81,0,26],[-95,0,41],[-113,0,-8],[-78,0,-16]] as Vec3[],
-  blue:[[104,0,-29],[84,0,-29],[108,0,18],[81,0,26],[95,0,41],[113,0,-8],[78,0,-16]] as Vec3[],
-  ffa:[[-104,0,-29],[104,0,-29],[-45,0,0],[45,0,0],[-95,0,41],[95,0,41]] as Vec3[],
+  red:[[-104,0,-29],[-84,0,-29],[-108,0,18],[-81,0,26],[-95,0,41],[-113,0,-8],[-78,0,-16],[-99,0,-44],[-112,0,33]] as Vec3[],
+  blue:[[104,0,-29],[84,0,-29],[108,0,18],[81,0,26],[95,0,41],[113,0,-8],[78,0,-16],[99,0,-44],[112,0,33]] as Vec3[],
+  // The valley's FFA cap is 18 operatives, so the pool carries one point per
+  // player: the rear pairs plus mirrored midfield anchors.
+  ffa:[[-104,0,-29],[104,0,-29],[-45,0,0],[45,0,0],[-95,0,41],[95,0,41],[-99,0,-44],[99,0,-44],[-112,0,33],[112,0,33],
+    [-84,0,-29],[84,0,-29],[-81,0,26],[81,0,26],[-60,0,-29],[60,0,-29],[-60,0,26],[60,0,26]] as Vec3[],
 };

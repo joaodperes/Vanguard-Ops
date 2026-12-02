@@ -13,7 +13,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
-    "test:smoke": "bun test tests/map-design-pocs.test.ts tests/catalog-contract.test.ts tests/content-labels.test.ts tests/special-attachments.test.ts tests/bayonet-charge.test.ts tests/content-catalogs.test.ts tests/combat-damage-rules.test.ts tests/combat-assists.test.ts tests/respawn-rules.test.ts tests/weapon-fire-rules.test.ts tests/bot-combat-rules.test.ts tests/new-mode-challenges.test.ts tests/security-auth-ratelimit.test.ts tests/server-authority.test.ts tests/content-expansion.test.ts tests/map-traversal-and-visual-quality.test.ts tests/ballistic-material-vocabulary.test.ts",
+    "test:smoke": "bun test tests/map-design-pocs.test.ts tests/catalog-contract.test.ts tests/content-labels.test.ts tests/special-attachments.test.ts tests/bayonet-charge.test.ts tests/content-catalogs.test.ts tests/combat-damage-rules.test.ts tests/combat-assists.test.ts tests/respawn-rules.test.ts tests/weapon-fire-rules.test.ts tests/bot-combat-rules.test.ts tests/new-mode-challenges.test.ts tests/security-auth-ratelimit.test.ts tests/server-authority.test.ts tests/content-expansion.test.ts tests/map-traversal-and-visual-quality.test.ts tests/ballistic-material-vocabulary.test.ts tests/map-spawn-capacity.test.ts",
     "perf:benchmark": "bun scripts/benchmark-performance.ts",
     "typecheck": "tsc --noEmit",
     "db:setup": "prisma generate && prisma db push",

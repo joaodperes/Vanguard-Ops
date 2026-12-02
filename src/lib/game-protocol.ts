@@ -21,26 +21,41 @@ export type GameMode = "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" 
 export type MapId = "compound" | "skybridge" | "bunker" | "shipyard" | "terminal" | "arena_neon" | "forest_warfare" | "orbital_nexus" | "floodgate" | "whiteout_depot" | "emberhold" | "dustwater";
 
 // ---- Room lobby system -------------------------------------------------------
-// Per-team player count options for the "Create a Room" flow.
-export const TEAM_SIZES = [3, 4, 5, 7, 9, 12, 16] as const;
+// Per-team player count options for the "Create a Room" flow. 20 and 24 exist
+// for the arenas whose footprints (and spawn pools) genuinely hold them; each
+// map still publishes only the sizes its own geometry supports.
+export const TEAM_SIZES = [3, 4, 5, 7, 9, 12, 16, 20, 24] as const;
 export type TeamSize = (typeof TEAM_SIZES)[number];
 
 /** The Afterlight editions share their city layout and room-size options. */
 export function isAfterlightCityMap(mapId: MapId | string): boolean {
   return mapId === "terminal" || mapId === "arena_neon";
 }
+// Ladders follow each arena's walkable footprint (players per 1000 m2 lands in
+// the same 0.4-0.6 band for every map) and, just as importantly, its spawn
+// anchors: no lobby may out-subscribe the points a side can actually deploy
+// from. tests/map-spawn-capacity.test.ts guards that pairing.
 export function teamSizesForMap(mapId: MapId | string, mode: GameMode = "tdm"): readonly TeamSize[] {
+  // Objective geometry is authored for five a side; size cannot scale it.
   if (mode === "searchdestroy" || mode === "hardpoint") return [3,4,5];
   if (mapId === "dustwater") return [3,4,5];
   // Frontier has no fixed objective geometry, so reuse the validated TDM
   // capacity for each map.
   if (mode === "frontier") return teamSizesForMap(mapId,"tdm");
   if (mapId === "bunker") return mode === "ffa" || mode === "gungame" ? [3,4] : [3,5];
-  if (isAfterlightCityMap(mapId)) return [5,7,9,16];
+  // Afterlight City is the largest footprint in rotation (109k m2): it is the
+  // only arena that carries 24 a side.
+  if (isAfterlightCityMap(mapId)) return [5,7,9,16,20,24];
   // Castle is dense at 32 operatives: cap every supported mode at 12 per side / 24 total.
   if (mapId === "emberhold") return [5,7,9,12];
-  if (mapId === "floodgate") return [5,7,9,16];
-  if (mapId === "compound" || mapId === "skybridge") return [3,5,7,9];
+  if (mapId === "floodgate") return [5,7,9,16,20];
+  // Snowbound Depot is bigger than Emberhold and already owns 12 spawn anchors
+  // a side, so it stops short-changing its own footprint at 7v7.
+  if (mapId === "whiteout_depot") return [5,7,9,12];
+  if (mapId === "compound") return [3,5,7,9,12];
+  if (mapId === "skybridge") return [3,5,7,9];
+  // The long woodland valley reads as a nine-a-side map, not the default cap.
+  if (mapId === "forest_warfare") return [5,7,9];
   return [3,5,7];
 }
 export function recommendedTeamSize(mapId: MapId | string, mode: GameMode = "tdm"): TeamSize {

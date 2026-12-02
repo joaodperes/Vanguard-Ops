@@ -4,7 +4,7 @@
   "blueprint": {
     "name": "Floodgate",
     "shortName": "FLD",
-    "description": "16v16 CTF across a stormbound hydroelectric dam. Push through the covered turbine hall, weave through the maintenance yard, or risk the spillway pressure purge.",
+    "description": "20v20 CTF across a stormbound hydroelectric dam. Push through the covered turbine hall, weave through the maintenance yard, or risk the spillway pressure purge.",
     "pace": "tactical",
     "regions": [
       {
@@ -1639,6 +1639,46 @@
           164,
           0,
           46
+        ],
+        [
+          -35,
+          0,
+          -5
+        ],
+        [
+          -69,
+          0,
+          91
+        ],
+        [
+          -75,
+          0,
+          -93
+        ],
+        [
+          -91,
+          0,
+          25
+        ],
+        [
+          31,
+          0,
+          -7
+        ],
+        [
+          69,
+          0,
+          89
+        ],
+        [
+          75,
+          0,
+          -97
+        ],
+        [
+          91,
+          0,
+          -33
         ]
       ],
       "red": [
@@ -1721,6 +1761,26 @@
           -164,
           0,
           46
+        ],
+        [
+          -35,
+          0,
+          -5
+        ],
+        [
+          -69,
+          0,
+          91
+        ],
+        [
+          -75,
+          0,
+          -93
+        ],
+        [
+          -91,
+          0,
+          25
         ]
       ],
       "blue": [
@@ -1803,6 +1863,26 @@
           164,
           0,
           46
+        ],
+        [
+          31,
+          0,
+          -7
+        ],
+        [
+          69,
+          0,
+          89
+        ],
+        [
+          75,
+          0,
+          -97
+        ],
+        [
+          91,
+          0,
+          -33
         ]
       ]
     },

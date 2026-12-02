@@ -169,10 +169,10 @@ export function FAQ() {
         <FaqSection icon={<Users className="w-5 h-5 text-amber-400" />} title="Rooms & Multiplayer">
           <Accordion type="single" collapsible className="space-y-2">
             <FaqItem q="How do I create a room?">
-              <p>Go to <strong>Play → Create a Room</strong>. Choose your game mode (FFA/TDM/Kill Confirmed/Survival/Gun Game), team size (3v3/5v5/7v7), map, bot difficulty, whether to fill empty slots with bots, and an optional room name and password. Click <strong>Create Room</strong> — you&rsquo;ll enter a lobby state where you can wait for friends to join before starting.</p>
+              <p>Go to <strong>Play → Create a Room</strong>. Choose your game mode (FFA/TDM/Kill Confirmed/Survival/Gun Game), team size, map, bot difficulty, whether to fill empty slots with bots, and an optional room name and password. Click <strong>Create Room</strong> — you&rsquo;ll enter a lobby state where you can wait for friends to join before starting.</p>
             </FaqItem>
             <FaqItem q="How do teams work?">
-              <p>In <strong>TDM and Kill Confirmed</strong>, players pick Red or Blue team when joining (or auto-assign). Teams are balanced — each team has a size limit based on the room&rsquo;s team size setting (3v3, 5v5, or 7v7). If &ldquo;fill with bots&rdquo; is on, bots fill empty slots on both teams. When a human joins a full team, a bot is removed to make room (team size is respected).</p>
+              <p>In <strong>TDM and Kill Confirmed</strong>, players pick Red or Blue team when joining (or auto-assign). Teams are balanced — each team has a size limit from the room&rsquo;s team size setting. The sizes on offer follow the arena you picked: a tight vault map starts at 3v3, the largest arenas run up to 24v24. If &ldquo;fill with bots&rdquo; is on, bots fill empty slots on both teams. When a human joins a full team, a bot is removed to make room (team size is respected).</p>
               <p className="mt-2">In <strong>FFA</strong>, there are no teams — everyone is an enemy. The team size selector becomes &ldquo;player slots&rdquo; (e.g., 5v5 = 10 total players).</p>
               <p className="mt-2">In <strong>Survival</strong>, all humans are on the same side against the bot waves.</p>
             </FaqItem>
