@@ -15,6 +15,50 @@ export const FOREST_REGIONS: MapRegion[] = [
   { x: 85, z: 0, w: 73, d: 96 },
 ];
 
+// ---- Tree sites -----------------------------------------------------------
+/** A climbable forest giant: solid trunk, circular deck with a ladder hatch,
+ * and a vertical ladder resting on the trunk. Base trees carry the flags and
+ * exterior stairs; canopy trees are smaller waypoints along the bridge network. */
+export interface ForestGiant {
+  x:number; z:number; deckRadius:number; trunkRadius:number; ladderSide:1|-1;
+}
+const giant=(x:number,z:number,deckRadius:number,trunkRadius:number,ladderSide:1|-1):ForestGiant=>({x,z,deckRadius,trunkRadius,ladderSide});
+export const FOREST_BASE_TREES: readonly ForestGiant[]=[
+  giant(-CTF_TREE_X,0,13,2.55,-1),giant(CTF_TREE_X,0,13,2.55,1),
+];
+/** Waypoint trees at the bends of the canopy route; each is a mini base with
+ * cover, a ladder to the ground and bridges on its rim. */
+export const FOREST_CANOPY_TREES: readonly ForestGiant[]=[
+  giant(-57,2,4.5,1.15,-1),giant(-15,0,4.5,1.15,-1),
+  giant(15,0,4.5,1.15,1),giant(57,2,4.5,1.15,1),
+  giant(-24,-10,4,1.05,-1),giant(42,19,4,1.05,1),
+];
+export const FOREST_GIANTS: readonly ForestGiant[]=[...FOREST_BASE_TREES,...FOREST_CANOPY_TREES];
+/** Ladder centre distance from the trunk axis; rungs rest just outside the bark. */
+export const forestLadderOffset=(t:ForestGiant)=>t.trunkRadius+1.25;
+export const FOREST_LADDER_X_HALF=.52,FOREST_LADDER_Z_HALF=.14;
+/** Square deck hatch the climber passes through, centred on the ladder. */
+export const FOREST_HATCH_HALF=1.0;
+export const FOREST_DECK_BOTTOM=CTF_TREE_TOP-.48,FOREST_DECK_HALF=.24;
+
+/** World position of a giant's climb column: rungs, hatch and landing all sit
+ *  on this line, so nothing else may be placed near it. */
+export const forestLadderColumn=(t:ForestGiant)=>({
+  x:t.x+t.ladderSide*forestLadderOffset(t), z:t.z,
+});
+/** Ground props keep this far from a climb column (player radius + hatch lip). */
+export const FOREST_LADDER_CLEARANCE=1.7;
+/** True when a prop footprint would foul a trunk or a climb column. Scenery is
+ *  solid, so a boulder beside a ladder is the same bug as a wall across it. */
+export function forestBlocksClimb(x:number,z:number,pad=0):boolean{
+  for(const t of FOREST_GIANTS){
+    const c=forestLadderColumn(t);
+    if(Math.hypot(x-c.x,z-c.z)<FOREST_LADDER_CLEARANCE+pad)return true;
+    if(Math.hypot(x-t.x,z-t.z)<t.trunkRadius+1.4+pad)return true;
+  }
+  return false;
+}
+
 export type ForestObject = { kind: "tree" | "bush" | "rock" | "log"; x: number; z: number; w: number; d: number; h: number; sideways?: boolean };
 const layout: ForestObject[] = [];
 const samples: [number,number,"tree"|"bush"|"rock"|"log"][] = [
@@ -33,6 +77,8 @@ const samples: [number,number,"tree"|"bush"|"rock"|"log"][] = [
 for (const [x,z,kind] of samples) for (const side of [-1,1]) {
   // Protect the home-tree decks, the north/south climb lanes, and team spawns.
   const px=side*x;
+  // Authored scenery obeys the same climb clearance as the seeded infill.
+  if(forestBlocksClimb(px,z,1.1))continue;
   const w=kind==="tree"?1.35:kind==="bush"?1.8:kind==="rock"?2.3:3.3;
   const d=kind==="tree"?1.35:kind==="bush"?1.6:kind==="rock"?2.4:1.0;
   const h=kind==="tree"?9+(x+Math.abs(z))%5:kind==="bush"?1.25:kind==="rock"?1.8:1.05;
@@ -55,10 +101,13 @@ const protectedSpawns = [
     [107*sign,0],[94*sign,0],
   ]),
 ];
+// Round 14c: the valley was a corridor. Props now spread across the full floor
+// union (the side wings included) and go in denser, with a tail of true giants,
+// so the woodland reads as forest instead of a hedge along the centre path.
 let added = 0;
-for(let trial=0;trial<1100 && added<72;trial++) {
-  const x=(nextForestRandom()*2-1)*116;
-  const z=(nextForestRandom()*2-1)*40;
+for(let trial=0;trial<2600 && added<104;trial++) {
+  const x=(nextForestRandom()*2-1)*118;
+  const z=(nextForestRandom()*2-1)*45;
   // Avoid the tree trunks, deck-access footprint, entrance runs,
   // delivery circles and spawn protection zones.
   if(Math.abs(Math.abs(x)-94)<5 && Math.abs(z)<37)continue;
@@ -67,6 +116,8 @@ for(let trial=0;trial<1100 && added<72;trial++) {
   if(Math.abs(Math.abs(x)-107)<6 && Math.abs(z)<8)continue;
   if(protectedSpawns.some(([sx,sz])=>Math.hypot(x-sx,z-sz)<5.8))continue;
   if(layout.some(o=>Math.hypot(x-o.x,z-o.z)<(o.kind==="tree"?7:5.2)))continue;
+  // Never bury a ladder: the column and its hatch stay open from root to deck.
+  if(forestBlocksClimb(x,z,1.4))continue;
   const roll=nextForestRandom();
   const kind:ForestObject["kind"]=roll<.4?"tree":roll<.75?"bush":"rock";
   const wide=.8+nextForestRandom()*.7;
@@ -74,7 +125,9 @@ for(let trial=0;trial<1100 && added<72;trial++) {
     kind,x:Math.round(x*10)/10,z:Math.round(z*10)/10,
     w:kind==="tree"?.95*wide:kind==="rock"?1.5*wide:1.2*wide,
     d:kind==="tree"?.95*wide:kind==="rock"?1.5*wide:1.1*wide,
-    h:kind==="tree"?8+nextForestRandom()*6:
+    // Height variation: ordinary woodland, then a rarer band of emergent
+    // giants whose crowns sit clear above the canopy route at 12 m.
+    h:kind==="tree"?(nextForestRandom()<.18?16+nextForestRandom()*5:8+nextForestRandom()*6):
       kind==="rock"?1+nextForestRandom()*1.2:1.1+nextForestRandom()*.65,
   };
   layout.push(prop);
@@ -104,30 +157,6 @@ export const FOREST_TREE_STAIRS: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
   return steps;
 });
 
-/** A climbable forest giant: solid trunk, circular deck with a ladder hatch,
- * and a vertical ladder resting on the trunk. Base trees carry the flags and
- * exterior stairs; canopy trees are smaller waypoints along the bridge network. */
-export interface ForestGiant {
-  x:number; z:number; deckRadius:number; trunkRadius:number; ladderSide:1|-1;
-}
-const giant=(x:number,z:number,deckRadius:number,trunkRadius:number,ladderSide:1|-1):ForestGiant=>({x,z,deckRadius,trunkRadius,ladderSide});
-export const FOREST_BASE_TREES: readonly ForestGiant[]=[
-  giant(-CTF_TREE_X,0,13,2.55,-1),giant(CTF_TREE_X,0,13,2.55,1),
-];
-/** Waypoint trees at the bends of the canopy route; each is a mini base with
- * cover, a ladder to the ground and bridges on its rim. */
-export const FOREST_CANOPY_TREES: readonly ForestGiant[]=[
-  giant(-57,2,4.5,1.15,-1),giant(-15,0,4.5,1.15,-1),
-  giant(15,0,4.5,1.15,1),giant(57,2,4.5,1.15,1),
-  giant(-24,-10,4,1.05,-1),giant(42,19,4,1.05,1),
-];
-export const FOREST_GIANTS: readonly ForestGiant[]=[...FOREST_BASE_TREES,...FOREST_CANOPY_TREES];
-/** Ladder centre distance from the trunk axis; rungs rest just outside the bark. */
-export const forestLadderOffset=(t:ForestGiant)=>t.trunkRadius+1.25;
-export const FOREST_LADDER_X_HALF=.52,FOREST_LADDER_Z_HALF=.14;
-/** Square deck hatch the climber passes through, centred on the ladder. */
-export const FOREST_HATCH_HALF=1.0;
-export const FOREST_DECK_BOTTOM=CTF_TREE_TOP-.48,FOREST_DECK_HALF=.24;
 
 /** Solid trunks: the two home trees used to be walk-through despite their
  * visible 5–6m bole. The box sits inside the rendered cylinder. */
@@ -243,9 +272,12 @@ export const FOREST_CANOPY_COVER: CoverBox[] = [...FOREST_CANOPY_BRIDGES,...FORE
 /** Waist-high cover on each waypoint deck, beside the trunk and clear of the
  * ladder hatch and the bridge lanes that meet the rim. */
 export const FOREST_CANOPY_TREE_COVER: CoverBox[] = FOREST_CANOPY_TREES.flatMap(t=>{
+  // Flank the trunk along z. The ladder column and its hatch run along x, so a
+  // bar parked on that axis is a waist-high wall across the top of the climb —
+  // which is exactly how these two blocks used to seal the waypoint ladders.
   const top=CTF_TREE_TOP,hy=.45,w=t.trunkRadius+.85;
   return [-1,1].map(side=>({
-    pos:[t.x+side*w,top+hy,t.z] as Vec3,size:[.55,hy,.9] as Vec3,
+    pos:[t.x,top+hy,t.z+side*w] as Vec3,size:[.9,hy,.55] as Vec3,
     kind:"cover" as const,material:"concrete" as const,
   }));
 });
