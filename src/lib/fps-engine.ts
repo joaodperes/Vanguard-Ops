@@ -159,6 +159,7 @@ import {
   type AttachmentSlot, type EffectiveStats, type SightType, type SightDef,
   type WeaponSlot, type WeaponDef, type WeaponCategory, type WeaponConditionMetric,
 } from "@/lib/game-data";
+import { searchDestroyInteractionFor } from "@/lib/search-destroy-interaction";
 import { SoundManager } from "@/lib/sound";
 import { recordMagazineKill, resetMagazineKillCount } from "@/lib/magazine-kill-tracking";
 import { ctfFeedback, type CtfAction } from "./ctf-feedback";
@@ -317,7 +318,8 @@ export interface HudState {
   hardpoint?: import("./game-mode-rules").HardpointState;
   searchDestroy?: import("./game-mode-rules").SearchDestroyState;
   searchDestroyCarrierAlert?: boolean;
-  searchDestroyInteraction?: { label: string; progress: number; kind: "plant" | "defuse" | "pickup" };
+  /** S&D prompt + hold state. `progress` is 0..100 for plant AND defuse. */
+  searchDestroyInteraction?: import("./search-destroy-interaction").SearchDestroyInteractionView;
   searchDestroyRoundNotice?: { text: string; at: number };
   searchDestroyCarrierName?: string;
   searchDestroyBombDistance?: number;
@@ -16178,7 +16180,13 @@ export class FPSEngine {
       searchDestroyCarrierAlert:this.searchDestroyState?.phase==="preparation"&&
         this.searchDestroyState.bomb.status==="carried"&&this.searchDestroyState.bomb.carrierId===this.selfId,
        searchDestroyRoundNotice:this.searchDestroyRoundNotice,
-       searchDestroyInteraction:(()=>{const s=this.searchDestroyState;if(!s||!this.alive||s.phase==="preparation"||s.phase==="round_end"||s.phase==="match_end")return undefined;const sites=searchDestroySitesForMap(this.map.id,this.map.size);let kind:"plant"|"defuse"|"pickup"|undefined,label="",progress=0;if(s.bomb.status==="dropped"&&this.opts.team===s.attackerTeam&&Math.hypot(this.pos.x-s.bomb.pos[0],this.pos.z-s.bomb.pos[2])<=SEARCH_DESTROY_RULES.pickupRadius){kind="pickup";label="HOLD E TO PICK UP BOMB";}else if(s.phase==="planted"&&this.opts.team!==s.attackerTeam&&sites.some(site=>insideSearchDestroySite(site,[this.pos.x,this.pos.y,this.pos.z],SEARCH_DESTROY_RULES.interactionRadius)&&Math.hypot(this.pos.x-s.bomb.pos[0],this.pos.z-s.bomb.pos[2])<=SEARCH_DESTROY_RULES.interactionRadius&&Math.abs(this.pos.y-s.bomb.pos[1])<=(site.verticalTolerance??Infinity))){kind="defuse";label="HOLD E TO DEFUSE";const p=s.bomb.defuseProgress;progress=p?.playerId===this.selfId?Math.min(100,Math.max(0,(Date.now()-p.startedAt)/(SEARCH_DESTROY_RULES.defuseSeconds*1000)*100)):0;}else if(s.phase==="live"&&s.bomb.carrierId===this.selfId){const site=sites.reduce((a,b)=>Math.hypot(this.pos.x-a.pos[0],this.pos.z-a.pos[2])<=Math.hypot(this.pos.x-b.pos[0],this.pos.z-b.pos[2])?a:b);const inRange=insideSearchDestroySite(site,[this.pos.x,this.pos.y,this.pos.z]);if(inRange){kind="plant";label="HOLD E TO PLANT";const p=s.bomb.plantProgress;progress=p?.playerId===this.selfId?Math.min(100,Math.max(0,(Date.now()-p.startedAt)/(SEARCH_DESTROY_RULES.plantSeconds*1000)*100)):0;}}return kind?{kind,label,progress}:undefined;})(),
+       // Shared with the HUD and the tests: one rule decides what the prompt
+       // says and how far the hold has gone (plant AND defuse).
+       searchDestroyInteraction:searchDestroyInteractionFor({
+         state:this.searchDestroyState,team:this.opts.team as string,selfId:this.selfId,
+         pos:[this.pos.x,this.pos.y,this.pos.z],alive:this.alive,
+         sites:searchDestroySitesForMap(this.map.id,this.map.size),now:Date.now(),
+       }),
       searchDestroyCarrierName: this.searchDestroyState?.bomb.status==="carried"&&
         this.opts.team===this.searchDestroyState.attackerTeam&&this.searchDestroyState.bomb.carrierId
           ? this.combatants.get(this.searchDestroyState.bomb.carrierId)?.name : undefined,

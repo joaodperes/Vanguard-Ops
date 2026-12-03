@@ -197,6 +197,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
 
   return (
     <div className="absolute inset-0 pointer-events-none select-none font-mono">
+      <SearchDestroyInteractionOverlay hud={hud} isTouch={isTouch} />
       {/* Inside the Juggernaut: the view through a steel helmet aperture, not an
           ordinary infantry HUD. Keep the centre unobstructed for aiming. */}
       {hud.mechArmor!==undefined && (
@@ -524,13 +525,10 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
               {hud.searchDestroyBombDistance !== undefined && <span className="text-amber-200">BOMB · {hud.searchDestroyBombDistance}m AWAY</span>}
             </div>
             {hud.searchDestroyCarrierAlert && <div className="inline-flex items-center gap-2 rounded-lg border border-amber-300/70 bg-amber-950/85 px-4 py-2 text-xs font-black tracking-[0.18em] text-amber-200 shadow-lg shadow-amber-950/40" role="status" aria-live="polite"><Bomb className="h-4 w-4 animate-pulse"/> YOU HAVE THE BOMB · PREPARE TO PLANT</div>}
-            {hud.searchDestroyInteraction && <div className="fixed bottom-24 left-1/2 z-[100] -translate-x-1/2 rounded-lg border border-amber-300/40 bg-black/85 px-4 py-2 text-center text-xs font-black tracking-wider text-amber-100 shadow-lg" role="status" aria-live="polite">{hud.searchDestroyInteraction.label}</div>}
-            {hud.searchDestroyInteraction?.kind==="plant" && hud.searchDestroyInteraction.progress>0 && (
-              <div className="fixed bottom-36 left-1/2 z-[100] w-64 max-w-[88vw] -translate-x-1/2 rounded-lg border border-amber-300/40 bg-black/80 px-4 py-2 shadow-xl" role="status" aria-label="Bomb planting progress">
-                <span className="mb-2 block text-center text-xs font-black text-amber-100">PLANTING BOMB</span>
-                <div className="h-1.5 w-full overflow-hidden rounded bg-white/15"><div className="h-full bg-amber-400 transition-[width] duration-100" style={{width:hud.searchDestroyInteraction.progress+"%"}}/></div>
-              </div>
-            )}
+            {/* The prompt and its bar are drawn by SearchDestroyInteractionOverlay at
+                the root of the HUD: `position: fixed` inside this centred column is
+                positioned against the column's own box, which put both of them above
+                the top of the screen — visible in the DOM, invisible in play. */}
             {isTouch && hud.isBombCarrier && <button type="button" onClick={onDropBomb} className="pointer-events-auto rounded-md border border-amber-300/50 bg-amber-500/20 px-4 py-1 text-[10px] font-black tracking-widest text-amber-100">DROP BOMB</button>}
           </div>
         )}
@@ -1488,6 +1486,61 @@ export function CosmeticCrosshair({styleId,color,size,gap}:{
  * the emitter's charge IS its heat, so the track changes colour and reads out
  * the charge instead of stacking a second, competing gauge on top of itself.
  * A full charge blacks the bar out behind a reload-style cooldown. */
+/** S&D plant / defuse / pickup prompt with its hold bar.
+ *
+ *  Both holds get a bar: the old markup only ever drew a "planting" bar, so a
+ *  defender holding E on the bomb saw nothing at all. It is anchored with
+ *  `absolute` against the HUD root (a screen-sized box) rather than `fixed`,
+ *  because `fixed` inside the centred top column resolves against that column and
+ *  lands off the top of the viewport.
+ */
+function SearchDestroyInteractionOverlay({ hud, isTouch }: { hud: HudState; isTouch: boolean }) {
+  const interaction = hud.searchDestroyInteraction;
+  if (!interaction) return null;
+  const defuse = interaction.kind === "defuse";
+  const tone = defuse
+    ? { border: "border-sky-300/55", text: "text-sky-100", fill: "bg-sky-400", glow: "shadow-sky-950/40" }
+    : { border: "border-amber-300/55", text: "text-amber-100", fill: "bg-amber-400", glow: "shadow-amber-950/40" };
+  const holding = interaction.progress > 0;
+  return (
+    <div
+      // Touch sits above the HOLD · INTERACT pad in GameCanvas (bottom-36);
+      // desktop clears the ammo cluster.
+      className={`absolute left-1/2 z-[90] flex -translate-x-1/2 flex-col items-center gap-1.5 ${isTouch ? "bottom-[13rem]" : "bottom-[9rem]"}`}
+      data-testid="sd-interaction"
+      data-kind={interaction.kind}
+      role="status"
+      aria-live="polite"
+    >
+      {holding && (
+        <div
+          className={`w-64 max-w-[86vw] rounded-lg border ${tone.border} bg-black/85 px-4 py-2 shadow-xl ${tone.glow}`}
+          role="progressbar"
+          aria-label={interaction.title}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(interaction.progress)}
+        >
+          <div className="mb-1.5 flex items-baseline justify-between">
+            <span className={`text-[11px] font-black tracking-[0.16em] ${tone.text}`}>{interaction.title}</span>
+            <span className="text-[10px] font-bold tabular-nums text-white/65">{interaction.secondsLeft}s</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded bg-white/15">
+            <div
+              className={`h-full ${tone.fill} transition-[width] duration-100`}
+              style={{ width: `${Math.min(100, Math.max(0, interaction.progress))}%` }}
+            />
+          </div>
+        </div>
+      )}
+      <div className={`rounded-lg border ${tone.border} bg-black/85 px-4 py-2 text-center text-xs font-black tracking-wider ${tone.text} shadow-lg`}>
+        {/* The prompt names the control the player actually has. */}
+        {isTouch ? interaction.label.replace("HOLD E", "HOLD · INTERACT") : interaction.label}
+      </div>
+    </div>
+  );
+}
+
 /** How long the Gun Game attachment note stays after a weapon swap. */
 const GUNGAME_ATTACHMENT_NOTE_MS = 4500;
 
