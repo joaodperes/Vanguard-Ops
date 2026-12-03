@@ -94,7 +94,7 @@ import { createServer, type Server as HttpServer } from "http";
 import { getSurvivalProgress, getOrCreatePlayer } from "./player-service";
 import { normalizeSurvivalTier, survivalUnlocked, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalIncomingMultiplier, survivalOutgoingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks, type SurvivalUpgradeId } from "./survival-upgrades";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, shotWouldOverheat, type HeatConfig, type HeatState, type ArcCandidate } from "./weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeMultiplier, precisionChargeConsumesLockout, precisionChargeHeatForHold, PRECISION_CHARGE_SHOT_HEAT, PRECISION_CHARGE_LOCKOUT_MS, FLASH_BREACHER_REARM_MS, akimboHandReady, isAkimboWeapon, authorizedAkimboHand, shotWouldOverheat, type HeatConfig, type HeatState, type ArcCandidate } from "./weapon-mechanics";
 import { Server } from "socket.io";
 import type {
   C2S, S2C, PlayerNet, GameMode, MatchConfig, SnapshotPlayer, KillFeedEntry,
@@ -1420,12 +1420,24 @@ function drillRoundPunches(box:CoverBox):boolean{
  * Precision Charge): those refuse only the shot that would trip the overheat
  * lockout, so the gauge can be seen filling and emptying instead of stopping
  * the gun at a fraction of its track. */
-function allowHeatShot(room: Room, playerId: string, special: HeatConfig, now: number, extraHeat=0, conversion=false): boolean {
+/** The gauge as it stands, without spending a shot on it. Used to price a
+ * Precision Charge shot, because the charge IS the heat the weapon already has. */
+function peekHeat(room: Room, playerId: string, special: HeatConfig, now: number): HeatState {
+  const old = room.specialHeat.get(playerId) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
+  const state = old.ventUntil && old.ventUntil <= now
+    ? { ...old, heat: 0, locked: false, ventUntil: 0 } : old;
+  return coolHeat(state, special, (now - state.updatedAt) / 1000, now);
+}
+
+function allowHeatShot(room: Room, playerId: string, special: HeatConfig, now: number, extraHeat=0, conversion=false, heatFloor=0): boolean {
   const key = playerId;
   const old = room.specialHeat.get(key) ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 };
   if (old.ventUntil > now) return false;
   if (old.ventUntil && old.ventUntil <= now) { old.heat = 0; old.locked = false; old.ventUntil = 0; }
   const state = coolHeat(old, special, (now - old.updatedAt) / 1000, now);
+  // A charge is not a second resource: it IS this gauge. The held sight lifts
+  // the track to the level it has reached, and the shot is priced from there.
+  if (heatFloor > state.heat) state.heat = Math.min(special.overheatAt, heatFloor);
   if (conversion && shotWouldOverheat(state, special, extraHeat)) {
     room.specialHeat.set(key, { ...state, updatedAt: now, ventUntil: 0 });
     return false;
@@ -3720,20 +3732,30 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       }
       const heatAtts = equippedLoadout?.secondaryWeaponId === p.weaponId
         ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments;
-      const precisionChargeActive=room.mode!=="gungame"&&weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
-      const precisionHeldMs=precisionChargeActive?Math.max(0,now-(room.adsStartedAt.get(p.id)??now)):0;
-      const precisionMaxCharge=precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs);
-      // A maximum-charge shot must cool before the emitter can fire again.
-      const precisionLockUntil=room.precisionChargeLockedUntil.get(p.id)??0;
-      if(precisionMaxCharge&&precisionLockUntil>now)return;
-      const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeldMs):1;
-      const precisionHeatBonus=precisionChargeActive?precisionChargeHeatBonus(precisionHeldMs):0;
       const heat = effectiveHeatConfig(weapon,room.mode==="gungame"
         ? {sight:null,barrel:null,grip:null,magazine:null}
         : (heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null}));
       const heatIsConversion = heat!==null && weapon.special?.kind!=="heat";
-      if (heat && !allowHeatShot(room, p.id, heat, now, precisionHeatBonus, heatIsConversion)) return;
-      if(precisionMaxCharge)room.precisionChargeLockedUntil.set(p.id,now+PRECISION_CHARGE_LOCKOUT_MS);
+      const precisionChargeActive=room.mode!=="gungame"&&weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
+      const precisionHeldMs=precisionChargeActive?Math.max(0,now-(room.adsStartedAt.get(p.id)??now)):0;
+      // Charge and heat are the same number: the held sight lifts this gauge and
+      // the shot is worth whatever the gauge reads when it leaves.
+      const heatBefore = heat ? peekHeat(room, p.id, heat, now) : null;
+      const precisionHeat = precisionChargeActive&&heat ? precisionChargeHeatForHold(precisionHeldMs, heatBefore!.heat) : 0;
+      const precisionMaxCharge=precisionChargeActive&&heat!==null&&!heatBefore!.locked&&precisionChargeConsumesLockout(precisionHeat);
+      // A maximum-charge shot must cool before the emitter can fire again.
+      const precisionLockUntil=room.precisionChargeLockedUntil.get(p.id)??0;
+      if(precisionMaxCharge&&precisionLockUntil>now)return;
+      const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeat):1;
+      const precisionShotHeat=precisionChargeActive&&!precisionMaxCharge?PRECISION_CHARGE_SHOT_HEAT:0;
+      if (heat && !allowHeatShot(room, p.id, heat, now, precisionShotHeat, heatIsConversion, precisionChargeActive?precisionHeat:0)) return;
+      if(precisionMaxCharge){
+        // The lethal shot dumps the rest of the gauge: overheated, then a vent.
+        const spent = room.specialHeat.get(p.id);
+        room.specialHeat.set(p.id, { ...(spent ?? { ...freshHeat(), updatedAt: now, ventUntil: 0 }),
+          heat: heat!.overheatAt, locked: true, updatedAt: now, ventUntil: 0 });
+        room.precisionChargeLockedUntil.set(p.id,now+PRECISION_CHARGE_LOCKOUT_MS);
+      }
       if(isThrowingKnife(weapon.id)){
         // Don't enter the infinite-ammo melee arc or the firearm reload path.
         throwKnifeFrom(room,p,msg.origin,msg.dir,now,room.mode==="gungame"?"default":msg.skinId);

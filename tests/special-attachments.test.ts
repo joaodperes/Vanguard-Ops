@@ -1,7 +1,7 @@
 import {describe,expect,test} from "bun:test";
 import {ATTACHMENTS,compatibleAttachments,effectiveHeatConfig,heatVentDurationMs,computeEffectiveStats,weaponById} from "../src/lib/game-data";
 import {EQUIPMENT} from "../src/lib/equipment";
-import {arcChainsEnabled,crossbowReloadControlsCadence,crossbowReloadCycleMs,burstShotIntervalMs,HYPERBURST_INTRA_BURST_MULTIPLIER,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatBonus} from "../src/lib/weapon-mechanics";
+import {arcChainsEnabled,crossbowReloadControlsCadence,crossbowReloadCycleMs,burstShotIntervalMs,HYPERBURST_INTRA_BURST_MULTIPLIER,AKIMBO_WEAPON_IDS,FEEDBACK_LOOP_TASER_MS,CDP_HITS_PER_PULSE,CDP_PULSE_RADIUS,CDP_FLASH_MS,advanceCdpHitCount,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,drillchargeSplashDamage,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,explosivePayloadSplashDamage,PRECISION_CHARGE_FULL_MS,PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER,PRECISION_CHARGE_FULL_HEAT,PRECISION_CHARGE_SHOT_HEAT,precisionChargeProgress,precisionChargeMultiplier,precisionChargeHeatForHold,precisionChargeConsumesLockout,addHeat,freshHeat,shotWouldOverheat} from "../src/lib/weapon-mechanics";
 
 describe("Special attachment compatibility",()=>{
   const ids=[
@@ -163,16 +163,54 @@ describe("Special attachment compatibility",()=>{
     expect(explosivePayloadSplashDamage(EXPLOSIVE_PAYLOAD_BLAST_RADIUS*0.99))
       .toBeLessThan(1);
   });
-  test("Precision Charge converts Electron to semi-auto, ramps damage and heat to lethal maximum",()=>{
+  test("Precision Charge is one property: the heat track is the charge",()=>{
     const atts={sight:null,barrel:null,grip:"grip_precision_charge",magazine:null};
     const stats=computeEffectiveStats(weaponById("rifle_electron"),atts);
     expect(stats.auto).toBe(false);
+    const config=effectiveHeatConfig(weaponById("rifle_electron"),atts)!;
+    // Holding the sight fills the weapon's own gauge, and nothing else.
+    expect(precisionChargeHeatForHold(0,0)).toBe(0);
+    expect(precisionChargeHeatForHold(PRECISION_CHARGE_FULL_MS,0)).toBe(PRECISION_CHARGE_FULL_HEAT);
+    expect(precisionChargeHeatForHold(PRECISION_CHARGE_FULL_MS/2,0))
+      .toBeCloseTo(PRECISION_CHARGE_FULL_HEAT/2,5);
+    // Charging never crosses the overheat line on its own.
+    expect(PRECISION_CHARGE_FULL_HEAT).toBeLessThan(config.overheatAt);
     expect(precisionChargeProgress(0)).toBe(0);
-    expect(precisionChargeProgress(PRECISION_CHARGE_FULL_MS)).toBe(1);
+    expect(precisionChargeProgress(PRECISION_CHARGE_FULL_HEAT)).toBe(1);
     expect(precisionChargeMultiplier(0)).toBe(1);
-    expect(precisionChargeMultiplier(PRECISION_CHARGE_FULL_MS)).toBe(PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER);
-    expect(27*precisionChargeMultiplier(PRECISION_CHARGE_FULL_MS)).toBeGreaterThan(100);
-    expect(precisionChargeHeatBonus(PRECISION_CHARGE_FULL_MS)).toBe(15);
+    expect(precisionChargeMultiplier(PRECISION_CHARGE_FULL_HEAT)).toBe(PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER);
+    expect(27*precisionChargeMultiplier(PRECISION_CHARGE_FULL_HEAT)).toBeGreaterThan(100);
+    expect(precisionChargeConsumesLockout(PRECISION_CHARGE_FULL_HEAT)).toBe(true);
+    expect(precisionChargeConsumesLockout(PRECISION_CHARGE_FULL_HEAT/2)).toBe(false);
+  });
+  test("a full charge leaves the emitter overheated, a hipfire tap barely warms it",()=>{
+    const atts={sight:null,barrel:null,grip:"grip_precision_charge",magazine:null};
+    const config=effectiveHeatConfig(weaponById("rifle_electron"),atts)!;
+    // The charged shot is fired from the top of the track and blows it: the
+    // gauge comes back locked, which is the cooldown the player then waits out.
+    const charged=freshHeat();
+    charged.heat=precisionChargeHeatForHold(PRECISION_CHARGE_FULL_MS,0);
+    const afterFull=addHeat(charged,config,1000,0)!;
+    expect(afterFull).not.toBeNull();
+    expect(afterFull.locked).toBe(true);
+    expect(afterFull.heat).toBe(config.overheatAt);
+    // A hipfire or quick-ADS tap adds a few points to the same track, so
+    // sustained semi-auto stays at base damage and never overheats by itself.
+    const tap=addHeat(freshHeat(),config,1000,PRECISION_CHARGE_SHOT_HEAT)!;
+    expect(tap.locked).toBe(false);
+    expect(tap.heat).toBeLessThan(PRECISION_CHARGE_FULL_HEAT/4);
+    expect(precisionChargeMultiplier(tap.heat)).toBeLessThan(1.25);
+    // ...and a tap is never the shot the conversion guard refuses.
+    expect(shotWouldOverheat(freshHeat(),config,PRECISION_CHARGE_SHOT_HEAT)).toBe(false);
+  });
+  test("without the grip the Electron is a plain full-auto heat rifle",()=>{
+    const bare=computeEffectiveStats(weaponById("rifle_electron"),{sight:null,barrel:null,grip:null,magazine:null});
+    expect(bare.auto).toBe(true);
+    const config=effectiveHeatConfig(weaponById("rifle_electron"),{sight:null,barrel:null,grip:null,magazine:null})!;
+    // Every shot, ADS or hipfire, builds the same gauge.
+    const one=addHeat(freshHeat(),config,1000)!;
+    expect(one.heat).toBe(config.heatPerShot);
+    expect(one.heat).toBeGreaterThan(0);
   });
   test("launcher and smoke compatibility follows the intended rifle roles",()=>{
     expect(compatibleAttachments("rifle_falcon","barrel")).toContain("barrel_mgl_falcon");

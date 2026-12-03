@@ -1475,10 +1475,10 @@ export function CosmeticCrosshair({styleId,color,size,gap}:{
 }
 
 /* ─────────────────────────── Combat gear read-outs ─────────────────────────── */
-/** Heat / vent bar. With Precision Charge equipped the SAME bar carries the
- * charge level (amber overlay) instead of spawning a second, competing gauge:
- * "how charged is this shot" and "how close am I to overheating" are the same
- * resource. A full charge blacks the bar out behind a reload-style cooldown. */
+/** Heat / vent bar. With Precision Charge equipped this is also the charge bar:
+ * the emitter's charge IS its heat, so the track changes colour and reads out
+ * the charge instead of stacking a second, competing gauge on top of itself.
+ * A full charge blacks the bar out behind a reload-style cooldown. */
 function HeatReadout({ hud }: { hud: HudState }) {
   const precision = hud.precisionCharge;
   const chargeCooldown = hud.precisionChargeCooldownMs ?? 0;
@@ -1487,7 +1487,7 @@ function HeatReadout({ hud }: { hud: HudState }) {
   const overdrive = hud.weaponId === "lmg_hv";
   const barText = hud.overheated ? "OVERHEATED"
     : chargeCooldown > 0 ? `CHARGED SHOT COOLING · ${(chargeCooldown / 1000).toFixed(1)}s`
-    : precision !== undefined && charge >= 1 ? "FULL CHARGE · LETHAL"
+    : precision !== undefined ? (charge >= 1 ? "CHARGE 100% · LETHAL" : `CHARGE ${Math.round(charge * 100)}%`)
     : overdrive ? `OVERDRIVE ${Math.round(hud.heat ?? 0)}%`
     : `HEAT ${Math.round(hud.heat ?? 0)}%`;
   // Venting is a weapon mechanic, not an instruction: the on-screen key legend
@@ -1501,21 +1501,16 @@ function HeatReadout({ hud }: { hud: HudState }) {
       <div className={`text-lg font-black tracking-widest ${locked ? "text-rose-400" : charge >= 1 ? "text-amber-200" : "text-cyan-300"}`}>
         {barText}
       </div>
-      <div className="relative ml-auto h-2 w-44 overflow-hidden rounded-full bg-white/15">
-        <div className={`h-full transition-all duration-100 ${hud.overheated ? "bg-rose-500" : "bg-cyan-400"}`}
-          style={{ width: `${Math.max(0, Math.min(100, hud.heat ?? 0))}%` }} />
-        {precision !== undefined && (
-          <div className="absolute inset-y-0 left-0 bg-amber-300/85 transition-all duration-100"
-            style={{ width: `${charge * 100}%` }} data-testid="precision-charge-overlay" />
-        )}
-        {precision !== undefined && (
-          <div className="absolute inset-y-0 w-px bg-amber-100/90" style={{ left: "100%" }} />
-        )}
+      <div className="relative ml-auto h-2 w-44 overflow-hidden rounded-full bg-white/15" data-testid="precision-charge-overlay">
+        {/* One track, one fill: on the emitter the amber IS the heat. */}
+        <div className={`h-full transition-all duration-100 ${hud.overheated
+          ? "bg-rose-500" : precision !== undefined ? "bg-amber-300" : "bg-cyan-400"}`}
+          style={{ width: `${Math.max(0, Math.min(100, precision !== undefined ? charge * 100 : hud.heat ?? 0))}%` }} />
         {chargeCooldown > 0 && <div className="absolute inset-0 bg-black/45" />}
       </div>
-      {precision !== undefined && (
+      {precision !== undefined && hud.precisionChargeReady && (
         <div className="text-[10px] font-bold tracking-widest text-amber-200/90 mt-0.5">
-          {hud.precisionChargeReady ? "PRECISION CHARGE READY" : `CHARGE ${Math.round(charge * 100)}%`}
+          PRECISION CHARGE READY
         </div>
       )}
       {hintText && <div className="text-[10px] text-white/50 mt-1">{hintText}</div>}

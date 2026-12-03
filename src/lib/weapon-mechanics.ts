@@ -219,33 +219,52 @@ export function explosivePayloadSplashDamage(distance:number):number{
   return EXPLOSIVE_PAYLOAD_BLAST_DAMAGE*(1-distance/EXPLOSIVE_PAYLOAD_BLAST_RADIUS);
 }
 
-/** Electron precision conversion: hold ADS to charge for up to 1.2s.
+/** Electron precision conversion: heat and charge are ONE property.
  *
- * The charge is a *window* on the shared heat bar: while ADS is held the gauge
- * fills amber over the same track that reports heat, so the player only ever
- * reads one resource. A maximum charge deals a lethal hit, then the emitter
- * locks into a reload-style cooldown instead of instantly re-charging. Rapid
- * semi-auto taps remain allowed; they simply add less heat and deal base damage.
+ * There is no second bar and no second timer. Holding the sight with the
+ * Precision Charge grip pushes the weapon's own heat up the same track a
+ * hipfire shot fills; whatever that track reads when the shot leaves is both
+ * how much damage the shot deals and how close the emitter is to blowing. At
+ * the top of the track the shot is lethal, and firing it dumps the rest of the
+ * gauge: the weapon is left overheated and must cool before it can charge
+ * again. Hipfire and quick-ADS taps add a few points each, so sustained
+ * semi-auto stays at base damage and never cooks the gun.
+ *
+ * Without the grip the Electron is the catalog's ordinary full-auto rifle: it
+ * builds heat on every shot, ADS or hipfire, and vents when the track fills.
  */
 export const PRECISION_CHARGE_FULL_MS = 1200;
 export const PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER = 3.8;
-export const PRECISION_CHARGE_MAX_EXTRA_HEAT = 15;
-/** Lockout applied after firing a maximum-charge shot (reload-style bar). */
+/** Top of the track that still reads as "charged but not blown". */
+export const PRECISION_CHARGE_FULL_HEAT = 96;
+/** Charge rate, expressed in the same units as every other heat source. */
+export const PRECISION_CHARGE_HEAT_PER_SECOND = PRECISION_CHARGE_FULL_HEAT / (PRECISION_CHARGE_FULL_MS / 1000);
+/** What one hipfire or quick-ADS tap adds to the same track: a fifth of a full
+ * charge at most, so a tapping player never approaches lethal damage. */
+export const PRECISION_CHARGE_SHOT_HEAT = 2;
+/** Recovery imposed after the charged shot leaves (the emitter is blown). */
 export const PRECISION_CHARGE_LOCKOUT_MS = 2600;
-export function precisionChargeProgress(heldMs:number):number{
-  return Math.max(0,Math.min(1,Number.isFinite(heldMs)?heldMs/PRECISION_CHARGE_FULL_MS:0));
+
+/** The track reading after `heldMs` of held sight, from a `heat` of heat. */
+export function precisionChargeHeatForHold(heldMs: number, heat: number): number {
+  const held = Number.isFinite(heldMs) ? Math.max(0, Math.min(PRECISION_CHARGE_FULL_MS, heldMs)) : 0;
+  const charged = PRECISION_CHARGE_HEAT_PER_SECOND * (held / 1000);
+  const base = Number.isFinite(heat) ? Math.max(0, heat) : 0;
+  return Math.max(0, Math.min(PRECISION_CHARGE_FULL_HEAT, Math.max(base, charged)));
 }
-/** Damage multiplier. A fully charged shot is explicitly lethal (>=100 raw
- * damage before range/falloff), while every intermediate level scales. */
-export function precisionChargeMultiplier(heldMs:number):number{
-  return 1+(PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER-1)*precisionChargeProgress(heldMs);
+/** Charge level as a 0..1 read-out of the heat track. */
+export function precisionChargeProgress(heat: number): number {
+  if (!Number.isFinite(heat)) return 0;
+  return Math.max(0, Math.min(1, heat / PRECISION_CHARGE_FULL_HEAT));
 }
-export function precisionChargeHeatBonus(heldMs:number):number{
-  return PRECISION_CHARGE_MAX_EXTRA_HEAT*precisionChargeProgress(heldMs);
+/** Damage multiplier for the heat the shot is fired at. A top-of-track shot is
+ * explicitly lethal (>=100 raw damage before range falloff). */
+export function precisionChargeMultiplier(heat: number): number {
+  return 1 + (PRECISION_CHARGE_MAX_DAMAGE_MULTIPLIER - 1) * precisionChargeProgress(heat);
 }
-/** True when the shot just fired was a maximum-charge, lethal one. */
-export function precisionChargeConsumesLockout(heldMs:number):boolean{
-  return precisionChargeProgress(heldMs)>=1;
+/** True when this heat level fires the lethal shot and blows the track. */
+export function precisionChargeConsumesLockout(heat: number): boolean {
+  return Number.isFinite(heat) && heat >= PRECISION_CHARGE_FULL_HEAT - 0.5;
 }
 
 /** Flash Breacher rearm time. Shared by the offline tick and the server so the

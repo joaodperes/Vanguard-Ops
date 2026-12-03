@@ -60,7 +60,7 @@ import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
 import { createMapSurfaceMaterials, createMossDecalMaterial, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeHeatBonus, precisionChargeConsumesLockout, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeConsumesLockout, precisionChargeHeatForHold, PRECISION_CHARGE_SHOT_HEAT, PRECISION_CHARGE_FULL_HEAT, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
@@ -10092,7 +10092,15 @@ export class FPSEngine {
         id === this.secondaryWeaponId ? (this.opts.loadout.secondaryAttachments ?? {sight:null,barrel:null,grip:null,magazine:null}) :
         {sight:null,barrel:null,grip:null,magazine:null};
       const heat = effectiveHeatConfig(weaponById(id),heatAtts);
-      if (heat) this.heatStates.set(id, coolHeat(state, heat, dt, now));
+      if (!heat) continue;
+      const cooled = coolHeat(state, heat, dt, now);
+      // Holding the sight on the Precision Charge emitter charges the very same
+      // gauge instead of a parallel one; a blown emitter cannot be charged.
+      const charging = id===this.weaponId&&this.aiming&&!cooled.locked&&
+        id==="rifle_electron"&&(heatAtts?.grip??null)==="grip_precision_charge";
+      this.heatStates.set(id, charging
+        ? { ...cooled, heat: precisionChargeHeatForHold(Math.max(0,now-this.precisionChargeStartedAt), cooled.heat) }
+        : cooled);
     }
     this.updateHeatConversionVent(now);
     const time=Date.now();
@@ -11216,37 +11224,51 @@ export class FPSEngine {
     const special = w.special;
     const currentAttachments=this.getCurrentAttachments();
     const precisionChargeActive=w.id==="rifle_electron"&&currentAttachments.grip==="grip_precision_charge"&&this.aiming;
-    const precisionHeldMs=precisionChargeActive?Math.max(0,now-this.precisionChargeStartedAt):0;
-    const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeldMs):1;
-    const precisionHeatBonus=precisionChargeActive?precisionChargeHeatBonus(precisionHeldMs):0;
     const heatConfig = effectiveHeatConfig(w,currentAttachments);
+    // Charge and heat are the same number. Holding the sight drives the weapon's
+    // own gauge up; the shot is worth whatever the gauge reads when it leaves.
+    const heatStateNow = this.heatStates.get(w.id) ?? freshHeat();
+    const precisionHeat = precisionChargeActive&&heatConfig
+      ? precisionChargeHeatForHold(Math.max(0,now-this.precisionChargeStartedAt), heatStateNow.heat) : 0;
+    const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeat):1;
     // A maximum-charge shot is spent: the emitter must cool before it can fire
     // again, exactly like a reload. Lockout is refunded only when the shot is.
-    if(heatConfig&&precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs)&&
-      this.precisionChargeLockedUntil>now)return;
+    const precisionMaxCharge = precisionChargeActive&&heatConfig!==null&&!heatStateNow.locked&&
+      precisionChargeConsumesLockout(precisionHeat);
+    if(precisionMaxCharge&&this.precisionChargeLockedUntil>now)return;
     const heatConversion = heatConfig!==null && w.special?.kind!=="heat";
     if (heatConfig) {
-      const state = this.heatStates.get(w.id) ?? freshHeat();
+      const state = heatStateNow;
       // The gauge is the magazine for a heat weapon, but a CONVERSION weapon
       // (Hailstrom + Overdrive, Electron + Precision Charge) still owns a real
       // belt. Refuse only the shot that would trip the overheat lockout and
       // leave headroom to keep firing, so heat fills and empties readably
       // instead of stopping the gun at a fraction of the gauge.
-      const blocked = heatConversion &&
-        (this.heatOverheatedAt !== undefined || shotWouldOverheat(state, heatConfig, precisionHeatBonus));
+      // The charged shot is fired at the top of the track by definition, so it
+      // is never the shot the conversion guard exists to refuse.
+      const chargedState = precisionChargeActive
+        ? { ...state, heat: Math.max(state.heat, precisionHeat) } : state;
+      const shotHeat = precisionChargeActive&&!precisionMaxCharge ? PRECISION_CHARGE_SHOT_HEAT : 0;
+      const blocked = heatConversion && !precisionMaxCharge &&
+        (this.heatOverheatedAt !== undefined || shotWouldOverheat(chargedState, heatConfig, shotHeat));
       if (blocked) {
         // The gauge is full: refuse the shot instead of silently cutting the
         // burst short, and let the update loop start the vent a beat later so
         // the player sees the top of the track before it opens.
         this.heatOverheatedAt ??= now;
       } else {
-        const next = addHeat(state, heatConfig, now, precisionHeatBonus);
+        const next = addHeat(chargedState, heatConfig, now, shotHeat);
         if (!next) return; // locked by overheat; no bullets or energy consumed
         this.heatStates.set(w.id, next);
       }
     }
-    if(heatConfig&&precisionChargeActive&&precisionChargeConsumesLockout(precisionHeldMs))
+    if(precisionMaxCharge){
+      // The lethal shot dumps the rest of the gauge: the emitter is blown and
+      // has to cool before the next charge can start.
+      const after = this.heatStates.get(w.id) ?? heatStateNow;
+      this.heatStates.set(w.id, { ...after, heat: heatConfig?.overheatAt ?? PRECISION_CHARGE_FULL_HEAT, locked: true });
       this.precisionChargeLockedUntil=now+PRECISION_CHARGE_LOCKOUT_MS;
+    }
     if (w.wonder?.kind === "turret" && this.opts.online) {
       if (this.turretDeployPending) return;
       const current = tickWonderCharges(
@@ -16044,11 +16066,12 @@ export class FPSEngine {
       akimboRightAmmo:this.isAkimboActive()?this.akimboAmmo.right:undefined,
       akimboHandMagSize:this.isAkimboActive()?akimboHandCapacity(this.eff.magSize):undefined,
       heat: effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
-      precisionCharge: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?precisionChargeProgress(this.aiming?Math.max(0,now-this.precisionChargeStartedAt):0):undefined,
+      // The read-out is the heat track itself: one bar, one number.
+      precisionCharge: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?precisionChargeProgress(this.heatStates.get(this.weaponId)?.heat??0):undefined,
       precisionChargeCooldownMs: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?Math.max(0,this.precisionChargeLockedUntil-now):undefined,
       precisionChargeReady: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"
-        ? this.precisionChargeLockedUntil<=now && this.aiming && this.precisionChargeLockedUntil>-Infinity
-          && precisionChargeProgress(Math.max(0,now-this.precisionChargeStartedAt))>=1 : undefined,
+        ? this.precisionChargeLockedUntil<=now && !(this.heatStates.get(this.weaponId)?.locked??false)
+          && precisionChargeProgress(this.heatStates.get(this.weaponId)?.heat??0)>=1 : undefined,
       overheated: this.heatStates.get(this.weaponId)?.locked ?? false,
       boltCharges: this.weaponId === "crossbow_reclaimer" ? this.boltCharges : undefined,
       knifeRechargeMs: isThrowingKnife(this.weaponId)?throwingKnifeRemainingMs(this.throwingKnifeState,now,this.opts.mode==="gungame"):undefined,
