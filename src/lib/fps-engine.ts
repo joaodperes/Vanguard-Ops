@@ -2127,8 +2127,6 @@ export class FPSEngine {
   private buildCastleWallDressing() {
     const details=castleWallDressing(this.map.cover);
     if(!details.length)return;
-    const slitMat=new THREE.MeshStandardMaterial({color:0x0b0908,roughness:1});
-    const sillMat=new THREE.MeshStandardMaterial({color:0x9a8f80,roughness:.95});
     const crackMat=new THREE.MeshStandardMaterial({color:0x1d1714,roughness:1,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     const rubbleMat=new THREE.MeshStandardMaterial({color:0x6f665b,roughness:.98});
@@ -2143,11 +2141,6 @@ export class FPSEngine {
     for(const detail of details){
       const {x,y,z,w,h,d,seed}=detail;
       switch(detail.kind){
-        case "arrow_slit":add(new THREE.Mesh(new THREE.BoxGeometry(w,h,d),slitMat),x,y,z);break;
-        case "slit_sill":{
-          const sill=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),sillMat);
-          sill.receiveShadow=true;add(sill,x,y,z);break;
-        }
         case "crack":case "chip":{
           const flaw=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),crackMat);
           flaw.rotation.z=(seed-.5)*.9;add(flaw,x,y,z);break;

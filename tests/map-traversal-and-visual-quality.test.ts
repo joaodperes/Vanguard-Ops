@@ -4,7 +4,7 @@ import {propColliders} from "../src/lib/map-visuals";
 import {cityCoverKey,hiddenCityColliderKeys,hiddenDetailedPropColliderKeys} from "../src/lib/city-render-colliders";
 import {surfaceBumpScale} from "../src/lib/map-materials";
 import {
-  CASTLE_MASONRY_MATERIALS,CASTLE_RUBBLE_MAX_PROUD,CASTLE_SLIT_HEIGHT,CASTLE_WALL_MIN_HEIGHT,
+  CASTLE_MASONRY_MATERIALS,CASTLE_RUBBLE_MAX_PROUD,CASTLE_WALL_MIN_HEIGHT,
   castleWallDressing,castleWalls,
 } from "../src/lib/castle-wall-dressing";
 import {
@@ -245,24 +245,19 @@ describe("Forest Warfare giants",()=>{
 
 describe("Emberhold masonry dressing",()=>{
   const cover=MAPS.emberhold.cover;
-  test("arrow loops, moss, cracks and rubble dress tall stone walls only",()=>{
+  test("moss, cracks and rubble dress tall stone walls only",()=>{
     const walls=castleWalls(cover);
     expect(walls.length).toBeGreaterThanOrEqual(10);
     expect(walls.every(w=>w.topY-w.baseY>=CASTLE_WALL_MIN_HEIGHT)).toBe(true);
     const details=castleWallDressing(cover);
     expect(details.length).toBeGreaterThan(80);
-    const slits=details.filter(d=>d.kind==="arrow_slit");
-    expect(slits.length).toBeGreaterThanOrEqual(10);
-    for(const slit of slits){
-      expect(slit.h).toBeCloseTo(CASTLE_SLIT_HEIGHT,2);
-      // Always above head height so no loop sits in a doorway or window.
-      const wall=walls.find(w=>slit.x>=w.box.pos[0]-w.box.size[0]-.2&&slit.x<=w.box.pos[0]+w.box.size[0]+.2&&
-        slit.z>=w.box.pos[2]-w.box.size[2]-.2&&slit.z<=w.box.pos[2]+w.box.size[2]+.2)!;
-      expect(slit.y-slit.h/2).toBeGreaterThan(wall.baseY+2.2);
-      // Narrow vertical loop, thicker than wide in no axis (slit, not window).
-      expect(Math.min(slit.w,slit.d)).toBeLessThanOrEqual(.26);
-      expect(slit.h).toBeGreaterThan(Math.max(slit.w,slit.d));
-    }
+    // Round 22: no painted-on openings. The arrow loops were near-black boxes
+    // 2 cm proud of the wall, which read as black rectangles; the grammar now
+    // draws no opening at all, so nothing on a wall is a fake hole.
+    expect(details.some(d=>(d.kind as string)==="arrow_slit"||(d.kind as string)==="slit_sill")).toBe(false);
+    const moss=details.filter(d=>d.kind==="moss");
+    expect(moss.length).toBeLessThan(walls.length*6);   // rarer than the old blotching
+    expect(moss.length).toBeGreaterThan(0);
     for(const rubble of details.filter(d=>d.kind==="rubble")){
       const wall=walls.find(w=>rubble.x>=w.box.pos[0]-w.box.size[0]-.5&&rubble.x<=w.box.pos[0]+w.box.size[0]+.5&&
         rubble.z>=w.box.pos[2]-w.box.size[2]-.5&&rubble.z<=w.box.pos[2]+w.box.size[2]+.5)!;

@@ -14,6 +14,8 @@ import { describe, expect, test } from "bun:test";
 import { MAPS } from "../src/lib/game-protocol";
 import type { CoverBox } from "../src/lib/game-protocol";
 import {
+  CASTLE_MOSS_PATTERNS,
+  CASTLE_MOSS_PER_FACE_MAX,
   CASTLE_RUBBLE_MAX_PROUD,
   CASTLE_WALL_MIN_HEIGHT,
   castleWallDressing,
@@ -90,19 +92,28 @@ describe("Emberhold castle dressing", () => {
     }
   });
 
-  test("battlements get arrow loops at head height, not on the ground", () => {
-    const slits = details.filter(d => d.kind === "arrow_slit");
-    expect(slits.length).toBeGreaterThan(walls.length);
-    for (const slit of slits) {
-      const wall = wallOf(slit)!;
-      expect(slit.y).toBeGreaterThan(wall.baseY + 2.2);
-      expect(slit.y).toBeLessThan(wall.topY);
-    }
+  test("no painted-on openings, and moss stays a rare low-foot detail", () => {
+    // Round 22: the arrow loops and their sills were near-black boxes standing
+    // 2 cm proud of the masonry — black rectangles, never openings. They are
+    // gone rather than faked; nothing in the grammar draws an opening now.
+    expect(details.some(d => (d.kind as string) === "arrow_slit")).toBe(false);
+    expect(details.some(d => (d.kind as string) === "slit_sill")).toBe(false);
     const moss = details.filter(d => d.kind === "moss");
+    expect(moss.length).toBeGreaterThan(0);
+    // At most two patches per face, so a wall reads as weathered, not blotched.
+    const perFace = new Map<string, number>();
     for (const patch of moss) {
+      // One wall face is identified by its wall and the axis it faces.
       const wall = wallOf(patch)!;
+      const key = `${Math.round(wall.box.pos[0])}:${Math.round(wall.box.pos[2])}:${patch.face}`;
+      perFace.set(key, (perFace.get(key) ?? 0) + 1);
       // Damp-foot moss: low on the wall, never mid-shield.
       expect(patch.y).toBeLessThan(wall.baseY + 2.6);
     }
+    for (const count of perFace.values()) expect(count).toBeLessThanOrEqual(CASTLE_MOSS_PER_FACE_MAX);
+    // …and the patches are not one repeated shape: the grammar has several
+    // footprints, and a map this size uses more than one of them.
+    const ratios = new Set(moss.map(p => `${(p.w / p.h).toFixed(2)}`));
+    expect(ratios.size).toBeGreaterThanOrEqual(CASTLE_MOSS_PATTERNS);
   });
 });

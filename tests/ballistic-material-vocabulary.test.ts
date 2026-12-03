@@ -168,15 +168,16 @@ describe("Static batching keeps the new detail affordable",()=>{
   test("castle dressing shapes merge into a handful of draws per material",()=>{
     // Same shapes the engine builds for Emberhold: boxes and one shared dodecahedron.
     const details=castleWallDressing(MAPS.emberhold.cover);
-    expect(details.length).toBeGreaterThan(1000);
+    // Fewer pieces than the pre-Round-22 grammar (1,270), which counted 216
+    // painted-on arrow loops and 432 sills; the batch still has to stay small.
+    expect(details.length).toBeGreaterThan(400);
     const scene=new THREE.Scene();
-    const slit=new THREE.MeshStandardMaterial(),sill=new THREE.MeshStandardMaterial(),
-      crack=new THREE.MeshStandardMaterial(),rubble=new THREE.MeshStandardMaterial(),
+    const crack=new THREE.MeshStandardMaterial(),rubble=new THREE.MeshStandardMaterial(),
       moss=new THREE.MeshStandardMaterial({alphaTest:.42,polygonOffset:true});
     const dodeca=new THREE.DodecahedronGeometry(1,0),plane=new THREE.PlaneGeometry(1,1);
     for(const d of details){
       const geo=d.kind==="rubble"?dodeca:d.kind==="moss"?plane:new THREE.BoxGeometry(d.w,d.h,d.d);
-      const mesh=new THREE.Mesh(geo,d.kind==="arrow_slit"?slit:d.kind==="slit_sill"?sill:d.kind==="crack"||d.kind==="chip"?crack:d.kind==="rubble"?rubble:moss);
+      const mesh=new THREE.Mesh(geo,d.kind==="crack"||d.kind==="chip"?crack:d.kind==="rubble"?rubble:moss);
       mesh.position.set(d.x,d.y,d.z);scene.add(mesh);
     }
     const before=scene.children.length;

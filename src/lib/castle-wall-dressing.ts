@@ -1,8 +1,8 @@
 /** Cosmetic masonry dressing for Emberhold's curtain walls, towers and keeps.
  *
  * Pure, deterministic geometry grammar shared with the renderer and tests:
- * arrow slits with dressed sills, moss/lichen growth near the base, cracks and
- * spalled chips, and rubble that hugs the wall foot. Nothing here creates
+ * moss/lichen growth near the base, cracks and spalled chips, and rubble that
+ * hugs the wall foot. Nothing here creates
  * collision. Every piece either lies on a wall face or sits within 0.4 units of
  * it, inside the strip the player capsule can never occupy, so no visible
  * decoration is ever walk-through. Timber (ballistic) parts and low furniture
@@ -18,7 +18,7 @@
 import type { CoverBox } from "./game-protocol";
 
 export type CastleWallFace = "north" | "south" | "east" | "west";
-export type CastleWallDetailKind = "arrow_slit" | "slit_sill" | "moss" | "crack" | "chip" | "rubble";
+export type CastleWallDetailKind = "moss" | "crack" | "chip" | "rubble";
 export interface CastleWallDetail {
   kind: CastleWallDetailKind;
   /** World-space centre of the detail volume. */
@@ -44,9 +44,13 @@ export const CASTLE_WALL_MIN_HEIGHT = 4.4;
 export const CASTLE_WALL_THIN = 2.4;
 /** Rubble never protrudes further than this from the wall (player radius is 0.45). */
 export const CASTLE_RUBBLE_MAX_PROUD = 0.4;
-export const CASTLE_SLIT_HEIGHT = 1.25;
-export const CASTLE_SLIT_WIDTH = 0.26;
-export const CASTLE_SLIT_SPACING = 4.6;
+/** Number of moss patches a wall foot may carry. The grammar used to place up to
+ * five per face (10.8 per wall across four faces), which read as a repeated
+ * blotch pattern rather than weathering. */
+export const CASTLE_MOSS_PER_FACE_MAX = 2;
+/** The distinct moss patch shapes the renderer can pick from. Each is a
+ * different footprint, so a wall never repeats one blob. */
+export const CASTLE_MOSS_PATTERNS = 3;
 
 function hash01(seed: string): number {
   let h = 2166136261;
@@ -152,28 +156,24 @@ export function castleWallDressing(cover: readonly CoverBox[]): CastleWallDetail
           : [faceCoord + frame.nx * (proud + thick / 2), cz + along];
         out.push({ kind, x, y, z, w: alongX ? w : thick, h, d: alongX ? thick : w, face, seed });
       };
-      // Arrow loops sit above head height on the wall's outer and inner faces.
-      const slitY = Math.max(baseY + 3.1, topY - 1.55);
-      if (slitY - CASTLE_SLIT_HEIGHT / 2 > baseY + 2.2 && length >= 3.4) {
-        const count = Math.max(1, Math.floor((length - 1.6) / CASTLE_SLIT_SPACING) + 1);
-        const span = length - 2.2;
-        for (let i = 0; i < count; i++) {
-          const along = count === 1 ? 0 : -span / 2 + (span * i) / (count - 1);
-          const seed = hash01(seedBase + ":slit:" + i);
-          // Narrow vertical loop with a splayed sill below and a lintel above.
-          place("arrow_slit", along, slitY, CASTLE_SLIT_WIDTH, CASTLE_SLIT_HEIGHT, 0, .05, seed);
-          place("slit_sill", along, slitY - CASTLE_SLIT_HEIGHT / 2 - .09, CASTLE_SLIT_WIDTH + .5, .16, 0, .11, seed);
-          place("slit_sill", along, slitY + CASTLE_SLIT_HEIGHT / 2 + .09, CASTLE_SLIT_WIDTH + .42, .14, 0, .09, seed);
-        }
-      }
-      // Damp-footed moss and lichen: irregular patches low on the face.
-      const mossCount = Math.min(5, Math.max(1, Math.floor(length / 3.4)));
+      // Damp-footed moss and lichen: at most two patches per face, each in one
+      // of CASTLE_MOSS_PATTERNS footprints, offset and rotated by its own seed.
+      // The arrow loops that used to sit here are gone: they were near-black
+      // boxes standing 2 cm proud of the masonry, which read as black rectangles
+      // stuck to the wall rather than as openings (there was never a hole).
+      const mossCount = length < 3.4 ? 0
+        : Math.min(CASTLE_MOSS_PER_FACE_MAX, Math.max(1, Math.floor(length / 7)));
       for (let i = 0; i < mossCount; i++) {
         const seed = hash01(seedBase + ":moss:" + i);
-        const along = (i + .5) / mossCount * (length - 1.2) - (length - 1.2) / 2 + (seed - .5) * .9;
-        const patchW = .9 + hash01(seedBase + ":mw:" + i) * 1.6;
-        const patchH = .55 + hash01(seedBase + ":mh:" + i) * 1.1;
-        const y = baseY + .25 + patchH / 2 + hash01(seedBase + ":my:" + i) * Math.min(1.2, height * .18);
+        const pattern = Math.floor(hash01(seedBase + ":mp:" + i) * CASTLE_MOSS_PATTERNS);
+        const along = mossCount === 1
+          ? (seed - .5) * Math.max(0, length - 2.4)
+          : (i === 0 ? -1 : 1) * (.18 + seed * .22) * length;
+        // Wide flat wash, tall narrow streak, and a low broad slab of growth.
+        const [baseW, baseH] = pattern === 0 ? [1.6, .7] : pattern === 1 ? [.55, 1.9] : [2.2, .45];
+        const patchW = baseW * (.8 + hash01(seedBase + ":mw:" + i) * .5);
+        const patchH = baseH * (.8 + hash01(seedBase + ":mh:" + i) * .5);
+        const y = baseY + .25 + patchH / 2 + hash01(seedBase + ":my:" + i) * Math.min(.9, height * .12);
         place("moss", along, y, patchW, patchH, 0, .02, seed);
       }
       // Weathering cracks and spalled chips, denser on tall ramparts.
