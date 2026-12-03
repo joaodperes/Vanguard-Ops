@@ -83,7 +83,7 @@ import { resolveMaterialPenetrationShot, traceCoverPenetration } from "./cover-p
 import { authoredBallisticCover, applyConfirmedCoverImpact, coverMaxIntegrity, damageBallisticCoverOnShot, damageBallisticCoverFromExplosion, reconcileBallisticCover } from "./material-cover-damage";
 import type { MaterialCoverImpact, GunGameAttachmentKits } from "./game-protocol";
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
-import { meleeSwingPose } from "./melee-styles";
+import { meleeHoldPose, meleeSwingMs, meleeSwingPose, meleeUsesTwoHands } from "./melee-styles";
 import { adsClearance } from "./viewmodel-clearance";
 import { combatantMarkers, friendlyMarkerVisible } from "./combatant-markers";
 import { sightRiserHeight } from "./viewmodel-sight-clearance";
@@ -4653,6 +4653,20 @@ export class FPSEngine {
       }
     }
 
+    // ---- Two-handed melee ----
+    // A sledge or a fire axe is carried in both fists: the weight has to be
+    // visible before the swing starts, and the second hand is what makes the
+    // wind-up read as a wind-up. The support fist sits just ahead of the trigger
+    // hand on the haft, so both hands travel with the weapon.
+    if (category === "melee" && meleeUsesTwoHands(wid)) {
+      const support=new THREE.Mesh(new THREE.BoxGeometry(.105,.10,.115),gloveMaterial);
+      support.rotation.z=.12;support.rotation.x=.06;
+      addPart(support,-.014,-.145,.02);
+      const supportCuff=new THREE.Mesh(new THREE.CylinderGeometry(.056,.072,.42,9),cuffMaterial);
+      supportCuff.rotation.x=-.95;supportCuff.rotation.z=.1;
+      addPart(supportCuff,-.05,-.30,.155);
+    }
+
     // muzzle flash — sits at the bare muzzle tip (or the suppressor tip if equipped)
     const flashZ = hasMuzzleAttachment ? muzzleZ - 0.2 : muzzleZ;
     const flashColor = weaponById(this.weaponId).wonder || weaponById(this.weaponId).special
@@ -5392,9 +5406,16 @@ export class FPSEngine {
     const adsViewmodelTravelFactor = this.aiming ? 0.45 : 1;
     // Apply the offset (+ recoil kick-back + reload dip + sprint sway) to each viewmodel part.
     // Parts are direct children of the camera, so their local position is camera-local.
-    const ox = this.vmOffset.x + meleeSwingX;
-    const oy = this.vmOffset.y + reloadDipY + meleeSwingY;
-    const oz = this.vmOffset.z + this.vmRecoilZ * adsViewmodelTravelFactor + meleeSwingZ;
+    // ---- Melee hold pose ----
+    // Each melee weapon is carried its own way now (see melee-styles.ts): an
+    // upright blade over the fist for the machete and axe, a point-forward grip
+    // for the knife, and a two-handed carry for the sledge. `meleeHold` is the
+    // rigid offset the swing pose is layered on top of.
+    const isMeleeWeapon = wDef.category === "melee";
+    const meleeHold = isMeleeWeapon ? meleeHoldPose(this.weaponId) : null;
+    const ox = this.vmOffset.x + meleeSwingX + (meleeHold?.x ?? 0);
+    const oy = this.vmOffset.y + reloadDipY + meleeSwingY + (meleeHold?.y ?? 0);
+    const oz = this.vmOffset.z + this.vmRecoilZ * adsViewmodelTravelFactor + meleeSwingZ + (meleeHold?.z ?? 0);
     // ---- Rigid pivot rotation ----
     // The weapon should rotate as a single rigid body around the grip (the player's
     // right hand). Previously each part rotated around its OWN local origin, which
@@ -5404,15 +5425,6 @@ export class FPSEngine {
     // around the grip pivot AND apply the same rotation to the part itself — net
     // effect: the whole weapon rotates together.
     const pivotX = 0, pivotY = -0.11, pivotZ = 0.12;  // grip position (camera-local)
-    // ---- Round 20: Melee weapon hold angle ----
-    // Melee weapons are held blade-UP with handle-DOWN (like a standard
-    // forward-grip knife hold — blade extends upward from the fist).
-    // The previous -1.1 (-63°) was too shallow AND rotated the wrong way,
-    // causing the handle to point up instead of the blade. A -π/2 (-90°)
-    // pitch rotates the forward-pointing blade to point straight UP, with
-    // the handle (at z=+0.08, forward of the grip) pointing DOWN into the fist.
-    const isMeleeWeapon = wDef.category === "melee";
-    const meleeHoldPitch = isMeleeWeapon ? Math.PI / 2.9 : 0;  // positive X pitch lifts -Z-pointing blades into view
     const fanHammerViewmodelActive=isFanHammer(this.weaponId,this.getCurrentAttachments().grip);
     // Fanning is a firing pose, not an idle/aim pose. Stop it immediately when
     // a reload, sprint, death or other action prevents the revolver from firing.
@@ -5423,15 +5435,15 @@ export class FPSEngine {
       this.ammoInMag>0 && !this.matchEnded;
     const fanAnim=fanHammerAnimating && !this.controls.reducedMotion ? Math.sin(now*.036)*.12 : 0;
     const fanRoll=fanHammerAnimating && !this.controls.reducedMotion ? Math.sin(now*.036+Math.PI/2)*.07 : 0;
-    const totalRotX = reloadPitch + this.vmRecoilPitch * adsViewmodelPitchFactor + sprintPitch + meleeSwingPitch + swapPitch + meleeHoldPitch + fanAnim +
+    const totalRotX = reloadPitch + this.vmRecoilPitch * adsViewmodelPitchFactor + sprintPitch + meleeSwingPitch + swapPitch + (meleeHold?.pitch ?? 0) + fanAnim +
       (tasered?0.035*Math.sin(twitchTime*24.5):0);
-    const totalRotZ = reloadRoll + sprintRoll + meleeSwingRoll + swapRoll + fanRoll +
+    const totalRotZ = reloadRoll + sprintRoll + meleeSwingRoll + swapRoll + fanRoll + (meleeHold?.roll ?? 0) +
       (tasered?0.045*Math.sin(twitchTime*18.2+0.7):0);
     // Compute ONE quaternion for the complete weapon. The same quaternion must
     // rotate both each part's centre (around the grip) AND its orientation.
     // Euler XYZ composes X*Z; the old hand-written coordinates composed Z*X,
     // so parts diverged whenever reload pitch and roll were both non-zero.
-    this._vmTotalQuat.setFromEuler(this._vmTotalEuler.set(totalRotX, meleeSwingYaw, totalRotZ, "XYZ"));
+    this._vmTotalQuat.setFromEuler(this._vmTotalEuler.set(totalRotX, meleeSwingYaw + (meleeHold?.yaw ?? 0), totalRotZ, "XYZ"));
     // ---- Issue d fix: Sights get in the way ----
     // The sight meshes (scope tube, iron sight ring/post, red dot window) are
     // SOLID 3D objects. If visible during ADS, they block the camera's center
@@ -6173,7 +6185,7 @@ export class FPSEngine {
     this.selfSpawnProtectedUntil = 0;
     this.quickMeleeFeedbackAt = now;
     this.meleeSwingAt = 0; // quick-melee viewmodel has its own animation
-    this.meleeSwingDur = melee.swingMs;
+    this.meleeSwingDur = meleeSwingMs(this.meleeWeaponId,melee.swingMs);
     this.manualAiming = false;
     this.weaponAudio.play("melee", { weaponId: shieldBash?RIOT_SHIELD_ID:this.meleeWeaponId, volume: 0.9 });
     if (this.opts.online) {
@@ -11699,7 +11711,9 @@ export class FPSEngine {
     this.lastShotAt = now;
     this.selfSpawnProtectedUntil = 0;
     this.meleeSwingAt = now;
-    this.meleeSwingDur = quickMeleeProfile(w.stats,w.id).swingMs;
+    // Heavy weapons draw their wind-up and crash into a shorter frame than the
+    // fire-rate cooldown, so the charge reads instead of becoming a slow sweep.
+    this.meleeSwingDur = meleeSwingMs(w.id,quickMeleeProfile(w.stats,w.id).swingMs);
     // Actual swing event, not button press (respects melee cooldown).
     this.weaponAudio.play("melee", { weaponId: this.weaponId, volume: 0.85 });
 
