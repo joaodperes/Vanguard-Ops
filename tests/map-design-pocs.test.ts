@@ -3,7 +3,7 @@ import {MAPS} from "../src/lib/game-protocol";
 import {
   FOREST_CANOPY_COVER,FOREST_TREE_DECKS,FOREST_TREE_STAIRS,FOREST_TREE_LADDERS,
   FOREST_BASE_TREES,FOREST_CANOPY_TREES,FOREST_TREE_TRUNKS,FOREST_CANOPY_DECKS,
-  forestLadderOffset,forestTreeHatch,FOREST_HATCH_HALF,
+  forestLadderOffset,forestTreeHatch,forestTrunkCollider,FOREST_HATCH_HALF,
 } from "../src/lib/forest-warfare";
 import {PLAYER_RADIUS} from "../src/lib/game-protocol";
 import {MAP_DOCUMENTS,validateMapDocument} from "../src/lib/map-documents";
@@ -56,6 +56,9 @@ describe("Forest Warfare and Breakwater route-design PoCs",()=>{
       for(let x=-12;x<=12;x+=.5)for(let z=-12;z<=12;z+=.5){
         if(x*x+z*z>12*12)continue;
         const wx=tree.x+x;
+        // The bole now fills the deck right up to its top, so points inside the
+        // trunk are held up by the trunk itself — the deck is not expected there.
+        if(Math.abs(wx-tree.x)<=forestTrunkCollider(tree)&&Math.abs(z-tree.z)<=forestTrunkCollider(tree))continue;
         const inHatch=Math.abs(wx-hatch.x)<=FOREST_HATCH_HALF&&Math.abs(z-hatch.z)<FOREST_HATCH_HALF-.02;
         expect(FOREST_TREE_DECKS.some(box=>
           Math.abs(wx-box.pos[0])<=box.size[0]&&Math.abs(z-box.pos[2])<=box.size[2]

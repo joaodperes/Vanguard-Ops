@@ -10,6 +10,7 @@ import {
 import {
   FOREST_BASE_TREES,FOREST_CANOPY_COVER,FOREST_CANOPY_TREES,FOREST_TREE_DECKS,
   FOREST_TREE_LADDERS,FOREST_TREE_PARAPETS,FOREST_TREE_TRUNKS,FOREST_CANOPY_BRIDGES,forestLadderOffset,
+  FOREST_PATHWAY_HALF,
 } from "../src/lib/forest-warfare";
 import {botGroundHeight,botMoveBlocked} from "../src/lib/bot-physics";
 
@@ -156,7 +157,9 @@ describe("Forest Warfare giants",()=>{
       const trunk=FOREST_TREE_TRUNKS.find(t=>Math.abs(t.pos[0]-tree.x)<.01&&Math.abs(t.pos[2]-tree.z)<.01)!;
       expect(trunk.kind).toBe("cover");
       expect(trunk.size[0]).toBeGreaterThanOrEqual(2.4);
-      expect(trunk.size[1]*2).toBeCloseTo(11.52,1);
+      // The bole now reaches the deck surface: a trunk that stopped 0.48 short
+      // left a notched pit in the middle of every hub deck.
+      expect(trunk.size[1]*2).toBeCloseTo(tree.top,1);
       const rungs=FOREST_TREE_LADDERS.filter(r=>Math.abs(r.pos[0]-(tree.x+tree.ladderSide*forestLadderOffset(tree)))<.01);
       expect(rungs.length).toBe(29);
       expect(rungs.every(r=>r.ladder===true&&r.kind==="stair")).toBe(true);
@@ -196,7 +199,7 @@ describe("Forest Warfare giants",()=>{
       expect(deck.length).toBeGreaterThan(10);
       // The deck's walking surface is the hub's own height, not a shared one.
       expect(Math.max(...deck.map(top))).toBeCloseTo(tree.top,6);
-      const touchingPathways=FOREST_CANOPY_COVER.filter(b=>b.size[1]<.15&&
+      const touchingPathways=FOREST_CANOPY_COVER.filter(b=>b.size[1]===FOREST_PATHWAY_HALF&&
         b.pos[0]+b.size[0]>tree.x-tree.deckRadius-1&&b.pos[0]-b.size[0]<tree.x+tree.deckRadius+1&&
         b.pos[2]+b.size[2]>tree.z-tree.deckRadius-1&&b.pos[2]-b.size[2]<tree.z+tree.deckRadius+1&&
         deck.some(d=>touchesXZ(b,d,.06)));

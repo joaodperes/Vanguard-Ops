@@ -220,7 +220,9 @@ export function botLadderAt(
   for (const cov of cover) {
     if (!cov.ladder) continue;
     const topY = cov.pos[1] + cov.size[1], bottomY = cov.pos[1] - cov.size[1];
-    if (topY <= feetY + 0.06) continue;
+    // A rung just under the feet is still held, exactly like the player's own
+    // ladderAt(): that is what lets an agent at the crest climb back down.
+    if (topY <= feetY - 0.9) continue;
     if (bottomY > feetY + PLAYER_HEIGHT * 0.6) continue;
     if (Math.abs(x - cov.pos[0]) < cov.size[0] + radius &&
         Math.abs(z - cov.pos[2]) < cov.size[2] + radius) return cov;

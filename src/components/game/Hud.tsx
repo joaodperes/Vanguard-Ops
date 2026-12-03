@@ -774,6 +774,12 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             </div>
           </div>
         )}
+        {/* Gun Game rolls a fresh kit per tier, and the roll is optional (none,
+            some or all four slots). The list is beside the ammo for a few
+            seconds after a swap, in light text: an FYI, not a fixed loadout. */}
+        {mode === "gungame" && (
+          <GunGameAttachmentFyi weaponId={hud.weaponId} names={hud.gungameAttachmentNames} />
+        )}
         {hud.reloading && <div className="text-amber-400 text-xs animate-pulse mt-1">{hud.heat !== undefined ? "VENTING…" : "RELOADING…"}</div>}
         {hud.riotShieldHp!==undefined&&<div className="text-sky-200 text-xs mt-1">
           SHIELD {Math.ceil(hud.riotShieldHp)} / 250 · {hud.riotShieldHp<=0
@@ -851,6 +857,9 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             ) : (
               <>{mode === "frontier" && <span className="text-amber-300/70 text-[8px] font-bold">MAG/RES</span>}<span className={`tabular-nums font-bold text-xs ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{mode === "frontier" ? frontierCurrentMagazine : hud.ammo}</span><span className="text-white/40 text-[9px]">/{mode === "frontier" ? frontierReserve : hud.magSize}</span></>
             )}
+            {mode === "gungame" && hud.gungameAttachmentNames?.length ? (
+              <span className="text-[9px] font-medium text-white/60 max-w-[9rem] truncate">{hud.gungameAttachmentNames.join(" · ")}</span>
+            ) : null}
             {hud.equipmentName && mode !== "gungame" && mode !== "frontier" &&
               <span className="inline-flex items-center gap-0.5 text-[9px]"><EquipmentIcon id={hud.equipmentId} className="h-2.5 w-2.5" dim={!hud.equipmentCharges}/><span className="tabular-nums font-black text-cyan-300">{hud.equipmentCharges ?? 0}</span></span>}
             {hud.meleeWeaponId==="baton" && hud.weaponId!=="baton" && mode!=="gungame" &&
@@ -1479,6 +1488,35 @@ export function CosmeticCrosshair({styleId,color,size,gap}:{
  * the emitter's charge IS its heat, so the track changes colour and reads out
  * the charge instead of stacking a second, competing gauge on top of itself.
  * A full charge blacks the bar out behind a reload-style cooldown. */
+/** How long the Gun Game attachment note stays after a weapon swap. */
+const GUNGAME_ATTACHMENT_NOTE_MS = 4500;
+
+/** Round 23: the Gun Game note beside the ammo. Shown only when the current
+ *  tier actually rolled attachments, and only for a few seconds after the swap
+ *  — bare tiers say nothing at all, so the HUD never implies a fixed kit. */
+function GunGameAttachmentFyi({ weaponId, names }: { weaponId: string; names?: string[] }) {
+  const key = `${weaponId}|${(names ?? []).join(",")}`;
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (!names?.length) return;
+    setShown(key);
+    const timer = window.setTimeout(
+      () => setShown(current => (current === key ? null : current)),
+      GUNGAME_ATTACHMENT_NOTE_MS,
+    );
+    return () => window.clearTimeout(timer);
+    // `key` already carries the weapon id and the fitted names.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (!names?.length || shown !== key) return null;
+  return (
+    <div className="mt-1 max-w-[15rem] text-right leading-snug" data-testid="gungame-attachments">
+      <span className="block text-[9px] font-bold uppercase tracking-[0.2em] text-white/35">Attachment</span>
+      <span className="block text-[11px] font-medium text-white/75">{names.join(" · ")}</span>
+    </div>
+  );
+}
+
 function HeatReadout({ hud }: { hud: HudState }) {
   const precision = hud.precisionCharge;
   const chargeCooldown = hud.precisionChargeCooldownMs ?? 0;

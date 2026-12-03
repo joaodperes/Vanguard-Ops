@@ -128,7 +128,11 @@ describe("bot ladder climbing", () => {
     const cover = craneLadder();
     // Standing 3 m away: nothing to hold.
     expect(botLadderAt(cover, 3, 0, 0)).toBeNull();
-    // Standing above the crest: the column is below the feet, so it is stood on.
-    expect(botLadderAt(cover, 0, 0, 6.2)).toBeNull();
+    // Standing at the crest still holds the column: that is how an agent on the
+    // deck grabs the ladder to climb back down (round 23 — before this, a body
+    // that had topped out could only leave by walking off the edge).
+    expect(botLadderAt(cover, 0, 0, 6.2)).not.toBeNull();
+    // Well above it there is nothing left to hold: the top rung is out of reach.
+    expect(botLadderAt(cover, 0, 0, 8)).toBeNull();
   });
 });

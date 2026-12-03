@@ -43,11 +43,25 @@ export const FOREST_CANOPY_TREES: readonly ForestGiant[]=[
   giant(42,19,4,1.05,1,13.0),      // southern lookout
 ];
 export const FOREST_GIANTS: readonly ForestGiant[]=[...FOREST_BASE_TREES,...FOREST_CANOPY_TREES];
-/** Ladder centre distance from the trunk axis; rungs rest just outside the bark. */
-export const forestLadderOffset=(t:ForestGiant)=>t.trunkRadius+1.25;
-export const FOREST_LADDER_X_HALF=.52,FOREST_LADDER_Z_HALF=.14;
-/** Square deck hatch the climber passes through, centred on the ladder. */
-export const FOREST_HATCH_HALF=1.0;
+/** Visible bark radius: the collision box matches the drawn bole, so a player
+ *  cannot walk into the trunk they can see (it used to be 0.45 narrower than the
+ *  cylinder on every hub). */
+export const forestTrunkCollider=(t:ForestGiant)=>t.trunkRadius+.45;
+/** Ladder centre distance from the trunk axis: rungs stand just clear of the
+ *  bark on brackets, in the plane a climber presses against. */
+/** The climb column has to sit clear of the bark by a whole body: a ladder
+ *  closer than `trunk half + player radius` puts the climber inside the trunk
+ *  collider, which shoves them off the rungs every frame. That was the real
+ *  reason forest ladders only "worked" when you spammed jump at them. */
+export const forestLadderOffset=(t:ForestGiant)=>forestTrunkCollider(t)+.6;
+/** The ladder is mounted on the trunk's ±X face, so its rungs span Z: a rung is
+ *  thin in X and wide in Z, exactly like the Breakwater prop ladder (whose rung
+ *  footprint is the other way round because it hangs on a Z face). */
+export const FOREST_LADDER_X_HALF=.10,FOREST_LADDER_Z_HALF=.55;
+/** Square deck hatch the climber passes through, centred on the ladder. Wide
+ *  enough to climb back DOWN through: a 2 m hole let the deck collision catch a
+ *  descending climber by the shoulders before they reached a rung. */
+export const FOREST_HATCH_HALF=1.6;
 export const FOREST_DECK_BOTTOM=CTF_TREE_TOP-.48,FOREST_DECK_HALF=.24;
 /** Deck underside for a hub at its own height (thickness is shared). */
 export const forestDeckBottom=(t:ForestGiant)=>t.top-.48;
@@ -144,6 +158,41 @@ for(let trial=0;trial<2600 && added<104;trial++) {
   layout.push(prop);
   added++;
 }
+// Round 23: the infill above is a uniform rectangle sample, so under the
+// separation rules it settles into the middle of the valley and the last 15 m
+// before the rock rim stays bare — from the canopy the forest visibly stops
+// short of the border. This second pass only samples the rim belt (the wings and
+// the north/south edges) so the woodland runs all the way out to the ridge.
+let borderAdded = 0;
+for (let trial = 0; trial < 4000 && borderAdded < 46; trial++) {
+  const inBelt = nextForestRandom() < 0.42;
+  const x = (nextForestRandom() * 2 - 1) * 120;
+  // Wings run to |z| 48, the main valley only to 44: keep the belt inside both.
+  const zLim = Math.abs(x) > 106 ? 47 : 43;
+  const z = (nextForestRandom() * 2 - 1) * zLim;
+  // The belt is the border band of the floor union: the long side edges and the
+  // wing ends where the rim rocks start.
+  const nearSide = Math.abs(z) > (inBelt ? 33 : 30);
+  const nearEnd = Math.abs(x) > 96;
+  if (!nearSide && !nearEnd) continue;
+  if (Math.abs(Math.abs(x) - 94) < 5 && Math.abs(z) < 37) continue;
+  if ([-45, 45].some(rampX => Math.abs(x - rampX) < 4.5 && Math.abs(z) > 13 && Math.abs(z) < 38)) continue;
+  if (Math.abs(Math.abs(x) - 107) < 6 && Math.abs(z) < 8) continue;
+  if (protectedSpawns.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < 5.8)) continue;
+  if (layout.some(o => Math.hypot(x - o.x, z - o.z) < (o.kind === "tree" ? 5.6 : 4.4))) continue;
+  if (forestBlocksClimb(x, z, 1.4)) continue;
+  const roll = nextForestRandom();
+  const kind: ForestObject["kind"] = roll < .5 ? "tree" : roll < .8 ? "bush" : "rock";
+  const wide = .8 + nextForestRandom() * .7;
+  layout.push({
+    kind, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10,
+    w: kind === "tree" ? .95 * wide : kind === "rock" ? 1.5 * wide : 1.2 * wide,
+    d: kind === "tree" ? .95 * wide : kind === "rock" ? 1.5 * wide : 1.1 * wide,
+    h: kind === "tree" ? (nextForestRandom() < .18 ? 16 + nextForestRandom() * 5 : 8 + nextForestRandom() * 6) :
+      kind === "rock" ? 1 + nextForestRandom() * 1.2 : 1.1 + nextForestRandom() * .65,
+  });
+  borderAdded++;
+}
 export const FOREST_OBJECTS: readonly ForestObject[] = layout;
 /** Stable from authored tree/log coordinates, never an array index or RNG. */
 export function forestLogCoverId(p:Pick<ForestObject,"x"|"z">):string{
@@ -172,8 +221,11 @@ export const FOREST_TREE_STAIRS: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
 /** Solid trunks: the two home trees used to be walk-through despite their
  * visible 5–6m bole. The box sits inside the rendered cylinder. */
 export const FOREST_TREE_TRUNKS: CoverBox[] = FOREST_GIANTS.map(t=>({
-  pos:[t.x,FOREST_DECK_BOTTOM/2,t.z] as Vec3,
-  size:[t.trunkRadius,FOREST_DECK_BOTTOM/2,t.trunkRadius] as Vec3,
+  // The bole runs all the way to the deck, not to 0.48 below it: a trunk that
+  // stopped short left a notched pit in the middle of the deck where the hatch
+  // opening met the bark, and the deck had to be cut back around it.
+  pos:[t.x,t.top/2,t.z] as Vec3,
+  size:[forestTrunkCollider(t),t.top/2,forestTrunkCollider(t)] as Vec3,
   // Vocabulary: a natural solid is "concrete" (stops rounds; a 5m bole is far
   // too deep for a Phasebreaker rail to cross). "reinforced" means plated.
   kind:"cover" as const,material:"concrete" as const,
@@ -199,19 +251,36 @@ export const FOREST_TREE_LADDERS: CoverBox[] = FOREST_GIANTS.flatMap(t=>{
 export function forestTreeDeckBoxes(t:ForestGiant):CoverBox[]{
   const radius=t.deckRadius,slices=Math.max(24,Math.round(radius*8)),depth=radius*2/slices;
   const off=forestLadderOffset(t),side=t.ladderSide;
-  const holeLo=side>0?off-FOREST_HATCH_HALF:-off-FOREST_HATCH_HALF;
-  const holeHi=side>0?off+FOREST_HATCH_HALF:-off+FOREST_HATCH_HALF;
+  // The hatch is centred on the ladder, but its inner lip never cuts deck that
+  // sits over the bole: that would leave a waist-deep pit at the trunk foot.
+  const inner=Math.max(forestTrunkCollider(t)+.05,off-FOREST_HATCH_HALF);
+  // The hatch never runs into the rim: leaving at least 0.7 m of deck outside
+  // it keeps the lip solid. Cutting the opening all the way to the edge gave
+  // 10–35 cm fringe pieces by the ladder foot — loose plates to the eye, and
+  // islands in the collision graph.
+  const outer=Math.min(off+FOREST_HATCH_HALF,t.deckRadius-.7);
+  const holeLo=side>0?inner:-outer;
+  const holeHi=side>0?outer:-inner;
   const pieces:CoverBox[]=[];
   const push=(z:number,lo:number,hi:number)=>{
     if(hi-lo<=.05)return;
+    // Butt-jointed slices, no height jitter. The old 5 cm overlap laid two
+    // coplanar top faces on top of each other at every seam, which is exactly
+    // the flicker the hub decks showed from the air; nudging alternate rows by
+    // a couple of millimetres fixed the flicker but opened a hairline gap
+    // between every pair of slices. Butt joints have neither problem: the
+    // ground query pads by half a body, so a seam is not a hole.
     pieces.push({pos:[t.x+(lo+hi)/2,t.top-FOREST_DECK_HALF,t.z+z] as Vec3,
-      size:[(hi-lo)/2,FOREST_DECK_HALF,depth/2+.025] as Vec3,kind:"platform" as const});
+      size:[(hi-lo)/2,FOREST_DECK_HALF,depth/2] as Vec3,kind:"platform" as const});
   };
   for(let i=0;i<slices;i++){
     const z=-radius+(i+.5)*depth;
     const hw=Math.sqrt(Math.max(0,radius*radius-z*z))+.05;
     // Slices crossing the hatch z-band are split around the hatch x-band.
-    if(Math.abs(z)<FOREST_HATCH_HALF){push(z,-hw,holeLo);push(z,holeHi,hw);}
+    // A slice whose own footprint touches the hatch band is split: testing the
+    // slice centre alone left a full-width sliver of deck inside the hatch, so
+    // the opening was 20 cm narrower than advertised at the seams.
+    if(Math.abs(z)-depth/2<FOREST_HATCH_HALF){push(z,-hw,holeLo);push(z,holeHi,hw);}
     else push(z,-hw,hw);
   }
   return pieces;
@@ -258,7 +327,7 @@ export const FOREST_BASE_COVER: CoverBox[] = ([-1,1] as const).flatMap(sign=>{
 const RIM=(t:ForestGiant,offset:number)=>Math.sqrt(Math.max(0,t.deckRadius**2-offset**2));
 export const FOREST_PATHWAY_ID_PREFIX="forest:path:";
 /** Deck half-thickness of a pathway slab (thin decking, full collision). */
-export const FOREST_PATHWAY_HALF=.10;
+export const FOREST_PATHWAY_HALF=.17;
 /** The pathway's top face meets the hub surface dead level: the junction is a
  *  seam of a few centimetres where the deck's own outward slice padding overlaps
  *  the pathway's first slice, and the final slice lands exactly on the deck
@@ -268,7 +337,10 @@ export const FOREST_PATHWAY_LIP=0;
 export const FOREST_PATHWAY_OVERLAP=.015;
 /** Largest rise between two neighbouring pathway slices: walkable, never a step
  *  the shared movement code refuses. Kept below the 0.55 step threshold. */
-export const FOREST_PATHWAY_STEP=.40;
+export const FOREST_PATHWAY_STEP=.16;
+/** How far a run reaches back inside a hub's rim so rim and decking overlap
+ *  rather than meeting at a hairline buttered joint. */
+export const FOREST_PATHWAY_JOIN=.10;
 const west=FOREST_BASE_TREES[0],east=FOREST_BASE_TREES[1];
 const [nW,nCW,nCE,nE,nN,nS]=FOREST_CANOPY_TREES;
 
@@ -301,13 +373,14 @@ function pathwayRun(id:string,axis:"x"|"z",a:number,b:number,cross:number,width:
  *  joined without a diagonal (collision here is axis-aligned by design). */
 function pathwayElbow(id:string,from:{x:number;z:number;top:number},to:{x:number;z:number;top:number},
   width:number):CoverBox[]{
+  // The corner square belongs to the second run only. Letting both runs cover
+  // it put slabs of the two legs on top of each other at different heights —
+  // the L read as a pile of loose plates at the bend. The first leg stops at the
+  // corner's near face and both legs are level where they meet.
   const midX=to.x;
-  // The two runs share a corner square, so both of them change height: the
-  // half-way plateau lands in the corner and neither run can leave the other
-  // one a step behind by a whole storey.
   const mid=(from.top+to.top)/2;
   return [
-    ...pathwayRun(`${id}a`,"x",from.x,midX,from.z,width,from.top,mid),
+    ...pathwayRun(`${id}a`,"x",from.x,midX-width/2,from.z,width,from.top,mid),
     ...pathwayRun(`${id}b`,"z",from.z,to.z,midX,width,mid,to.top),
   ].filter(slab=>slab.size[0]>=.05&&slab.size[2]>=.05);
 }
@@ -318,8 +391,13 @@ function pathwayElbow(id:string,from:{x:number;z:number;top:number},to:{x:number
  *  (which is a gap the collider test finds). */
 const hubEdge=(t:ForestGiant,axis:"x"|"z",side:1|-1,cross:number,width:number)=>{
   const centre=axis==="x"?t.z:t.x;
+  // Measure the chord where the run's near edge meets the deck, then pull the
+  // attach point 0.15 m back inside the rim. Butting a straight run against a
+  // round rim left a 20–25 cm sliver of air at every junction (the network only
+  // hung together through the wide middle of each deck); overlapping it means the
+  // decking is continuous to the walk and to the collider.
   const across=Math.max(0,Math.abs(cross-centre)-width/2);
-  const at=(axis==="x"?t.x:t.z)+side*RIM(t,across);
+  const at=(axis==="x"?t.x:t.z)+side*(RIM(t,across)-FOREST_PATHWAY_JOIN);
   return at;
 };
 const homeToWest=pathwayRun("0","x",hubEdge(west,"x",1,.5,4),hubEdge(nW,"x",-1,.5,4),.5,4,west.top,nW.top);

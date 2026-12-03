@@ -531,7 +531,10 @@ export function buildFirstPersonWeapon(
     // Rear exhaust bell. The Swarm-3's bell was wider than its own sight rail,
     // so the launcher body sat on the eye line and filled the ADS view; the
     // bell now stays inside the tube's own silhouette on that platform.
-    const bell = id === "launcher_swarm" ? p.bore * 1.28 : .134;
+    // Round 23: the Breacher's bell was 12.6 mm shy of its own sight axis, so
+    // its own body filled the middle of the ADS picture. Every launcher collar
+    // now stays a sight-clearance (2 cm) under the axis instead of a hairline.
+    const bell = id === "launcher_swarm" ? p.bore * 1.28 : id === "launcher_breach" ? .118 : .134;
     tube(0,.0,c+.14,bell,.11,darkMat,18); // rear exhaust
     // Collars are wider than the tube but stay inside the sight line: a ring
     // that reaches above the axis draws a circle around the crosshair.

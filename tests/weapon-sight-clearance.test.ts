@@ -13,7 +13,9 @@ const mountedSights = (id: string) => ["iron", ...compatibleAttachments(id, "sig
 /** Weapons whose model is deliberately centred on the eye line, or which carry
  *  their own authored sight geometry instead of the generic rail mount:
  *
- *  - launchers are aimed off the tube, so the tube *is* the sight line;
+ *  - launchers are aimed off the tube, so the tube *is* the sight line (the
+ *    Breacher is no longer here: its rear exhaust bell was trimmed inside the
+ *    sight-clearance rule, so it passes like an ordinary firearm);
  *  - the handheld wonder devices (deployable controllers) are tablets, not guns;
  *  - Hellfire is a shielded flamethrower whose shield band crosses the eye line;
  *  - the Singularity projector's housing wraps its own aperture;
@@ -28,7 +30,7 @@ const mountedSights = (id: string) => ["iron", ...compatibleAttachments(id, "sig
  * these is fixed, delete it here: the second test keeps this list honest.
  */
 const CENTRED_BY_DESIGN = new Set([
-  "launcher_rocket", "launcher_breach",
+  "launcher_rocket",
   "wonder_hellfire", "wonder_singularity",
   "wonder_chrono", "wonder_phantom", "wonder_juggernaut",
   "pistol_bastion",

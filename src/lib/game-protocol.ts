@@ -1416,7 +1416,7 @@ export const CTF_MAP_IDS: readonly MapId[] = MAP_LIST.filter(m=>supportsMapMode(
   const rank=(id:string)=>{const i=priority.indexOf(id);return i<0?priority.length:i;};
   return rank(a)-rank(b);
 });
-const SEARCH_DESTROY_MAPS = new Set<string>(["dustwater", "compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold"]);
+const SEARCH_DESTROY_MAPS = new Set<string>(["dustwater", "compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold", "forest_warfare"]);
 const HARDPOINT_MAPS = new Set<string>(["dustwater", "whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
 const FRONTIER_MAPS = new Set<string>(["dustwater", "whiteout_depot", "emberhold", "compound", "shipyard", "skybridge"]);
 

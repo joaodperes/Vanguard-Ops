@@ -143,7 +143,7 @@ import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPE
   FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, FOREST_CANOPY_TREE_COVER,
   FOREST_BASE_TREES, FOREST_CANOPY_TREES, FOREST_CANOPY_BRIDGES, forestCoverRenderedByProxy,
   forestLadderOffset, forestTreeHatch, type ForestGiant,
-  FOREST_LADDER_X_HALF, forestLogCoverId } from "./forest-warfare";
+  FOREST_LADDER_Z_HALF, forestLogCoverId } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
 import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
@@ -154,7 +154,7 @@ import {
   type C2S, type Vec3, type LoadoutWire, type GameMode, type MapId, type MapDef, type SnapshotPlayer, type S2C, type KillFeedEntry, type CoverBox, type BotDifficulty, type KillDifficulty, type KillConfirmedTag,
 } from "@/lib/game-protocol";
 import {
-  ATTACHMENTS, weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
+  ATTACHMENTS, attachmentById, weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
   SIGHT_DEFS, sightDefForType, hasMountedSight, weaponSlot, WEAPONS, weaponAttachmentSlots, weaponSupportsCharm,
   type AttachmentSlot, type EffectiveStats, type SightType, type SightDef,
   type WeaponSlot, type WeaponDef, type WeaponCategory, type WeaponConditionMetric,
@@ -287,6 +287,11 @@ export interface HudState {
   specialActionId?: string;
   /** Multi-line description of special hardware kept off the tactical cluster. */
   specialAttachmentName?: string;
+  /** Gun Game only: the attachments the current tier's weapon rolled, by display
+   *  name, in slot order. The roll is optional — a tier can arrive bare, with one
+   *  slot filled or with all four — so this is a list of what is fitted right
+   *  now, never a fixed loadout. The HUD shows it briefly beside the ammo. */
+  gungameAttachmentNames?: string[];
   specialActionLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
@@ -763,13 +768,21 @@ function groundHeightAt(cover: CoverBox[], x: number, z: number, feetY: number, 
   return ground;
 }
 
+/** How far below the feet a rung can still be grabbed. Without this a player
+ *  standing on the deck could not start climbing down: every rung of the column
+ *  is at or under the feet up there. */
+const LADDER_REACH_BELOW = 0.9;
+
 /** The ladder rung volume the actor is holding, if any. Rungs above the feet
  * keep the climb going; the top rung only counts once the feet have reached it. */
 function ladderAt(cover: CoverBox[], x: number, z: number, feetY: number, radius: number): CoverBox | null {
   for (const cov of cover) {
     if (!cov.ladder) continue;
     const topY = cov.pos[1] + cov.size[1], bottomY = cov.pos[1] - cov.size[1];
-    if (topY <= feetY + 0.06) continue; // rung at/below the feet: the player stands on it
+    // Rungs below the feet are still held: standing on a deck at the ladder's
+    // crest has to let a player grab it and climb back down. Only rungs far
+    // below the feet (more than one body of travel) are out of reach.
+    if (topY <= feetY - LADDER_REACH_BELOW) continue;
     if (bottomY > feetY + PLAYER_HEIGHT * 0.6) continue; // rung above the hands: nothing to hold
     if (Math.abs(x - cov.pos[0]) < cov.size[0] + radius && Math.abs(z - cov.pos[2]) < cov.size[2] + radius) return cov;
   }
@@ -2285,13 +2298,18 @@ export class FPSEngine {
       // Narrow, visible vertical ladder resting on the trunk; side rails and
       // stand-offs are visual only so they cannot create invisible collision
       // walls along the canopy route. Rungs mirror the climbable treads.
+      // The ladder hangs on the trunk's ±X face, so it is drawn in the X plane:
+      // rails either side in Z, rungs spanning Z, brackets reaching back to the
+      // bark. (It used to be modelled rotated 90°, which is why the climb read
+      // as an edge-on panel a player walked straight through.)
       const ladderX=x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX-FOREST_LADDER_X_HALF,6,0);
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX+FOREST_LADDER_X_HALF,6,0);
-      for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,0);
-      for(let y=1.2;y<11;y+=2.6)for(const sx of [-1,1]){
-        const bracket=new THREE.Mesh(new THREE.BoxGeometry(.46,.1,.1),ladderMetal);
-        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.3,y,0);add(bracket);
+      for(const sz of [-1,1])
+        place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX,6,sz*FOREST_LADDER_Z_HALF);
+      for(let rung=0;rung<29;rung++)
+        place(new THREE.Mesh(new THREE.BoxGeometry(.16,.12,FOREST_LADDER_Z_HALF*2),ladderMetal),ladderX,(rung+1)*12/29-.06,0);
+      for(let y=1.2;y<11;y+=2.6)for(const sz of [-1,1]){
+        const bracket=new THREE.Mesh(new THREE.BoxGeometry(.42,.1,.1),ladderMetal);
+        bracket.position.set(ladderX-tree.ladderSide*.3,y,sz*FOREST_LADDER_Z_HALF);add(bracket);
       }
       // Leave the east/west deck edges open for the canopy bridge; a full
       // torus used to intersect the bridge and flicker at both connections.
@@ -2348,14 +2366,15 @@ export class FPSEngine {
       }
       const ladderX=tree.x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
       const rungCount=Math.ceil(tree.top/.42);
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,tree.top,.12),ladderMetal),ladderX-FOREST_LADDER_X_HALF,tree.top/2,tree.z);
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,tree.top,.12),ladderMetal),ladderX+FOREST_LADDER_X_HALF,tree.top/2,tree.z);
+      for(const sz of [-1,1])
+        place(new THREE.Mesh(new THREE.BoxGeometry(.12,tree.top,.12),ladderMetal),ladderX,tree.top/2,tree.z+sz*FOREST_LADDER_Z_HALF);
       // Rungs mirror the climbable treads one for one, and the last one is the
       // hub's walking surface: the ladder ends where the deck begins.
-      for(let rung=0;rung<rungCount;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*tree.top/rungCount-.06,tree.z);
-      for(let y=1.2;y<tree.top-1;y+=2.6)for(const sx of [-1,1]){
+      for(let rung=0;rung<rungCount;rung++)
+        place(new THREE.Mesh(new THREE.BoxGeometry(.16,.12,FOREST_LADDER_Z_HALF*2),ladderMetal),ladderX,(rung+1)*tree.top/rungCount-.06,tree.z);
+      for(let y=1.2;y<tree.top-1;y+=2.6)for(const sz of [-1,1]){
         const bracket=new THREE.Mesh(new THREE.BoxGeometry(.4,.1,.1),ladderMetal);
-        bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.25,y,tree.z);add(bracket);
+        bracket.position.set(ladderX-tree.ladderSide*.3,y,tree.z+sz*FOREST_LADDER_Z_HALF);add(bracket);
       }
       // Boughs and a broad crown lift the foliage above the deck fight.
       const boughY=tree.top+8.5;
@@ -7220,6 +7239,19 @@ export class FPSEngine {
   private specialAmmoKey(weaponId:string,attachmentId:string){return weaponId+":"+attachmentId;}
   private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??2;}
   private specialAttachmentNames(){return this.equippedSpecialAttachments().map(a=>a.name);}
+  /** Display names of the Gun Game kit fitted to `weaponId`, sight first. */
+  private gungameAttachmentNamesFor(weaponId:string):string[]{
+    const kit=this.gungameAttachments[weaponId];
+    if(!kit)return [];
+    const names:string[]=[];
+    for(const slot of ["sight","barrel","grip","magazine"] as const){
+      const id=kit[slot];
+      if(!id)continue;
+      const name=attachmentById(id)?.name;
+      if(name)names.push(name);
+    }
+    return names;
+  }
   private updateSpecialSmoke(now:number){
     for(const [id,cloud] of this.specialSmokeVisuals){
       const remaining=cloud.expiresAt-now;
@@ -11485,9 +11517,13 @@ export class FPSEngine {
         // Server applies the splash damage authoritatively; we just emit the shot.
         this.socket?.emit("message", { t: "shot", origin, dir, weaponId: this.weaponId, skinId: this.getCurrentSkinId() });
       }
-      // Offline: damage is applied locally when the projectile arrives (below).
-      if (!this.opts.online)
-        this.spawnRocketProjectile(origin, dir, this.getCurrentSkinId(), w.stats.damage, true);
+      // The shooter's own rocket is drawn locally in BOTH modes. Online it used
+      // to ride the server echo, which the client filters out as "my own shot" —
+      // so the visual only ever appeared while the echo still looked like
+      // somebody else's (before this client had learned its own id). Every later
+      // rocket spent ammo and drew nothing: the Gun Game launcher report.
+      this.spawnRocketProjectile(origin, dir, this.getCurrentSkinId(),
+        this.opts.online ? 0 : w.stats.damage, !this.opts.online);
       if (!this.opts.online) {
         const first = closestCoverHit(this.coverForRay(origin,dir,this.eff.range), origin, dir, this.eff.range, rayBox);
         if (first?.box.environmentId && this.environmentWalls.has(first.box.environmentId)) {
@@ -12713,6 +12749,11 @@ export class FPSEngine {
       const t = rayBox(origin, ndir, cov.pos, cov.size);
       if (t !== null && t < maxT) maxT = t;
     }
+    // A rocket always has to leave the tube. Firing from inside a cover volume
+    // (a deck hatch, a doorway) started the ray *inside* a box, so maxT came out
+    // at ~0: the projectile lived for one frame at the camera and the shot read
+    // as "ammo spent, nothing fired".
+    if (!Number.isFinite(maxT) || maxT < .2) maxT = 1.6;
     // Include the actual local human as an impact candidate when a bot launches.
     const rocketOwnerId=shooter?.id??this.selfId;
     const rocketOwnerTeam=shooter?.team??(this.opts.team as string);
@@ -16103,6 +16144,7 @@ export class FPSEngine {
       // the lamp's red/green light and the stun halo on a suppressed target.
       specialActionId:this.currentSpecialActionAttachment()??undefined,
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
+      gungameAttachmentNames:this.opts.mode==="gungame"?this.gungameAttachmentNamesFor(this.weaponId):undefined,
       // The cluster label IS the fire-mode text, which is what the user reads:
       // "Fan the Hammer", "Alt Fire", "Bayonet Charge". No separate SPECIAL tag.
       specialActionLabel:this.specialActionLabel()||undefined,

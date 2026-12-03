@@ -15,12 +15,15 @@
 import { describe, expect, test } from "bun:test";
 import { MAPS } from "../src/lib/game-protocol";
 import { CTF_TREE_TOP } from "../src/lib/ctf-rules";
-import { botLadderAt, botLadderCrest, botLadderLanding } from "../src/lib/bot-physics";
+import {
+  botGroundHeight, botLadderAt, botLadderCrest, botLadderLanding,
+} from "../src/lib/bot-physics";
 import {
   FOREST_CANOPY_TREES,
   FOREST_BASE_TREES,
   FOREST_GIANTS,
   FOREST_LADDER_CLEARANCE,
+  forestTrunkCollider,
   FOREST_OBJECTS,
   forestLadderColumn,
   forestLadderOffset,
@@ -111,6 +114,54 @@ describe("forest climb columns", () => {
       // The landing search is what a player emulates by walking forward; it must
       // stay inside the hatch lip rather than on some unrelated roof.
       expect(Math.hypot(landing![0] - column.x, landing![2] - column.z)).toBeLessThan(1.6);
+    }
+  });
+});
+
+/** Round 23: the reports were "you have to spam jump to climb" and "you can't
+ *  climb back down". Both are behavioural, so this walks the actual rules:
+ *  hold forward at the foot, ignore jumping entirely, and see where the body
+ *  ends up. The only solid the climber ever presses into is the trunk, so the
+ *  climb has to survive being shoved against the bark. */
+describe("forest climbs without jumping", () => {
+  const DT = 1 / 60;
+  const CLIMB = 3.6;
+
+  test("holding forward from the root reaches every deck, no jump input", () => {
+    for (const t of FOREST_GIANTS) {
+      const column = forestLadderColumn(t);
+      // Walking into the ladder presses the body against the bark: collision
+      // resolution parks it at trunk half + player radius, which still has to
+      // be inside the rung's grab window or the climb slips off every frame.
+      const x = t.x + t.ladderSide * (forestTrunkCollider(t) + PLAYER_R);
+      expect(Math.abs(x - column.x)).toBeLessThan(0.55);
+      let feet = 0, grabbed = false;
+      for (let frame = 0; frame < 600 && feet < t.top - 0.01; frame++) {
+        const rung = botLadderAt(cover, x, column.z, feet);
+        if (!rung) break; // lost the rungs: the climb would stall here
+        grabbed = true;
+        feet = Math.min(botLadderCrest(cover, rung), feet + CLIMB * DT);
+      }
+      expect({ tree: [t.x, t.z], grabbed, feet: Number(feet.toFixed(3)) })
+        .toEqual({ tree: [t.x, t.z], grabbed: true, feet: Number(t.top.toFixed(3)) });
+    }
+  });
+
+  test("standing on the deck, holding back climbs down the same column", () => {
+    for (const t of FOREST_GIANTS) {
+      const column = forestLadderColumn(t);
+      const x = t.x + t.ladderSide * (forestTrunkCollider(t) + PLAYER_R);
+      let feet = t.top, engaged = false;
+      for (let frame = 0; frame < 900 && feet > 0.001; frame++) {
+        if (!botLadderAt(cover, x, column.z, feet)) break; // lost the rungs
+        engaged = true;
+        // The engine queries ground height with the *next* feet position, so a
+        // step down is never arrested by the deck lip the body just left.
+        const next = feet - CLIMB * DT;
+        feet = Math.max(botGroundHeight(cover as never, x, column.z, next), next);
+      }
+      expect({ tree: [t.x, t.z], engaged, feet: Number(feet.toFixed(3)) })
+        .toEqual({ tree: [t.x, t.z], engaged: true, feet: 0 });
     }
   });
 });
