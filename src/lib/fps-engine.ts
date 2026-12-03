@@ -125,7 +125,7 @@ import { dragonBreathIgnition,dragonBreathVisualUntil } from "./incendiary-statu
 import { corrosionImpactDamage, corrosionTickDamage, corrosionImpactDistance, CORROSION_DURATION_MS, CORROSION_TICK_MS } from "./corrosion-damage";
 import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineInReach, stormEnemy, stormTargetPoint, nextStormChainTarget, STORM_MINE_TRIGGER_RADIUS, STORM_MINE_ARM_MS, STORM_MINE_LIFETIME_MS, STORM_MAX_MINES_PER_OWNER, STORM_MINE_TARGET_COOLDOWN_MS, STORM_MAX_DIRECT_HITS_PER_TARGET, STORM_DIRECT_DAMAGE, STORM_MINE_DAMAGE, STORM_CHAIN_JUMPS, STORM_MINE_JUMPS, STORM_CHAIN_DECAY, STORM_MINE_CHAIN_RADIUS, type StormVictim } from "./stormweaver";
 import { advanceKillChain, type KillChainState } from "./kill-chain";
-import { frontierWeaponIdAllowed, frontierReserveAmmo, searchDestroySitesForMap, SEARCH_DESTROY_RULES, hardpointZonesForMap } from "./game-mode-rules";
+import { frontierWeaponIdAllowed, frontierReserveAmmo, searchDestroySitesForMap, insideSearchDestroySite, SEARCH_DESTROY_RULES, hardpointZonesForMap } from "./game-mode-rules";
 import { isFlagDefenseKill, largestScoreDeficit } from "./match-bonus-tracking";
 import { advanceIncrementalReload } from "./incremental-reload";
 import { botReloadDurationMs, incrementalReloadStepMs, shouldBotSmartReload, weaponReloadDurationMs } from "./weapon-reload-rules";
@@ -2279,7 +2279,7 @@ export class FPSEngine {
       const geo=new THREE.ExtrudeGeometry(shape,{depth:.48,bevelEnabled:false,curveSegments:48});
       geo.rotateX(-Math.PI/2);
       // After rotation the extrusion spans y∈[0,.48]; lift it to 11.52..12.
-      geo.translate(t.x,CTF_TREE_TOP-.48,t.z);
+      geo.translate(t.x,t.top-.48,t.z);
       return geo;
     };
     // Landmark trees are intentionally MUCH taller and broader than ordinary
@@ -2337,7 +2337,9 @@ export class FPSEngine {
       place(lichen,cover.pos[0],cover.pos[1]+cover.size[1]*.8,cover.pos[2]);
     }
     for(const tree of FOREST_CANOPY_TREES){
-      const trunkH=11.52,r=tree.trunkRadius;
+      // Each hub has its own deck height, so the bole, the deck, the rails and
+      // the ladder all follow `tree.top` instead of one shared 12 m.
+      const trunkH=Math.max(11.52,tree.top-.5),r=tree.trunkRadius;
       place(new THREE.Mesh(new THREE.CylinderGeometry(r+.1,r+.45,trunkH,12),bark),tree.x,trunkH/2,tree.z);
       place(new THREE.Mesh(deckShape(tree),barkLight),0,0,0);
       // Low rim rail posts read as a treehouse edge. They stay out of the
@@ -2348,28 +2350,32 @@ export class FPSEngine {
         const px=tree.x+Math.cos(angle)*(tree.deckRadius-.35),pz=tree.z+Math.sin(angle)*(tree.deckRadius-.35);
         if(Math.hypot(px-hatch.x,pz-hatch.z)<2.0)continue;
         if(FOREST_CANOPY_BRIDGES.some(b=>Math.abs(px-b.pos[0])<b.size[0]+.3&&Math.abs(pz-b.pos[2])<b.size[2]+.3))continue;
-        place(new THREE.Mesh(new THREE.BoxGeometry(.14,.9,.14),barkLight),px,12.45,pz);
-        place(new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.1),barkLight),px,12.9,pz);
+        place(new THREE.Mesh(new THREE.BoxGeometry(.14,.9,.14),barkLight),px,tree.top+.45,pz);
+        place(new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.1),barkLight),px,tree.top+.9,pz);
       }
       const ladderX=tree.x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX-FOREST_LADDER_X_HALF,6,tree.z);
-      place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX+FOREST_LADDER_X_HALF,6,tree.z);
-      for(let rung=0;rung<29;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*12/29-.06,tree.z);
-      for(let y=1.2;y<11;y+=2.6)for(const sx of [-1,1]){
+      const rungCount=Math.ceil(tree.top/.42);
+      place(new THREE.Mesh(new THREE.BoxGeometry(.12,tree.top,.12),ladderMetal),ladderX-FOREST_LADDER_X_HALF,tree.top/2,tree.z);
+      place(new THREE.Mesh(new THREE.BoxGeometry(.12,tree.top,.12),ladderMetal),ladderX+FOREST_LADDER_X_HALF,tree.top/2,tree.z);
+      // Rungs mirror the climbable treads one for one, and the last one is the
+      // hub's walking surface: the ladder ends where the deck begins.
+      for(let rung=0;rung<rungCount;rung++)place(new THREE.Mesh(new THREE.BoxGeometry(FOREST_LADDER_X_HALF*2,.12,.16),ladderMetal),ladderX,(rung+1)*tree.top/rungCount-.06,tree.z);
+      for(let y=1.2;y<tree.top-1;y+=2.6)for(const sx of [-1,1]){
         const bracket=new THREE.Mesh(new THREE.BoxGeometry(.4,.1,.1),ladderMetal);
         bracket.position.set(ladderX+sx*FOREST_LADDER_X_HALF-tree.ladderSide*.25,y,tree.z);add(bracket);
       }
       // Boughs and a broad crown lift the foliage above the deck fight.
+      const boughY=tree.top+8.5;
       for(let i=0;i<8;i++){
         const angle=i*Math.PI/4+.2;
         const canopy=new THREE.Mesh(new THREE.IcosahedronGeometry(2.6+(i%3)*.35,1),i%2?leafB:leafA);
-        place(canopy,tree.x+Math.cos(angle)*8.2,20.5+(i%3)*.7,tree.z+Math.sin(angle)*8.2);
+        place(canopy,tree.x+Math.cos(angle)*8.2,boughY+(i%3)*.7,tree.z+Math.sin(angle)*8.2);
       }
-      place(new THREE.Mesh(new THREE.CylinderGeometry(.35,.8,7.4,10),bark),tree.x,15.2,tree.z);
+      place(new THREE.Mesh(new THREE.CylinderGeometry(.35,.8,7.4,10),bark),tree.x,tree.top+3.2,tree.z);
       for(const branchIndex of [0,2,4,6]){
         const angle=branchIndex*Math.PI/4+.2;
         const x2=tree.x+Math.cos(angle)*8.2,z2=tree.z+Math.sin(angle)*8.2;
-        const start=new THREE.Vector3(tree.x,15.2,tree.z),end=new THREE.Vector3(x2,20.5+(branchIndex%3)*.7,z2);
+        const start=new THREE.Vector3(tree.x,tree.top+3.2,tree.z),end=new THREE.Vector3(x2,boughY+(branchIndex%3)*.7,z2);
         const direction=end.clone().sub(start);
         const branch=new THREE.Mesh(new THREE.CylinderGeometry(.22,.5,direction.length(),8),bark);
         branch.position.copy(start.add(end).multiplyScalar(.5));
@@ -2377,7 +2383,7 @@ export class FPSEngine {
         branch.castShadow=true;add(branch);
       }
       const crown=new THREE.Mesh(new THREE.ConeGeometry(5.6,6.5,10),leafC);
-      place(crown,tree.x,22.6,tree.z);
+      place(crown,tree.x,tree.top+10.6,tree.z);
     }
     const live=new Set<THREE.Object3D>([
       ...this.ballisticMeshes.values(),...[...this.ballisticDetailMeshes.values()].flat()]);
@@ -5866,7 +5872,11 @@ export class FPSEngine {
     let action:"plant"|"defuse"|"pickup"|undefined,siteId:"A"|"B"|undefined;
     if(state.bomb.status==="dropped"&&this.opts.team===state.attackerTeam)action="pickup";
     else if(state.phase==="planted"&&this.opts.team!==state.attackerTeam)action="defuse";
-    else if(state.phase==="live"&&state.bomb.carrierId===this.selfId){action="plant";const sites=searchDestroySitesForMap(this.map.id,this.map.size);siteId=Math.hypot(this.pos.x-sites[0].pos[0],this.pos.z-sites[0].pos[2])<=Math.hypot(this.pos.x-sites[1].pos[0],this.pos.z-sites[1].pos[2])?"A":"B";}
+    else if(state.phase==="live"&&state.bomb.carrierId===this.selfId){action="plant";const sites=searchDestroySitesForMap(this.map.id,this.map.size);
+      // Prefer a site the player is actually ON (radius and level); otherwise the
+      // nearest one in plan, exactly as before.
+      const here=sites.find(site=>insideSearchDestroySite(site,[this.pos.x,this.pos.y,this.pos.z]));
+      siteId=here?.id??(Math.hypot(this.pos.x-sites[0].pos[0],this.pos.z-sites[0].pos[2])<=Math.hypot(this.pos.x-sites[1].pos[0],this.pos.z-sites[1].pos[2])?"A":"B");}
     if(action){this.socket.emit("message",{t:"modeInteract",action,siteId});this.modeInteractSentAt=now;}
   }
 
@@ -16133,7 +16143,7 @@ export class FPSEngine {
       searchDestroyCarrierAlert:this.searchDestroyState?.phase==="preparation"&&
         this.searchDestroyState.bomb.status==="carried"&&this.searchDestroyState.bomb.carrierId===this.selfId,
        searchDestroyRoundNotice:this.searchDestroyRoundNotice,
-       searchDestroyInteraction:(()=>{const s=this.searchDestroyState;if(!s||!this.alive||s.phase==="preparation"||s.phase==="round_end"||s.phase==="match_end")return undefined;const sites=searchDestroySitesForMap(this.map.id,this.map.size);let kind:"plant"|"defuse"|"pickup"|undefined,label="",progress=0;if(s.bomb.status==="dropped"&&this.opts.team===s.attackerTeam&&Math.hypot(this.pos.x-s.bomb.pos[0],this.pos.z-s.bomb.pos[2])<=SEARCH_DESTROY_RULES.pickupRadius){kind="pickup";label="HOLD E TO PICK UP BOMB";}else if(s.phase==="planted"&&this.opts.team!==s.attackerTeam&&sites.some(site=>Math.hypot(this.pos.x-site.pos[0],this.pos.z-site.pos[2])<=SEARCH_DESTROY_RULES.interactionRadius)){kind="defuse";label="HOLD E TO DEFUSE";const p=s.bomb.defuseProgress;progress=p?.playerId===this.selfId?Math.min(100,Math.max(0,(Date.now()-p.startedAt)/(SEARCH_DESTROY_RULES.defuseSeconds*1000)*100)):0;}else if(s.phase==="live"&&s.bomb.carrierId===this.selfId){const site=sites.reduce((a,b)=>Math.hypot(this.pos.x-a.pos[0],this.pos.z-a.pos[2])<=Math.hypot(this.pos.x-b.pos[0],this.pos.z-b.pos[2])?a:b);const inRange=Math.hypot(this.pos.x-site.pos[0],this.pos.z-site.pos[2])<=site.radius;if(inRange){kind="plant";label="HOLD E TO PLANT";const p=s.bomb.plantProgress;progress=p?.playerId===this.selfId?Math.min(100,Math.max(0,(Date.now()-p.startedAt)/(SEARCH_DESTROY_RULES.plantSeconds*1000)*100)):0;}}return kind?{kind,label,progress}:undefined;})(),
+       searchDestroyInteraction:(()=>{const s=this.searchDestroyState;if(!s||!this.alive||s.phase==="preparation"||s.phase==="round_end"||s.phase==="match_end")return undefined;const sites=searchDestroySitesForMap(this.map.id,this.map.size);let kind:"plant"|"defuse"|"pickup"|undefined,label="",progress=0;if(s.bomb.status==="dropped"&&this.opts.team===s.attackerTeam&&Math.hypot(this.pos.x-s.bomb.pos[0],this.pos.z-s.bomb.pos[2])<=SEARCH_DESTROY_RULES.pickupRadius){kind="pickup";label="HOLD E TO PICK UP BOMB";}else if(s.phase==="planted"&&this.opts.team!==s.attackerTeam&&sites.some(site=>insideSearchDestroySite(site,[this.pos.x,this.pos.y,this.pos.z],SEARCH_DESTROY_RULES.interactionRadius)&&Math.hypot(this.pos.x-s.bomb.pos[0],this.pos.z-s.bomb.pos[2])<=SEARCH_DESTROY_RULES.interactionRadius&&Math.abs(this.pos.y-s.bomb.pos[1])<=(site.verticalTolerance??Infinity))){kind="defuse";label="HOLD E TO DEFUSE";const p=s.bomb.defuseProgress;progress=p?.playerId===this.selfId?Math.min(100,Math.max(0,(Date.now()-p.startedAt)/(SEARCH_DESTROY_RULES.defuseSeconds*1000)*100)):0;}else if(s.phase==="live"&&s.bomb.carrierId===this.selfId){const site=sites.reduce((a,b)=>Math.hypot(this.pos.x-a.pos[0],this.pos.z-a.pos[2])<=Math.hypot(this.pos.x-b.pos[0],this.pos.z-b.pos[2])?a:b);const inRange=insideSearchDestroySite(site,[this.pos.x,this.pos.y,this.pos.z]);if(inRange){kind="plant";label="HOLD E TO PLANT";const p=s.bomb.plantProgress;progress=p?.playerId===this.selfId?Math.min(100,Math.max(0,(Date.now()-p.startedAt)/(SEARCH_DESTROY_RULES.plantSeconds*1000)*100)):0;}}return kind?{kind,label,progress}:undefined;})(),
       searchDestroyCarrierName: this.searchDestroyState?.bomb.status==="carried"&&
         this.opts.team===this.searchDestroyState.attackerTeam&&this.searchDestroyState.bomb.carrierId
           ? this.combatants.get(this.searchDestroyState.bomb.carrierId)?.name : undefined,

@@ -29,11 +29,13 @@ import {
 const cover = MAPS["forest_warfare"].cover;
 const PLAYER_R = 0.4;
 const PLAYER_H = 1.8;
+/** Hubs stand at their own heights now; the tallest one sets the probe ceiling. */
+const MAX_TOP = Math.max(...FOREST_GIANTS.map(t => t.top));
 
 /** Cover a climbing body would collide with over the whole flight. */
 function blockers(column: { x: number; z: number }): string[] {
   const hits = new Set<string>();
-  for (let y = 0; y <= CTF_TREE_TOP + 0.6; y += 0.1) {
+  for (let y = 0; y <= MAX_TOP + 0.6; y += 0.1) {
     for (const c of cover) {
       if (c.ladder) continue;
       const minY = c.pos[1] - c.size[1], maxY = c.pos[1] + c.size[1];
@@ -74,7 +76,7 @@ describe("forest climb columns", () => {
         c.kind === "platform" &&
         Math.abs(column.x - c.pos[0]) < c.size[0] + PLAYER_R * 0.5 &&
         Math.abs(column.z - c.pos[2]) < c.size[2] + PLAYER_R * 0.5 &&
-        Math.abs(c.pos[1] + c.size[1] - CTF_TREE_TOP) < 0.5);
+        Math.abs(c.pos[1] + c.size[1] - t.top) < 0.5);
       expect({ tree: [t.x, t.z], holes: deckBoxesOverColumn.length })
         .toEqual({ tree: [t.x, t.z], holes: 0 });
     }
@@ -100,12 +102,12 @@ describe("forest climb columns", () => {
       const column = forestLadderColumn(t);
       const rung = botLadderAt(cover, column.x, column.z, 0);
       expect(rung).not.toBeNull();
-      // The crest reaches deck height but never overshoots it, so a human can
-      // still step sideways onto the deck from the top rung.
-      expect(botLadderCrest(cover, rung!)).toBeCloseTo(CTF_TREE_TOP, 6);
+      // The crest reaches this hub's deck height but never overshoots it, so a
+      // human can still step sideways onto the deck from the top rung.
+      expect(botLadderCrest(cover, rung!)).toBeCloseTo(t.top, 6);
       const landing = botLadderLanding(cover, column.x, column.z, 0);
       expect(landing).not.toBeNull();
-      expect(landing![1]).toBeCloseTo(CTF_TREE_TOP, 6);
+      expect(landing![1]).toBeCloseTo(t.top, 6);
       // The landing search is what a player emulates by walking forward; it must
       // stay inside the hatch lip rather than on some unrelated roof.
       expect(Math.hypot(landing![0] - column.x, landing![2] - column.z)).toBeLessThan(1.6);
@@ -135,13 +137,13 @@ describe("forest density and spread", () => {
     expect(Math.min(...heights)).toBeLessThan(9.5);
     expect(Math.max(...heights)).toBeGreaterThan(17);
     // The canopy route sits at 12 m, so a real giant has to clear it.
-    expect(heights.filter(h => h > CTF_TREE_TOP + 3).length).toBeGreaterThan(4);
+    expect(heights.filter(h => h > MAX_TOP + 3).length).toBeGreaterThan(4);
     // …and they are still a minority: ordinary woodland must dominate.
     expect(heights.filter(h => h <= 15).length).toBeGreaterThan(heights.length * 0.6);
   });
 
   test("emergent giants never sit on a climb column or a trunk", () => {
-    for (const p of trees.filter(t => t.h > CTF_TREE_TOP + 3))
+    for (const p of trees.filter(t => t.h > MAX_TOP + 3))
       for (const g of FOREST_GIANTS) {
         const column = forestLadderColumn(g);
         expect(Math.hypot(p.x - column.x, p.z - column.z)).toBeGreaterThan(FOREST_LADDER_CLEARANCE);

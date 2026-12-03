@@ -58,7 +58,26 @@ export interface SearchDestroyState {
   lastRoundWinner: ModeTeam | null;
   lastRoundReason: "detonation" | "elimination" | "timeout" | "defuse" | null;
 }
-export interface SearchDestroySite { id: "A" | "B"; pos: ModeVec3; radius: number }
+export interface SearchDestroySite {
+  id: "A" | "B"; pos: ModeVec3; radius: number;
+  /** Level of the site, when it is not on the map floor. A site on a canopy
+   *  walkway or a raised courtyard can only be played from its own level: the
+   *  interaction test is 2D, so without this a player standing directly
+   *  underneath could plant or defuse through the deck. Omitted means "no
+   *  vertical constraint", which is every ground site. */
+  verticalTolerance?: number;
+}
+/** Default tolerance for an elevated site: one storey of clear air. */
+export const SEARCH_DESTROY_SITE_LEVEL_TOLERANCE = 3;
+/** Is `pos` on this site — inside its radius, and on its level if it has one. */
+export function insideSearchDestroySite(
+  site: SearchDestroySite, pos: ModeVec3,
+  radius: number = site.radius,
+): boolean {
+  if (!inside(pos, site.pos, radius)) return false;
+  if (site.verticalTolerance === undefined) return true;
+  return Math.abs(pos[1] - site.pos[1]) <= site.verticalTolerance;
+}
 /** Search & Destroy objective sites. Authored sites are tucked beside map cover rather than open shared lanes. */
 export function searchDestroySitesForMap(mapId: string, mapSize: number): SearchDestroySite[] {
   // Site locations are deliberately tucked beside authored cover/buildings,
@@ -70,6 +89,15 @@ export function searchDestroySitesForMap(mapId: string, mapSize: number): Search
   if (mapId === "shipyard") return [{id:"A",pos:[-18,0,-34],radius:8},{id:"B",pos:[24,0,36],radius:8}];
   if (mapId === "whiteout_depot") return [{id:"A",pos:[-34,0,-38],radius:8},{id:"B",pos:[38,0,38],radius:8}];
   if (mapId === "emberhold") return [{id:"A",pos:[-32,5,-16],radius:8},{id:"B",pos:[32,5,16],radius:8}];
+  // Forest Warfare: one site on the valley floor and one up on the canopy
+  // pathway network, so Search & Destroy uses the map's vertical half instead
+  // of two spots on the same flat floor. Each site is level-locked: the ground
+  // site cannot be played from a hub deck and the hub site cannot be played
+  // from the floor underneath it.
+  if (mapId === "forest_warfare") return [
+    {id:"A",pos:[-40,0,-6],radius:8,verticalTolerance:SEARCH_DESTROY_SITE_LEVEL_TOLERANCE},
+    {id:"B",pos:[-15,11,0],radius:7,verticalTolerance:SEARCH_DESTROY_SITE_LEVEL_TOLERANCE},
+  ];
   const extent=Math.max(24,Math.min(62,mapSize*0.43));
   const depth=Math.max(12,Math.min(42,mapSize*0.30));
   return [{id:"A",pos:[-extent,0,-depth],radius:8},{id:"B",pos:[extent,0,-depth],radius:8}];
@@ -188,7 +216,7 @@ export function applySearchDestroyAction(
   if (action.kind === "plant") {
     if (state.phase !== "live" || action.team !== state.attackerTeam ||
         state.bomb.status !== "carried" || state.bomb.carrierId !== action.playerId) return null;
-    const site = sites.find(s => s.id === action.siteId && inside(action.pos, s.pos, s.radius));
+    const site = sites.find(s => s.id === action.siteId && insideSearchDestroySite(s, action.pos));
     if (!site) { state.bomb.plantProgress = null; return null; }
     const progress = state.bomb.plantProgress;
     if (!progress || progress.playerId !== action.playerId) {
@@ -202,7 +230,11 @@ export function applySearchDestroyAction(
     return { type: "planted", playerId: action.playerId, siteId: site.id, detonatesAt: state.bomb.detonatesAt };
   }
   if (state.phase !== "planted" || action.team === state.attackerTeam) return null;
-  if (!inside(action.pos, state.bomb.pos, SEARCH_DESTROY_RULES.interactionRadius)) { state.bomb.defuseProgress = null; return null; }
+  // Defusing happens at the bomb, which carries the level of the site it was
+  // planted on: a defender under the deck is not at the bomb.
+  const planted = sites.find(s => s.id === state.bomb.siteId) ?? sites[0];
+  if (!insideSearchDestroySite({ ...planted, pos: state.bomb.pos }, action.pos,
+    SEARCH_DESTROY_RULES.interactionRadius)) { state.bomb.defuseProgress = null; return null; }
   const progress = state.bomb.defuseProgress;
   if (!progress || progress.playerId !== action.playerId) {
     state.bomb.defuseProgress = { playerId: action.playerId, startedAt: now }; return null;

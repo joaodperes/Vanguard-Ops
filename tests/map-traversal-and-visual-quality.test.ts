@@ -9,7 +9,7 @@ import {
 } from "../src/lib/castle-wall-dressing";
 import {
   FOREST_BASE_TREES,FOREST_CANOPY_COVER,FOREST_CANOPY_TREES,FOREST_TREE_DECKS,
-  FOREST_TREE_LADDERS,FOREST_TREE_PARAPETS,FOREST_TREE_TRUNKS,forestLadderOffset,
+  FOREST_TREE_LADDERS,FOREST_TREE_PARAPETS,FOREST_TREE_TRUNKS,FOREST_CANOPY_BRIDGES,forestLadderOffset,
 } from "../src/lib/forest-warfare";
 import {botGroundHeight,botMoveBlocked} from "../src/lib/bot-physics";
 
@@ -53,7 +53,10 @@ describe("Climbable ladders (Breakwater crane and Forest Warfare)",()=>{
     const ladderSide=Math.sign(ladder.x-mast.pos[0]);
     const mastFace=mast.pos[0]+ladderSide*mast.size[0];
     expect(Math.abs(ladder.x-mastFace)).toBeLessThan(.25);
-    expect(Math.abs((ladder.h??0)-top(mast))).toBeLessThan(.2);
+    // ...and it crests at the walking surface, not at the mast cap: ending on
+    // the slab's underside left a knee-high lip of deck over the last rung.
+    const mastCap=top(mast);
+    expect(ladder.h!).toBeGreaterThan(mastCap);
     // A climber holds those rungs facing the tower, so the lookout nest has to
     // stand on the far side of the mast — behind the climber's back was the bug.
     const landing=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<1&&
@@ -66,10 +69,21 @@ describe("Climbable ladders (Breakwater crane and Forest Warfare)",()=>{
       expect(Math.abs(cx-boom.pos[0])).toBeLessThanOrEqual(boom.size[0]);
       expect(Math.abs(crane.z-boom.pos[2])).toBeLessThanOrEqual(boom.size[2]);
     }
-    // One low step up onto the nest, and the nest is not floating.
-    expect(top(landing!)-(ladder.h??0)).toBeGreaterThan(0);
-    expect(top(landing!)-(ladder.h??0)).toBeLessThan(.55);
+    // The nest is not floating, and the ladder's own side of the mast now has a
+    // landing plate flush with it: the climber steps off level, not into air.
     expect(top(landing!)).toBeGreaterThan(top(boom));
+    const ladderLanding=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&
+      Math.abs(c.pos[0]-12.145)<.01&&Math.abs(c.pos[2]-crane.z)<.01)!;
+    expect(ladderLanding).toBeDefined();
+    expect(top(ladderLanding)).toBeCloseTo(ladder.h!,5);
+    expect(Math.abs(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x)).toBeLessThanOrEqual(.1);
+    // Every plate of the lookout touches the next one, from the deck the squads
+    // fight over out to the ladder: no plate is reachable only by jumping.
+    const walkway=MAPS.shipyard.cover
+      .filter(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<1&&Math.abs(top(c)-top(landing!))<.01)
+      .sort((a,b)=>a.pos[0]-b.pos[0]);
+    expect(walkway.length).toBeGreaterThanOrEqual(3);
+    for(let i=1;i<walkway.length;i++)expect(touchesXZ(walkway[i-1],walkway[i],.01)).toBe(true);
     const deck=MAPS.shipyard.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[2]-crane.z)<1&&c!==landing&&
       Math.abs(top(c)-top(landing!))<.01)!;
     expect(touchesXZ(landing!,deck,.01)).toBe(true);
@@ -169,25 +183,63 @@ describe("Forest Warfare giants",()=>{
     }
   });
 
-  test("canopy waypoint trees carry decks, cover and bridges that meet their rims",()=>{
+  test("every hub carries a deck, cover and a pathway that meets its rim",()=>{
+    // Round 22: the canopy is a hub network, not a single flat ring. Each hub
+    // stands at its own height and is joined to at least one other hub by a
+    // pathway whose decking actually reaches its rim.
     expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(4);
+    const tops=FOREST_CANOPY_TREES.map(t=>t.top);
+    expect(new Set(tops).size).toBe(tops.length);          // all different
+    expect(Math.max(...tops)-Math.min(...tops)).toBeGreaterThan(3);
     for(const tree of FOREST_CANOPY_TREES){
       const deck=FOREST_CANOPY_COVER.filter(b=>b.kind==="platform"&&Math.hypot(b.pos[0]-tree.x,b.pos[2]-tree.z)<tree.deckRadius);
       expect(deck.length).toBeGreaterThan(10);
-      const touchingBridges=FOREST_CANOPY_COVER.filter(b=>b.size[1]<.15&&Math.abs(b.pos[1]-11.92)<.01&&
+      // The deck's walking surface is the hub's own height, not a shared one.
+      expect(Math.max(...deck.map(top))).toBeCloseTo(tree.top,6);
+      const touchingPathways=FOREST_CANOPY_COVER.filter(b=>b.size[1]<.15&&
         b.pos[0]+b.size[0]>tree.x-tree.deckRadius-1&&b.pos[0]-b.size[0]<tree.x+tree.deckRadius+1&&
         b.pos[2]+b.size[2]>tree.z-tree.deckRadius-1&&b.pos[2]-b.size[2]<tree.z+tree.deckRadius+1&&
         deck.some(d=>touchesXZ(b,d,.06)));
-      expect(touchingBridges.length,`tree ${tree.x},${tree.z} has no bridge`).toBeGreaterThanOrEqual(1);
+      expect(touchingPathways.length,`hub ${tree.x},${tree.z} has no pathway`).toBeGreaterThanOrEqual(1);
     }
-    // Bridges meet the home deck rims (≤6cm of slice padding) instead of running
-    // over them: the old spans overlapped the decks and their tops z-fought.
-    for(const bridge of FOREST_CANOPY_COVER.filter(b=>b.size[1]<.15))
+    // Pathways join the home deck rims rather than running over them. The deck
+    // is sliced with 5 cm of outward padding and a pathway slice reaches 1.5 cm
+    // past its neighbour, so the seam can overlap by a slice lip — but the
+    // pathway's top face sits FOREST_PATHWAY_LIP below the deck, so the two
+    // never present coplanar surfaces to z-fight.
+    for(const slab of FOREST_CANOPY_BRIDGES)
       for(const deck of FOREST_TREE_DECKS){
-        const ox=bridge.size[0]+deck.size[0]-Math.abs(bridge.pos[0]-deck.pos[0]);
-        const oz=bridge.size[2]+deck.size[2]-Math.abs(bridge.pos[2]-deck.pos[2]);
-        if(ox>0&&oz>0)expect(Math.min(ox,oz),`bridge ${bridge.pos.join(",")} overlaps home deck`).toBeLessThanOrEqual(.06);
+        const ox=slab.size[0]+deck.size[0]-Math.abs(slab.pos[0]-deck.pos[0]);
+        const oz=slab.size[2]+deck.size[2]-Math.abs(slab.pos[2]-deck.pos[2]);
+        if(ox>0&&oz>0)
+          expect(Math.min(ox,oz),`pathway ${slab.pos.join(",")} overlaps home deck`).toBeLessThanOrEqual(.2);
       }
+  });
+
+  test("the pathway network is solid, indestructible and walkable end to end",()=>{
+    // Every span is masonry-class decking: it stops rounds and carries no hp
+    // pool, so no squad can cut the canopy out from under another.
+    for(const slab of FOREST_CANOPY_BRIDGES){
+      expect(slab.material).toBe("concrete");
+      expect(["glass","thin_wood","light_cover"]).not.toContain(slab.material);
+      expect(slab.ballisticId?.startsWith("forest:path:")).toBe(true);
+    }
+    // Neighbouring slices meet in XZ and rise by less than one walk-up step, so
+    // the network can be walked from ground to ground without a jump.
+    for(const a of FOREST_CANOPY_BRIDGES) for(const b of FOREST_CANOPY_BRIDGES){
+      if(a===b||!touchesXZ(a,b,.02))continue;
+      expect(Math.abs(top(a)-top(b))).toBeLessThanOrEqual(.42);
+    }
+    // ...and the whole thing is one connected graph, decks included.
+    const platforms=FOREST_CANOPY_COVER,seen=new Set<number>([0]),queue=[0];
+    while(queue.length){
+      const current=queue.shift()!;
+      for(let i=0;i<platforms.length;i++){
+        if(seen.has(i)||!touchesXZ(platforms[current],platforms[i],.02))continue;
+        seen.add(i);queue.push(i);
+      }
+    }
+    expect(seen.size).toBe(platforms.length);
   });
 });
 

@@ -1,5 +1,8 @@
 import {describe,expect,test} from "bun:test";
 import * as THREE from "three";
+// Loaded first: the map documents and their visual themes are a cycle, and the
+// entry point decides which half of it initialises first.
+import {MAPS,type CoverBox} from "../src/lib/game-protocol";
 import {
   BALLISTIC_MATERIAL_LOOKS,HARD_MATERIAL_TREATMENT,ballisticMaterialLegend,
   hasBallisticLook,occludesShots,
@@ -14,7 +17,6 @@ import {
   FOREST_BASE_TREES,FOREST_CANOPY_BRIDGES,FOREST_CANOPY_OBSTACLES,FOREST_CANOPY_TREE_COVER,
   FOREST_TREE_PARAPETS,FOREST_TREE_TRUNKS,forestCoverRenderedByProxy,
 } from "../src/lib/forest-warfare";
-import {MAPS,type CoverBox} from "../src/lib/game-protocol";
 import {batchStaticMapMeshes,batchStaticPropMeshes} from "../src/lib/static-prop-batching";
 import {castleWallDressing} from "../src/lib/castle-wall-dressing";
 
@@ -114,23 +116,29 @@ describe("Props follow the vocabulary",()=>{
   });
 });
 
+/** The three materials the integrity table gives an hp pool. */
+const BREAKABLE_MATERIALS = ["glass", "thin_wood", "light_cover"] as const;
+
 describe("Forest Warfare materials",()=>{
-  test("bridges are thin timber you can shoot through and cut down; trunks and boulders are natural solids",()=>{
-    for(const bridge of FOREST_CANOPY_BRIDGES){
-      expect(bridge.kind).toBe("cover");expect(bridge.material).toBe("thin_wood");
-      expect(bridge.ballisticId).toMatch(/^forest:bridge:\d+$/);
-      expect(forestCoverRenderedByProxy(bridge)).toBe(true);
-      // Penetrable: a high-penetration round crosses the span's 4m width
-      // (the slab model charges the extent along the ray, so every ordinary
-      // round still stops; shooting a bridge down is the practical counter).
-      const [cx,cy,cz]=bridge.pos,[hx,,hz]=bridge.size;
+  test("the canopy pathway is a solid, indestructible deck; trunks and boulders are natural solids",()=>{
+    // Round 22: the plank spans used to be thin_wood, i.e. shoot-through AND
+    // destructible, so one squad could cut the canopy network down and strand
+    // the other. The pathway network is now masonry-class: it stops rounds and
+    // cannot be destroyed, and it is still drawn by the shared cover renderer.
+    for(const slab of FOREST_CANOPY_BRIDGES){
+      expect(slab.kind).toBe("cover");
+      expect(slab.material).toBe("concrete");
+      expect(slab.ballisticId).toMatch(/^forest:path:/);
+      // Indestructible: masonry-class materials carry no integrity pool at all,
+      // only glass, boards and crate slats can be broken.
+      expect(BREAKABLE_MATERIALS).not.toContain(slab.material);
+      expect(forestCoverRenderedByProxy(slab)).toBe(true);
+      // Solid: an ordinary round does not cross the decking.
+      const [cx,cy,cz]=slab.pos,[hx,,hz]=slab.size;
       const alongX=hx<hz;
       const origin:CoverBox["pos"]=alongX?[cx-hx-3,cy,cz]:[cx,cy,cz-hz-3];
       const dir:CoverBox["pos"]=alongX?[1,0,0]:[0,0,1];
-      const trace=traceCoverPenetration([bridge],origin,dir,40,4);
-      expect(trace.blockedAt).toBe(Infinity);
-      expect(trace.crossings.map(c=>c.coverId)).toEqual([bridge.ballisticId]);
-      expect(traceCoverPenetration([bridge],origin,dir,40,1).blockedAt).not.toBe(Infinity);
+      expect(traceCoverPenetration([slab],origin,dir,40,1).blockedAt).not.toBe(Infinity);
     }
     expect(new Set(FOREST_CANOPY_BRIDGES.map(b=>b.ballisticId)).size).toBe(FOREST_CANOPY_BRIDGES.length);
     for(const trunk of FOREST_TREE_TRUNKS)expect(trunk.material).toBe("concrete");

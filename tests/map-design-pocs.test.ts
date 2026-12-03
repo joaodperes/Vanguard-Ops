@@ -94,7 +94,8 @@ describe("Forest Warfare and Breakwater route-design PoCs",()=>{
   });
 });
 
-import {searchDestroySitesForMap,hardpointZonesForMap} from "../src/lib/game-mode-rules";
+import {searchDestroySitesForMap,insideSearchDestroySite,hardpointZonesForMap} from "../src/lib/game-mode-rules";
+import {FOREST_CANOPY_TREES} from "../src/lib/forest-warfare";
 import {botNextWaypoint,botTraversableEdge} from "../src/lib/bot-routing";
 import {mapAllowedForMode} from "../src/lib/game-protocol";
 import {weaponAcousticSpace} from "../src/lib/weapon-audio";
@@ -119,6 +120,25 @@ describe("Search & Destroy objective locations",()=>{
       )));
     for(const [sites,map] of [[dustwater,MAPS.dustwater],[verdant,MAPS.compound],[ridgefall,MAPS.skybridge]] as const)
       for(const site of sites)expect(covered(site,map)).toBeLessThanOrEqual(25);
+
+    // Forest Warfare uses both halves of its own map: one site on the valley
+    // floor, one up on the canopy pathway network. Each is level-locked, so a
+    // player underneath a hub cannot plant or defuse through its deck.
+    const forest=searchDestroySitesForMap("forest_warfare",MAPS.forest_warfare.size);
+    expect(forest).toHaveLength(2);
+    const floorSite=forest.find(s=>s.pos[1]===0)!, canopySite=forest.find(s=>s.pos[1]>0)!;
+    expect(floorSite).toBeDefined();
+    expect(canopySite).toBeDefined();
+    expect(canopySite.pos[1]).toBeGreaterThan(8);
+    for(const site of forest)expect(site.verticalTolerance).toBeGreaterThan(1);
+    // The elevated site stands on a real hub deck (its own hub surface).
+    expect(FOREST_CANOPY_TREES.some(t=>Math.hypot(t.x-canopySite.pos[0],t.z-canopySite.pos[2])<1&&
+      Math.abs(t.top-canopySite.pos[1])<.1)).toBe(true);
+    // Level matters: the floor is not the canopy site, and vice versa.
+    const at=(x:number,y:number,z:number)=>[x,y,z] as [number,number,number];
+    expect(insideSearchDestroySite(canopySite,at(canopySite.pos[0],0,canopySite.pos[2]))).toBe(false);
+    expect(insideSearchDestroySite(canopySite,at(canopySite.pos[0],canopySite.pos[1],canopySite.pos[2]))).toBe(true);
+    expect(insideSearchDestroySite(floorSite,at(floorSite.pos[0],canopySite.pos[1],floorSite.pos[2]))).toBe(false);
 
     // Expanded S&D, Hardpoint, Frontier, CTF, and mode-parity maps all have clear, walkable objective sites & spawns.
     for(const mapId of ["dustwater","compound","skybridge","bunker","shipyard","whiteout_depot","emberhold"] as const){
