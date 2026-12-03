@@ -23,6 +23,38 @@ export const SIGHT_WINDOW_HALF_WIDTH = 0.05;
 export const SIGHT_WINDOW_REAR_Z = -0.12;
 /** Clearance a part must leave under the sight line to stay out of the picture. */
 export const MIN_SIGHT_CLEARANCE = 0.02;
+/**
+ * Depth-aware clearance for firearms.
+ *
+ * A flat 2 cm rule only protects parts that sit right in front of the eye. A
+ * barrel or coil stack half a metre out subtends a much larger angle: 9 mm of
+ * clearance at 40 cm is barely 1.3° below the crosshair, which is exactly the
+ * "the barrel is in the way" report the Arc Pistol produced. Firearms therefore
+ * must also keep the whole body under a narrow cone measured from the eye at
+ * the far end of each part, where the angle is tightest.
+ *
+ * Wonder devices are exempt: they are aimed off their own housing, not down a
+ * sight rail, and their emitter orbs *are* the silhouette.
+ */
+export const SIGHT_CONE_DEGREES = 1.6;
+export const SIGHT_CONE_TAN = Math.tan((SIGHT_CONE_DEGREES * Math.PI) / 180);
+/** Closest a part can be to the eye before the angular test stops shrinking. */
+export const SIGHT_CONE_MIN_DEPTH = 0.08;
+
+/** A sighted firearm: not a wonder device (those are aimed off their own
+ *  housing) and not one of the centred-body exceptions. */
+export function usesSightCone(weaponId: string): boolean {
+  const def = weaponById(weaponId);
+  // Launchers are aimed along the tube itself; their screen presence is the
+  // design, so they only answer to the near-eye rule.
+  if (def.wonder || def.category === "melee" || def.category === "launcher") return false;
+  return !CENTRED_BODY_WEAPONS.has(weaponId);
+}
+
+/** Extra clearance a part needs under the cone, given how far forward it runs. */
+export function coneClearance(part: { minZ: number }): number {
+  return SIGHT_CONE_TAN * Math.max(SIGHT_CONE_MIN_DEPTH, -part.minZ);
+}
 
 export interface WeaponBodyPart {
   name: string;
@@ -77,21 +109,48 @@ export function sightAxisHeight(id: string, sight: Parameters<typeof adsClearanc
   return clearance.sightMountY + (sight === "iron" ? IRON_SIGHT_LIFT : 0);
 }
 
+/** Horizontal half-angle of the window the sight looks through. */
+export const SIGHT_WINDOW_TAN = Math.tan((9.5 * Math.PI) / 180);
+
+/** Body parts that share the sight's line of sight, near the eye or — for
+ *  firearms — anywhere inside the narrow cone the sight looks down. */
+function sightWindowParts(id: string, coneAllowed: boolean): WeaponBodyPart[] {
+  // Iron sights sit on the weapon's own rail, so their window is the near-eye
+  // rule alone: nothing can be raised under them and nothing should change for
+  // irons. Mounted optics are the pair the riser exists for.
+  const cone = coneAllowed && usesSightCone(id);
+  return weaponBodyParts(id).filter(part => {
+    const nearEye = part.maxZ > SIGHT_WINDOW_REAR_Z &&
+      part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH;
+    if (nearEye) return true;
+    if (!cone || part.maxZ >= 0) return false;
+    const half = SIGHT_WINDOW_TAN * Math.max(SIGHT_CONE_MIN_DEPTH, -part.minZ);
+    return part.minX < half && part.maxX > -half;
+  });
+}
+
+/** Clearance this part must leave under the sight line to stay out of the way. */
+function requiredClearance(id: string, part: WeaponBodyPart, coneAllowed: boolean): number {
+  return coneAllowed && usesSightCone(id)
+    ? Math.max(MIN_SIGHT_CLEARANCE, coneClearance(part))
+    : MIN_SIGHT_CLEARANCE;
+}
+
 /** Parts of the body that would cover the crosshair once the sight is on it. */
 export function sightOcclusion(id: string, sight: Parameters<typeof adsClearance>[1] = "iron"): SightOcclusion {
-  const sightAxisY = sightAxisHeight(id, sight);
-  const blocking = weaponBodyParts(id)
-    // A part only blocks the picture if it is both near the eye and inside the
-    // narrow column of screen the sight looks through.
-    .filter(part => part.maxZ > SIGHT_WINDOW_REAR_Z &&
-      part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH)
+  return occlusionAtAxis(id, sightAxisHeight(id, sight), sight !== "iron");
+}
+
+/** Occlusion measured against an explicit axis (the ADS pose's real line). */
+function occlusionAtAxis(id: string, sightAxisY: number, coneAllowed: boolean): SightOcclusion {
+  const blocking = sightWindowParts(id, coneAllowed)
     // A part already sitting entirely above the sight line is a rail or a carry
     // handle: it crowds the top of the screen but never the crosshair itself.
     .filter(part => part.minY < sightAxisY)
-    .map(part => ({ name: part.name, clearance: sightAxisY - part.maxY }))
-    // The riser converges *onto* MIN_SIGHT_CLEARANCE, so this comparison needs
-    // an epsilon: a body part sitting exactly at the limit is clear.
-    .filter(part => part.clearance < MIN_SIGHT_CLEARANCE - 1e-6)
+    .map(part => ({ name: part.name,
+      clearance: sightAxisY - part.maxY - requiredClearance(id, part, coneAllowed) }))
+    // Sub-0.1 mm convergence slop: the riser solves *onto* the limit.
+    .filter(part => part.clearance < -1e-4)
     .sort((a, b) => a.clearance - b.clearance);
   return { weaponId: id, sightAxisY, blocking };
 }
@@ -100,7 +159,7 @@ export function sightOcclusion(id: string, sight: Parameters<typeof adsClearance
  *  wonder devices, a shield band): they are not given a riser, because the body
  *  is the sight line. Kept in step with the test's exception list. */
 export const CENTRED_BODY_WEAPONS: ReadonlySet<string> = new Set([
-  "launcher_rocket", "launcher_breach", "launcher_swarm",
+  "launcher_rocket", "launcher_breach",
   "wonder_hellfire", "wonder_singularity",
   "wonder_chrono", "wonder_phantom", "wonder_juggernaut",
   "pistol_bastion",
@@ -119,20 +178,22 @@ export const CENTRED_BODY_WEAPONS: ReadonlySet<string> = new Set([
  */
 export function sightRiserHeight(id: string, sight: Parameters<typeof adsClearance>[1] = "iron"): number {
   if (CENTRED_BODY_WEAPONS.has(id)) return 0;
-  const parts = weaponBodyParts(id).filter(part =>
-    part.maxZ > SIGHT_WINDOW_REAR_Z &&
-    part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH);
+  // Irons already sit on the weapon's own rail and are clear by construction;
+  // only a mounted optic is lifted, and only it must clear the sight cone.
+  const coneAllowed = sight !== "iron";
+  const parts = sightWindowParts(id, coneAllowed);
   if (!parts.length) return 0;
+  const needed = parts.map(part => ({ part, required: requiredClearance(id, part, coneAllowed) }));
   let axis = sightAxisHeight(id, sight);
   let riser = 0;
   // Raising the axis can bring a previously "above the line" part into the
   // window, so settle the value instead of trusting one pass.
   for (let pass = 0; pass < 4; pass++) {
     let worst = 0;
-    for (const part of parts) {
+    for (const { part, required } of needed) {
       if (part.minY >= axis) continue;                 // a rail or carry handle
       const clearance = axis - part.maxY;
-      if (clearance < MIN_SIGHT_CLEARANCE) worst = Math.max(worst, MIN_SIGHT_CLEARANCE - clearance);
+      if (clearance < required) worst = Math.max(worst, required - clearance);
     }
     if (worst <= 1e-6) break;
     riser += worst;
@@ -149,16 +210,5 @@ export function adsSightAxisHeight(id: string, sight: Parameters<typeof adsClear
 /** Parts that still reach the sight picture once the riser is in place. Empty
  *  for every weapon that is meant to be aimed down its own sight. */
 export function sightOcclusionWithRiser(id: string, sight: Parameters<typeof adsClearance>[1] = "iron"): SightOcclusion {
-  if (CENTRED_BODY_WEAPONS.has(id)) return sightOcclusion(id, sight);
-  const sightAxisY = adsSightAxisHeight(id, sight);
-  const blocking = weaponBodyParts(id)
-    .filter(part => part.maxZ > SIGHT_WINDOW_REAR_Z &&
-      part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH)
-    .filter(part => part.minY < sightAxisY)
-    .map(part => ({ name: part.name, clearance: sightAxisY - part.maxY }))
-    // The riser converges *onto* MIN_SIGHT_CLEARANCE, so this comparison needs
-    // an epsilon: a body part sitting exactly at the limit is clear.
-    .filter(part => part.clearance < MIN_SIGHT_CLEARANCE - 1e-6)
-    .sort((a, b) => a.clearance - b.clearance);
-  return { weaponId: id, sightAxisY, blocking };
+  return occlusionAtAxis(id, adsSightAxisHeight(id, sight), sight !== "iron");
 }

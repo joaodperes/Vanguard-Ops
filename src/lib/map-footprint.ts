@@ -23,7 +23,7 @@ export const MAP_FOOTPRINT: Record<MapId, { scale: number; pace: MapPace; descri
   bunker: {scale:0.72,pace:"compact",description:"Tight vault rooms and rapid circular flanks"},
   shipyard: {scale:0.88,pace:"balanced",description:"Container wharf with stacked freight routes, loading alleys and a climbable crane lookout"},
   compound: {scale:0.98,pace:"balanced",description:"Mossy jungle courtyards, rocks and temple flanks"},
-  terminal: {scale:1.02,pace:"tactical",description:"Afterlight City shared neighborhood in natural daylight"},
+  terminal: {scale:1.02,pace:"tactical",description:"Afterlight City shared neighborhood, lit by the room setting"},
   skybridge: {scale:1.07,pace:"tactical",description:"Enclosed steelworks with machinery lanes, freight bays and elevated gantries"},
   arena_neon: {scale:1.02,pace:"tactical",description:"Downtown markets, vibrant shopfronts and rooftop fighting"},
   forest_warfare: {scale:1,pace:"balanced",description:"Long woodland valley with mirrored cover and climbable forest giants"},

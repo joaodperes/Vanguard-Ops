@@ -2,9 +2,9 @@
   "version": 2,
   "id": "arena_neon",
   "blueprint": {
-    "name": "Afterlight City (Night)",
-    "shortName": "NGT",
-    "description": "Nighttime streets in a glowing grid of shops, accessible rooftops and a central garden bandstand.",
+    "name": "Afterlight City",
+    "shortName": "CITY",
+    "description": "Glowing grid of shops, accessible rooftops and a central garden bandstand; the room's lighting setting picks the sky.",
     "pace": "tactical",
     "regions": [
       {

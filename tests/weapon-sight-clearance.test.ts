@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { WEAPONS } from "../src/lib/game-data";
 import {
-  CENTRED_BODY_WEAPONS, MIN_SIGHT_CLEARANCE, SIGHT_WINDOW_HALF_WIDTH, adsSightAxisHeight,
+  CENTRED_BODY_WEAPONS, MIN_SIGHT_CLEARANCE, SIGHT_WINDOW_HALF_WIDTH, adsSightAxisHeight, coneClearance, usesSightCone,
   sightAxisHeight, sightOcclusion, sightOcclusionWithRiser, sightRiserHeight, weaponBodyParts,
 } from "../src/lib/viewmodel-sight-clearance";
 import { compatibleAttachments } from "../src/lib/game-data";
@@ -19,11 +19,16 @@ const mountedSights = (id: string) => ["iron", ...compatibleAttachments(id, "sig
  *  - the Singularity projector's housing wraps its own aperture;
  *  - Bastion mounts its rear sight at its own authored coordinate.
  *
+ *  The Swarm-3 used to be listed here too. It is not a tube-aimed launcher in
+ *  the same sense: its rear exhaust bell was wider than its own sight rail, so
+ *  the body sat on the eye line. The bell was trimmed inside the tube profile
+ *  and the platform now passes the ordinary body-clearance rule.
+ *
  * Every other weapon must keep its body out of the sight picture. If one of
  * these is fixed, delete it here: the second test keeps this list honest.
  */
 const CENTRED_BY_DESIGN = new Set([
-  "launcher_rocket", "launcher_breach", "launcher_swarm",
+  "launcher_rocket", "launcher_breach",
   "wonder_hellfire", "wonder_singularity",
   "wonder_chrono", "wonder_phantom", "wonder_juggernaut",
   "pistol_bastion",
@@ -91,6 +96,40 @@ describe("weapon body vs sight picture while aiming", () => {
         .reduce((top, part) => Math.max(top, part.maxY), -Infinity);
       expect({ id, clear: topMost <= axis - MIN_SIGHT_CLEARANCE + 1e-6 }).toEqual({ id, clear: true });
     }
+  });
+
+  test("the reported bodies stay out of the sight picture", () => {
+    // Arc Pistol: the emitter coils used to sit 9 mm under the axis, which put
+    // a violet ring around the dot. Swarm-3: the rear exhaust bell was wider
+    // than its own rail, so the launcher body filled the view.
+    const arc = weaponBodyParts("pistol_arc").filter(part => part.name === "weapon_arc_coil");
+    expect(arc.length).toBeGreaterThan(0);
+    const arcAxis = sightAxisHeight("pistol_arc", "iron");
+    for (const coil of arc) expect(arcAxis - coil.maxY).toBeGreaterThanOrEqual(0.02);
+
+    const swarmExempt = CENTRED_BODY_WEAPONS.has("launcher_swarm");
+    expect({ "swarm exempt": swarmExempt }).toEqual({ "swarm exempt": false });
+    expect({ swarm: sightOcclusion("launcher_swarm", "iron").blocking })
+      .toEqual({ swarm: [] });
+    const swarmAxis = sightAxisHeight("launcher_swarm", "iron");
+    const swarmBody = weaponBodyParts("launcher_swarm")
+      .filter(part => part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH)
+      .filter(part => part.minY < swarmAxis)          // the rail sits above the line
+      .reduce((top, part) => Math.max(top, part.maxY), -Infinity);
+    expect({ clear: swarmAxis - swarmBody >= 0.015 }).toEqual({ clear: true });
+  });
+
+  test("a barrel far from the eye still has to clear the sight", () => {
+    // The near-eye rule alone cannot see a long barrel: at 40 cm, 2 cm of
+    // clearance is only 2.8° and the part still crowds the dot. The cone rule
+    // scales the requirement with distance, so this cannot regress.
+    const near = coneClearance({ minZ: -0.12 });
+    const far = coneClearance({ minZ: -1.0 });
+    expect(far).toBeGreaterThan(near);
+    expect(far).toBeGreaterThan(MIN_SIGHT_CLEARANCE);
+    // Firearms are cone-checked, wonder devices and launchers are not.
+    expect([usesSightCone("pistol_arc"), usesSightCone("rifle_ar"), usesSightCone("wonder_hellfire"), usesSightCone("launcher_swarm")])
+      .toEqual([true, true, false, false]);
   });
 
   test("bullpup butts keep their top line under the sight", () => {

@@ -6,7 +6,10 @@ import { bastionReloadFrame, bastionLoaderContact } from "./bastion-revolver-rig
  * catalog reload time: recoverable bolts and active venting override it).
  */
 export type ReloadMotion = "magazine" | "shell" | "cylinder" | "cylinder_speedloader" | "side_bolt" | "bolt_action" | "bolt" | "vent";
-export type DeployMotion = "throw" | "place" | "aim";
+/** "inject" is the self-applied stim: the piece comes up to the operator's
+ *  thigh and is pressed in, so the prop never leaves the hand and nothing is
+ *  cast forward. */
+export type DeployMotion = "throw" | "place" | "aim" | "inject";
 
 /** Cosmetic viewmodel swap only. Weapon readiness and Gun Game progression
  * are controlled elsewhere and MUST NOT depend on this visual timeline. */
@@ -301,14 +304,19 @@ export function reloadMotionFor(weaponId: string, category: string, special?: st
   return "magazine";
 }
 export function equipmentMotionFor(id: string): DeployMotion {
-  return id === "mine" || id === "cover" ? "place" : id === "taser" ? "aim" : "throw";
+  if (id === "mine" || id === "cover") return "place";
+  if (id === "taser") return "aim";
+  // The Field Stim is an auto-injector: it is pressed into the operator, never
+  // thrown, so it gets its own motion instead of the grenade cast.
+  if (id === "stim") return "inject";
+  return "throw";
 }
 /** Timeline point when the equipment intent is sent/applied. */
 export function deployReleaseFraction(kind: DeployMotion): number {
-  return kind === "place" ? .72 : kind === "aim" ? .48 : .46;
+  return kind === "place" ? .72 : kind === "aim" ? .48 : kind === "inject" ? .58 : .46;
 }
 export function deployDurationMs(kind: DeployMotion): number {
-  return kind === "place" ? 850 : kind === "aim" ? 590 : 670;
+  return kind === "place" ? 850 : kind === "aim" ? 590 : kind === "inject" ? 940 : 670;
 }
 export function sampleReloadMotion(progress:number,kind:ReloadMotion,
   shellContacts?:{pocket:readonly [number,number,number];port:readonly [number,number,number]},
@@ -431,6 +439,24 @@ export function sampleDeployMotion(progress: number, kind: DeployMotion): Action
   const cast: [number,number,number] = [-.10,.18,-.68];
   const floor: [number,number,number] = [.05,-.58,-.63];
   let hand: [number,number,number];
+  if (kind === "inject") {
+    // Off hand carries the injector from its rest position up to the outer
+    // thigh, presses for a beat at the dose, then returns. The weapon dips a
+    // little so the arm can cross the body, but the barrel never swings away
+    // like a throw.
+    const thigh: [number,number,number] = [.16,-.46,-.30];
+    const press: [number,number,number] = [.21,-.52,-.26];
+    hand = p < .34 ? mix(ready, thigh, ease(p/.34))
+      : p < release ? mix(thigh, press, ease((p-.34)/(release-.34)))
+      : p < .74 ? press
+      : mix(press, ready, ease((p-.74)/.26));
+    const injectWeight = Math.sin(Math.PI * Math.min(1, p/.86));
+    return { ...empty,
+      dip: -.10 * injectWeight, pitch: .13 * injectWeight, roll: -.07 * injectWeight,
+      hand, prop: hand, handRoll: .10 * injectWeight,
+      // The injector stays in the hand for the whole action.
+      propVisible: true, released: p >= release };
+  }
   if (kind === "place") {
     hand = p < .18 ? mix(ready,centre,ease(p/.18)) : p < release ? mix(centre,floor,ease((p-.18)/(release-.18)))
       : mix(floor,ready,ease((p-release)/(1-release)));

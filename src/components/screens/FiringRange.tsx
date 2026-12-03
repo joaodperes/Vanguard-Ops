@@ -308,9 +308,10 @@ function RangeSession({ profile, requestedId, onExit }: {
               <select id="trial-tactical" className={selectClass} value={draft.equipmentId ?? "frag"}
                 onChange={e => setDraft(prev => normalizeRangeLoadout({ ...prev, equipmentId: e.target.value as typeof prev.equipmentId }))}>
                 {EQUIPMENT.map(item => {
-                  // Same wording as a locked weapon: one word, no "in matches".
+                  // Same wording as the weapon list: say nothing when the item is
+                  // available, and only add "Locked" when it is not.
                   const unlocked = item.unlockLevel <= profile.level;
-                  return <option key={item.id} value={item.id}>{item.name} · {item.charges} charges · {unlocked ? "Unlocked" : "Locked"}</option>;
+                  return <option key={item.id} value={item.id}>{item.name} · {item.charges} charges{unlocked ? "" : " · Locked"}</option>;
                 })}
               </select>
               <p className="mt-1.5 text-[11px] text-white/45">All tactics available for free trials. Apply &amp; Restart Test restores full charges; trials never change your real loadout.</p>

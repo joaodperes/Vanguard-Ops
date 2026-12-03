@@ -528,8 +528,14 @@ export function buildFirstPersonWeapon(
     // with another 4 cm gap before the outer ring.
     const core=tube(0,.0,c-.37,p.bore,1.11,bodyMat,18);
     core.name = "weapon_launcher_tube";
-    tube(0,.0,c+.14,.134,.11,darkMat,18); // rear exhaust
-    const collar=tube(0,.0,c-.80,.128,.055,sig,18);
+    // Rear exhaust bell. The Swarm-3's bell was wider than its own sight rail,
+    // so the launcher body sat on the eye line and filled the ADS view; the
+    // bell now stays inside the tube's own silhouette on that platform.
+    const bell = id === "launcher_swarm" ? p.bore * 1.28 : .134;
+    tube(0,.0,c+.14,bell,.11,darkMat,18); // rear exhaust
+    // Collars are wider than the tube but stay inside the sight line: a ring
+    // that reaches above the axis draws a circle around the crosshair.
+    const collar=tube(0,.0,c-.80,.104,.055,sig,18);
     collar.name = "weapon_launcher_front_ring";
     box(0,.16,c-.22,.11,.03,.38,darkMat);
     box(0,-.20,c+.09,.09,.17,.12,darkMat);
@@ -537,8 +543,8 @@ export function buildFirstPersonWeapon(
     for (let i=0;i<4;i++) box(.16,.035,c-.57+i*.12,.035,.075,.052,darkMat);
     box(-.135,.03,c-.26,.045,.14,.28,sig);
     box(.135,-.075,c-.08,.052,.125,.23,darkMat);
-    tube(0,.0,c-.66,.125,.05,edge,18);
-    const muzzleCollar=tube(0,.0,c-.89,.115,.045,metal,18);
+    tube(0,.0,c-.66,.102,.05,edge,18);
+    const muzzleCollar=tube(0,.0,c-.89,.100,.045,metal,18);
     muzzleCollar.name = "weapon_launcher_muzzle_ring";
     return c-.91;
   }
@@ -609,12 +615,16 @@ export function buildFirstPersonWeapon(
     // Concentric emitter coils around an unmistakably wide front capacitor.
     // A continuous emitter shroud ties the three visible coils to the
     // barrel: they are mechanical rings, not free-floating energy effects.
-    const coilSleeve=tube(0,.017,muzzle+.08,.056,.21,darkMat,16);
+    // The coil stack is deliberately slimmer and seated lower than the first
+    // build: at 6.3 cm radius and 1.7 cm above the bore centre the rings sat
+    // 9 mm under the sight axis, which put a violet doughnut around the dot in
+    // ADS. Body clearance is measured, not eyeballed (weapon-sight-clearance).
+    const coilSleeve=tube(0,.004,muzzle+.08,.048,.21,darkMat,16);
     coilSleeve.name = "weapon_arc_coil_sleeve";
     for (const z of [muzzle+.015, muzzle+.080, muzzle+.145]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.063,.012,7,20), violet);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.050,.011,7,20), violet);
       ring.name = "weapon_arc_coil";
-      add(ring, 0, .017, z);
+      add(ring, 0, .004, z);
     }
     box(-w*.62,.010,c,.025,.050,.145,violet);
     box(w*.62,.010,c,.025,.050,.145,violet);

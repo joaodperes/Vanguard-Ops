@@ -4921,9 +4921,11 @@ export class FPSEngine {
       add(new THREE.CylinderGeometry(.078,.078,.04,12),steel,[0,.03,0]);
       add(new THREE.CylinderGeometry(.082,.082,.02,12),cyan,[0,.115,0]);
     } else if (id === "stim") {
+      // Auto-injector held needle-down: barrel in the fist, dose window, and
+      // the needle pointing at the thigh instead of up out of the hand.
       add(new THREE.CylinderGeometry(.032,.032,.19,10),steel,[0,0,0]);
       add(new THREE.CylinderGeometry(.028,.028,.09,10),new THREE.MeshBasicMaterial({color:0x4ade80}),[0,.01,0]);
-      add(new THREE.ConeGeometry(.018,.05,8),steel,[0,.115,0]);
+      add(new THREE.ConeGeometry(.018,.05,8),steel,[0,-.115,0],Math.PI);
     } else if (id === "knives") {
       add(new THREE.BoxGeometry(.034,.12,.035),dark,[0,-.07,0]);
       add(new THREE.ConeGeometry(.025,.17,4),steel,[0,.07,0]);
