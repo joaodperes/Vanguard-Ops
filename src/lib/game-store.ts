@@ -116,8 +116,17 @@ interface GameStore {
   setRoomConfig: (c: Partial<RoomConfig>) => void;
   setRoomConnect: (r: RoomConnect | null) => void;
   setMatchResult: (r: MatchResultView | null) => void;
-  refreshProfile: () => Promise<void>;
+  /** Reload the profile for the current playerKey. Reports *why* it failed so
+   *  the boot path can tell "sign in again" apart from "try again". */
+  refreshProfile: () => Promise<RefreshProfileResult>;
   signOut: () => Promise<void>;
+}
+
+export interface RefreshProfileResult {
+  ok: boolean;
+  /** 401/400: this playerKey belongs to an account and the session is gone. */
+  authRequired?: boolean;
+  status?: number;
 }
 
 function genPlayerKey() {
@@ -187,9 +196,16 @@ export const useGame = create<GameStore>((set, get) => ({
       if (res.ok) {
         const p = await res.json();
         set({ profile: p });
+        return { ok: true, status: res.status };
       }
+      // A guest may not borrow a key that belongs to a password-protected
+      // account, and the server refuses to tell us anything about it.
+      const authRequired = res.status === 401 || res.status === 400;
+      if (!authRequired) console.error("refreshProfile failed", res.status);
+      return { ok: false, authRequired, status: res.status };
     } catch (e) {
       console.error("refreshProfile failed", e);
+      return { ok: false };
     }
   },
   signOut: async () => {

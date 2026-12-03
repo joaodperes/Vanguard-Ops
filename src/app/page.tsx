@@ -17,6 +17,7 @@ import type { MatchEndResult } from "@/lib/fps-engine";
 import { toast } from "sonner";
 
 import { releaseRoomSession, roomSend } from "@/lib/room-session";
+import { resolveAuthBoot, type ProfileProbe, type SessionProbe } from "@/lib/auth-boot";
 
 const ScreenLoading = () => (
   <div className="min-h-[60vh] flex items-center justify-center text-white/50 text-sm tracking-widest uppercase">
@@ -53,31 +54,78 @@ export default function Page() {
   }, [booted, profile, playerKey, screen, setScreen]);
 
   useEffect(() => {
-    // Check for an existing account session first.
+    // Boot: resolve the session, then prove the profile behind it exists. The
+    // first paint is the sign-in screen unless BOTH succeed — a hub with a
+    // blank profile is never shown, and a guest never lands in the game
+    // without choosing to.
     (async () => {
+      let session: SessionProbe = "error";
+      let profile: ProfileProbe = "skipped";
+      let account: { playerKey: string; email: string; name: string } | null = null;
       try {
         const res = await fetch("/api/auth/me");
-        if (res.ok) {
-          const data = await res.json();
-          if (data.authenticated) {
-            // Switch to the account's persisted playerKey.
-            try { localStorage.setItem("vanguard_player_key", data.playerKey); } catch {}
-            setPlayerKey(data.playerKey);
-            setSession({ email: data.email, name: data.name, playerKey: data.playerKey });
-            setAuthState("authenticated");
-            setScreen("menu");
-          } else {
-            setAuthState("guest");
-          }
-        } else {
-          setAuthState("guest");
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.authenticated) {
+          session = "authenticated";
+          account = { playerKey: data.playerKey, email: data.email, name: data.name };
+        } else if (data?.expired) {
+          session = "expired";
+        } else if (res.ok || res.status === 401) {
+          session = "guest";
         }
       } catch {
-        setAuthState("guest");
+        session = "error";
       }
+
+      if (session === "authenticated" && account) {
+        // Adopt the account's playerKey, then load its profile before the hub.
+        try { localStorage.setItem("vanguard_player_key", account.playerKey); } catch {}
+        setPlayerKey(account.playerKey);
+        setSession(account);
+        const loaded = await refreshProfile();
+        profile = loaded.ok ? "loaded" : loaded.authRequired ? "authRequired" : "error";
+      }
+
+      const decision = resolveAuthBoot({ session, profile });
+      if (decision.discardSession) {
+        // The cookie cannot be trusted: clear it on the server and drop the
+        // account key so a guest can never read someone else's profile.
+        void fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+        const guestKey = `p_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36).slice(-4)}`;
+        try { localStorage.setItem("vanguard_player_key", guestKey); } catch {}
+        setPlayerKey(guestKey);
+      }
+      setAuthState(decision.authState);
+      setScreen(decision.screen);
+      if (decision.notice) toast.error(decision.notice);
       setBooted(true);
     })();
   }, []);
+
+  // The hub is never painted without a profile, so if one goes missing while
+  // the game is up (dropped session, DB restart) retry briefly and then hand
+  // the player back to the sign-in screen instead of leaving them in an empty
+  // shell.
+  useEffect(() => {
+    if (!booted || screen === "auth" || profile) return;
+    let cancelled = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const attempt = async () => {
+      if (cancelled) return;
+      const res = await refreshProfile();
+      if (cancelled || res.ok) return;
+      if (++tries >= 3) {
+        setAuthState("guest");
+        setScreen("auth");
+        toast.error("We could not load your profile — please sign in again.");
+        return;
+      }
+      timer = setTimeout(attempt, 1200 * tries);
+    };
+    timer = setTimeout(attempt, 500);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [booted, screen, profile, playerKey, refreshProfile, setAuthState, setScreen]);
 
   // Ensure a player profile exists once auth is resolved (account or guest).
   useEffect(() => {
@@ -177,7 +225,7 @@ export default function Page() {
     }
   };
 
-  if (!booted || authState === "checking") {
+  if (!booted || authState === "checking" || (!profile && screen !== "auth")) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a]">
         <div className="text-center">
