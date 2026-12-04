@@ -190,6 +190,20 @@ describe("hammer", () => {
     // The hold pulls the weapon in towards the middle of the screen for the
     // second hand, rather than leaving it parked at the right edge.
     expect(meleeHoldPose("hammer").x).toBeLessThan(0);
+  });
+
+  test("the sledge is carried across the body, not folded into it", () => {
+    // Reported: the left (support) arm looked like it grew straight out of the
+    // chest. The haft leaned the wrong way — a negative roll tipped the head to
+    // the player's right, so the support hand had to reach back across the
+    // shoulders. A positive roll and yaw swing the head and the leading fist out
+    // over the empty left side of the frame instead.
+    const hold = meleeHoldPose("hammer");
+    expect({ roll: hold.roll > 0, yaw: hold.yaw > 0 }).toEqual({ roll: true, yaw: true });
+    // Still a two-handed carry, out in front, angled down like a sledge.
+    expect(meleeUsesTwoHands("hammer")).toBe(true);
+    expect(hold.pitch).toBeGreaterThan(.5);
+    expect(hold.y).toBeLessThan(0);
     const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
     expect(engine).toContain("meleeUsesTwoHands(wid)");
     expect(engine).toContain("Two-handed melee");

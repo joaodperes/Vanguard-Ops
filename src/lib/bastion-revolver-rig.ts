@@ -13,6 +13,8 @@ export const BASTION_CARTRIDGE_TRAVEL_Z = .14;
 export const BASTION_TOPSTRAP = {x:0,y:.052,z:-.158,width:.066,height:.026,length:.36} as const;
 export const BASTION_REAR_SIGHT = {x:0,y:.082,z:-.035} as const;
 export const BASTION_FRONT_SIGHT_Y = .080;
+/** Blade height, shared with the iron-sight aim line (tip = Y + half). */
+export const BASTION_FRONT_BLADE_HEIGHT = .055;
 
 const clamp01=(v:number)=>Math.min(1,Math.max(0,v));
 const smooth=(a:number,b:number,p:number)=>{

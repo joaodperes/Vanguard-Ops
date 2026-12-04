@@ -12,8 +12,13 @@
  */
 import * as THREE from "three";
 import { weaponById } from "./game-data";
-import { WEAPON_VISUALS, buildFirstPersonWeapon } from "./weapon-models";
+import { WEAPON_VISUALS, buildFirstPersonWeapon, firstPersonPresentationScale } from "./weapon-models";
 import { adsClearance } from "./viewmodel-clearance";
+import { BASTION_FRONT_BLADE_HEIGHT, BASTION_FRONT_SIGHT_Y } from "./bastion-revolver-rig";
+import {
+  ADS_CAMERA_DISTANCE, IRON_REFERENCE_FOV, IRON_POST_RISE,
+  ironAimLineLocal, ironNdcY, ironPostDepth, tanHalfFov,
+} from "./viewmodel-iron-sight";
 
 /** The iron sight is a notch above its mount, exactly as the engine mounts it. */
 export const IRON_SIGHT_LIFT = 0.013;
@@ -101,12 +106,29 @@ export function weaponBodyParts(id: string): WeaponBodyPart[] {
   return parts;
 }
 
-/** Height of the sight centre the ADS pose puts on the crosshair. */
+/** Height of the sight axis the ADS pose puts on the crosshair.
+ *
+ * Irons use the shared aim line from viewmodel-iron-sight: the reticle sits
+ * *above* the blade instead of being framed by it, which is also the highest
+ * local point any body part may reach. A mounted optic keeps its window centre
+ * on the reticle — the HUD dot is drawn there, so the housing must agree.
+ */
 export function sightAxisHeight(id: string, sight: Parameters<typeof adsClearance>[1] = "iron"): number {
   const def = weaponById(id);
   const receiverHeight = WEAPON_VISUALS[id]?.receiver?.[1] ?? 0.18;
   const clearance = adsClearance(def, sight, receiverHeight);
-  return clearance.sightMountY + (sight === "iron" ? IRON_SIGHT_LIFT : 0);
+  if (sight !== "iron") return clearance.sightMountY;
+  return ironAimLineLocal({
+    tipY: ironBladeTipHeight(id, clearance.sightMountY),
+    depth: ironPostDepth(id),
+    vmScale: firstPersonPresentationScale(id, def.category),
+  });
+}
+
+/** Blade tip in weapon-local units: the generic post, or the Bastion rig. */
+export function ironBladeTipHeight(id: string, mountY: number): number {
+  if (id === "pistol_bastion") return BASTION_FRONT_SIGHT_Y + BASTION_FRONT_BLADE_HEIGHT / 2;
+  return mountY + IRON_POST_RISE;
 }
 
 /** Horizontal half-angle of the window the sight looks through. */
@@ -176,8 +198,51 @@ export const CENTRED_BODY_WEAPONS: ReadonlySet<string> = new Set([
  * the whole weapon down by the same amount — exactly what a real riser does.
  * Iron sights need zero on every weapon, so nothing changes for them.
  */
+/** Screen-space window a mounted optic needs around the reticle.
+ *
+ * The local 2 cm rule measures the body in weapon units, which is the wrong
+ * yardstick for a launcher: a 3 cm rail 0.5 m from the eye is only 3 cm of body
+ * but ~20 px of screen, and it sat exactly across the top of the Breach-2 and
+ * Swarm-3 sight pictures. A mounted optic therefore also has to leave a clear
+ * band of screen height around the crosshair, so the reticle *fits* inside the
+ * window and there is daylight between it and the weapon body. */
+export const OPTIC_RETICLE_WINDOW_NDC = 0.045;
+
+/** Riser a mounted optic needs for the body to leave that clear band. */
+function screenSpaceRiser(id: string, sight: Parameters<typeof adsClearance>[1]): number {
+  const def = weaponById(id);
+  const receiverHeight = WEAPON_VISUALS[id]?.receiver?.[1] ?? 0.18;
+  const mountY = adsClearance(def, sight, receiverHeight).sightMountY;
+  const vmScale = firstPersonPresentationScale(id, def.category);
+  const tan = tanHalfFov(IRON_REFERENCE_FOV);
+  let riser = 0;
+  // Every part of the body that shares the optic's column, at any depth: an
+  // optic looks straight through it, so a rail half a metre out counts exactly
+  // as much as a receiver hump 8 cm from the eye.
+  for (const part of weaponBodyParts(id).filter(part =>
+    part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH)) {
+    const near = ADS_CAMERA_DISTANCE - vmScale * part.maxZ;
+    const far = ADS_CAMERA_DISTANCE - vmScale * part.minZ;
+    if (!(near > 0.05) || !(far > 0.05)) continue;
+    const top = ironNdcY(part.maxY, mountY, vmScale, near);
+    const bottom = ironNdcY(part.minY, mountY, vmScale, far);
+    // Already entirely above the window (a carry handle over the rail): it
+    // crowds the top of the screen, never the crosshair.
+    if (bottom >= OPTIC_RETICLE_WINDOW_NDC) continue;
+    if (top <= -OPTIC_RETICLE_WINDOW_NDC) continue;
+    const needed = (part.maxY - mountY) +
+      (OPTIC_RETICLE_WINDOW_NDC * near * tan) / Math.max(1e-4, vmScale);
+    riser = Math.max(riser, needed);
+  }
+  return riser;
+}
+
 export function sightRiserHeight(id: string, sight: Parameters<typeof adsClearance>[1] = "iron"): number {
-  if (CENTRED_BODY_WEAPONS.has(id)) return 0;
+  // A tube-aimed body IS the iron sight line, so irons keep it centred. A
+  // mounted optic is a rail device with a bore of its own: without a riser the
+  // launcher tube reaches up into the window the optic just opened, which is
+  // what made the Breach-2 and Swarm-3 scopes unreadable.
+  if (CENTRED_BODY_WEAPONS.has(id) && sight === "iron") return 0;
   // Irons already sit on the weapon's own rail and are clear by construction;
   // only a mounted optic is lifted, and only it must clear the sight cone.
   const coneAllowed = sight !== "iron";
@@ -199,6 +264,12 @@ export function sightRiserHeight(id: string, sight: Parameters<typeof adsClearan
     riser += worst;
     axis += worst;
   }
+  // A mounted optic also has to clear the reticle in screen space, which is the
+  // rule launchers actually failed (see OPTIC_RETICLE_WINDOW_NDC). Irons clear
+  // the reticle through the aim line instead, so they never take this path.
+  // Wonder weapons are authored with their own sights (and exempt from the
+  // sight cone), so the screen window is a firearm rule only.
+  if (sight !== "iron" && !weaponById(id).wonder) riser = Math.max(riser, screenSpaceRiser(id, sight));
   return Math.round(riser * 1e5) / 1e5;
 }
 

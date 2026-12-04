@@ -18,8 +18,16 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { WEAPONS, weaponById } from "../src/lib/game-data";
+import { blastCanDamage } from "../src/lib/explosion-damage-rules";
+import { launcherSplashFactor } from "../src/lib/launcher-effects";
 
 const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
+
+/** The launchers the Gun Game rotation can hand a player (no Wonder launchers). */
+const gunGameLaunchers = WEAPONS
+  .filter(weapon => weapon.category === "launcher" && !weapon.wonder)
+  .map(weapon => weapon.id);
 
 describe("launcher projectile wiring", () => {
   test("the shooter's own rocket is spawned locally, in both modes", () => {
@@ -40,5 +48,34 @@ describe("launcher projectile wiring", () => {
 
   test("a rocket fired from inside cover still travels", () => {
     expect(engine).toContain("if (!Number.isFinite(maxT) || maxT < .2) maxT = 1.6;");
+  });
+
+  test("one shot draws one rocket, never two", () => {
+    // "RL-7 in Gun Game does no damage": the optimistic local spawn drew the
+    // rocket the player judges the shot by, and the self echo drew a second one
+    // from the same origin. Two warheads, one explosion — and when the echo
+    // landed short the player saw a hit that the server never scored. The echo
+    // is now a no-op for explosives; the local spawn owns the visual.
+    const selfEcho = engine.slice(engine.indexOf("// Self-fired shots were already given immediate audio/muzzle flash."));
+    const branch = selfEcho.slice(0, selfEcho.indexOf('case "orbitalAbsorb"'));
+    expect(branch).toContain("if (!!confirmed.explosive");
+    expect(branch).not.toContain("spawnRocketProjectile");
+  });
+
+  test("every launcher the rotation can give deals lethal splash in Gun Game", () => {
+    // The tier is only winnable if the warhead actually hurts its own lobby.
+    expect(gunGameLaunchers.length).toBeGreaterThanOrEqual(3);
+    for (const id of gunGameLaunchers) {
+      // Gun Game is free-for-all-like: no team line can swallow a blast.
+      expect({ id, friendly: blastCanDamage("me", "blue", "bot", "blue", "gungame") })
+        .toEqual({ id, friendly: true });
+      // ...and a direct hit is a hard hit: 150 for the RL-7, 63 for the
+      // Breacher (a two-hit kill by design), 44 for the Swarm-3 before splash.
+      expect({ id, hard: weaponById(id).stats.damage >= 40 }).toEqual({ id, hard: true });
+      // Contact must still deliver most of the warhead, and fall off outward.
+      expect({ id, close: launcherSplashFactor(id, 0, 1.9) >= 0.5 }).toEqual({ id, close: true });
+      expect({ id, falls: launcherSplashFactor(id, 0, 1.9) >= launcherSplashFactor(id, 0.8, 1.9) })
+        .toEqual({ id, falls: true });
+    }
   });
 });

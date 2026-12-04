@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { WEAPONS } from "../src/lib/game-data";
+import { WEAPONS, weaponById } from "../src/lib/game-data";
 import {
-  CENTRED_BODY_WEAPONS, MIN_SIGHT_CLEARANCE, SIGHT_WINDOW_HALF_WIDTH, adsSightAxisHeight, coneClearance, usesSightCone,
+  CENTRED_BODY_WEAPONS, MIN_SIGHT_CLEARANCE, OPTIC_RETICLE_WINDOW_NDC, SIGHT_WINDOW_HALF_WIDTH,
+  adsSightAxisHeight, coneClearance, usesSightCone,
   sightAxisHeight, sightOcclusion, sightOcclusionWithRiser, sightRiserHeight, weaponBodyParts,
 } from "../src/lib/viewmodel-sight-clearance";
+import { WEAPON_VISUALS, firstPersonPresentationScale } from "../src/lib/weapon-models";
+import { adsClearance } from "../src/lib/viewmodel-clearance";
+import { ADS_CAMERA_DISTANCE, ironNdcY } from "../src/lib/viewmodel-iron-sight";
 import { compatibleAttachments } from "../src/lib/game-data";
 
 /** Every sight the weapon can actually mount, plus bare irons. */
@@ -13,13 +17,16 @@ const mountedSights = (id: string) => ["iron", ...compatibleAttachments(id, "sig
 /** Weapons whose model is deliberately centred on the eye line, or which carry
  *  their own authored sight geometry instead of the generic rail mount:
  *
- *  - launchers are aimed off the tube, so the tube *is* the sight line (the
- *    Breacher is no longer here: its rear exhaust bell was trimmed inside the
- *    sight-clearance rule, so it passes like an ordinary firearm);
+ *  - launchers are aimed off the tube, so the tube *is* the sight line. The
+ *    Breacher, Swarm-3 and RL-7 all left this list once their top rail was moved
+ *    under the optic mount and the iron aim line dropped the body below the
+ *    reticle; they now pass the ordinary rule like any firearm;
  *  - the handheld wonder devices (deployable controllers) are tablets, not guns;
- *  - Hellfire is a shielded flamethrower whose shield band crosses the eye line;
- *  - the Singularity projector's housing wraps its own aperture;
- *  - Bastion mounts its rear sight at its own authored coordinate.
+ *  - the Singularity projector's housing wraps its own aperture.
+ *
+ *  Hellfire (shield band) and Bastion (authored rear sight) used to be here; both
+ *  pass the ordinary rule now that the aim line is derived from the blade tip
+ *  instead of the mount, which drops the body below the reticle.
  *
  *  The Swarm-3 used to be listed here too. It is not a tube-aimed launcher in
  *  the same sense: its rear exhaust bell was wider than its own sight rail, so
@@ -30,10 +37,8 @@ const mountedSights = (id: string) => ["iron", ...compatibleAttachments(id, "sig
  * these is fixed, delete it here: the second test keeps this list honest.
  */
 const CENTRED_BY_DESIGN = new Set([
-  "launcher_rocket",
-  "wonder_hellfire", "wonder_singularity",
+  "wonder_singularity",
   "wonder_chrono", "wonder_phantom", "wonder_juggernaut",
-  "pistol_bastion",
 ]);
 
 describe("weapon body vs sight picture while aiming", () => {
@@ -81,7 +86,10 @@ describe("weapon body vs sight picture while aiming", () => {
           failures.push(`${weapon.id}/${sight}: ${occlusion.blocking.map(b => `${b.name} ${b.clearance.toFixed(3)}`).join(", ")}`);
         }
         const riser = sightRiserHeight(weapon.id, sight);
-        if (riser < 0 || riser > 0.05) failures.push(`${weapon.id}/${sight}: riser ${riser}`);
+        // 6 cm is the ceiling: the tallest thing that has to clear the window is
+        // the Reclaimer's bow prod, ~1 m from the eye. A larger value means a
+        // sight is being lifted off a weapon instead of the body being fixed.
+        if (riser < 0 || riser > 0.06) failures.push(`${weapon.id}/${sight}: riser ${riser}`);
       }
     }
     expect(failures).toEqual([]);
@@ -144,6 +152,42 @@ describe("weapon body vs sight picture while aiming", () => {
         .filter(part => part.maxZ > -0.12 && part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH)
         .reduce((top, part) => Math.max(top, part.maxY), -Infinity);
       expect({ weapon: id, clearance: rear <= axis - MIN_SIGHT_CLEARANCE }).toEqual({ weapon: id, clearance: true });
+    }
+  });
+
+  test("a launcher's own rail sits under the optic it carries", () => {
+    // Reported: "the scope of the RL-7, Breach-2 and Swarm-3 sits on a railing,
+    // and the railing in between the weapon body and the scope does not let you
+    // see a gap to aim". The rail was authored 3 cm ABOVE the sight mount plane,
+    // so the optic was mounted inside its own rail. It is a platform now.
+    for (const id of ["launcher_rocket", "launcher_breach", "launcher_swarm"]) {
+      const mountY = adsClearance(weaponById(id), "iron",
+        WEAPON_VISUALS[id]?.receiver?.[1] ?? 0.18).sightMountY;
+      const rail = weaponBodyParts(id).find(part => part.name === "weapon_launcher_rail");
+      expect({ weapon: id, rail: !!rail }).toEqual({ weapon: id, rail: true });
+      expect({ weapon: id, underMount: rail!.maxY <= mountY - 0.004 })
+        .toEqual({ weapon: id, underMount: true });
+    }
+  });
+
+  test("a launcher optic leaves daylight between the reticle and the body", () => {
+    // The screen-space rule (OPTIC_RETICLE_WINDOW_NDC) is what makes the launcher
+    // scopes readable: the housing is 0.5-1.1 m from the eye, so 2 cm of weapon
+    // clearance is ~20 px of screen. Measure the picture the renderer draws.
+    for (const id of ["launcher_rocket", "launcher_breach", "launcher_swarm"]) {
+      const def = weaponById(id);
+      const vmScale = firstPersonPresentationScale(id, def.category);
+      const axis = adsSightAxisHeight(id, "red_dot");
+      const topmost = weaponBodyParts(id)
+        .filter(part => part.minX < SIGHT_WINDOW_HALF_WIDTH && part.maxX > -SIGHT_WINDOW_HALF_WIDTH)
+        .reduce((top, part) => {
+          const near = ADS_CAMERA_DISTANCE - vmScale * part.maxZ;
+          if (!(near > 0.05)) return top;
+          return Math.min(top, ironNdcY(part.maxY, axis, vmScale, near));
+        }, Infinity);
+      // Negative is below the reticle; the window asks for a crosshair-sized gap.
+      expect({ weapon: id, gap: topmost <= -OPTIC_RETICLE_WINDOW_NDC + 1e-6 })
+        .toEqual({ weapon: id, gap: true });
     }
   });
 });

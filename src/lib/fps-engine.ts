@@ -167,7 +167,8 @@ import { WeaponAudio, weaponAcousticSpace, type WeaponSoundCategory } from "@/li
 import { audioGainLevels, DEFAULT_AUDIO_MIX } from "./audio-mix";
 import { buildFirstPersonWeapon, buildBastionIronSights, weaponHoldPoints, firstPersonSupportGrip, firstPersonShellContacts, WEAPON_VISUALS, firstPersonPresentationScale, firstPersonHipPull, FIRST_PERSON_COMPACT_SCALE, WORLD_WEAPON_VISUAL_SCALE } from "@/lib/weapon-models";
 import { hideFirstPersonRigOnDeath, syncFirstPersonSupportArmVisibility } from "./first-person-rig-visibility";
-import { BASTION_CARTRIDGE_SEATED_Z, BASTION_CARTRIDGE_TRAVEL_Z, BASTION_CYLINDER_OPEN_X, BASTION_REAR_SIGHT, BASTION_FRONT_SIGHT_Y, bastionReloadFrame } from "@/lib/bastion-revolver-rig";
+import { ironAimLineLocal, IRON_POST_WIDTH, IRON_POST_HEIGHT, IRON_POST_DEPTH, IRON_POST_RISE, IRON_POST_Z, IRON_EAR_WIDTH, IRON_EAR_HEIGHT, IRON_EAR_DEPTH, IRON_EAR_X, IRON_EAR_Y, IRON_BRIDGE_WIDTH, IRON_BRIDGE_HEIGHT, IRON_BRIDGE_DEPTH, IRON_BRIDGE_Y, ADS_CAMERA_DISTANCE } from "@/lib/viewmodel-iron-sight";
+import { BASTION_CARTRIDGE_SEATED_Z, BASTION_CARTRIDGE_TRAVEL_Z, BASTION_CYLINDER_OPEN_X, BASTION_REAR_SIGHT, BASTION_FRONT_SIGHT_Y, BASTION_FRONT_BLADE_HEIGHT, bastionReloadFrame } from "@/lib/bastion-revolver-rig";
 import { placeFirstPersonActionTarget } from "./first-person-action-target";
 import { createWeaponCharm, swingWeaponCharm, weaponCharmMountPoint } from "@/lib/weapon-charms";
 import { canStartWeaponReload, crossbowReloadCycleMs, crossbowReloadControlsCadence, isFanHammer, isAkimboWeapon, akimboHandCapacity, akimboPumpStroke, akimboHandReady, akimboReloadDip, akimboCrossDrawAmount, FAN_HAMMER_FIRE_RATE, FAN_HAMMER_SPREAD_MULTIPLIER, type AkimboHand } from "@/lib/weapon-mechanics";
@@ -1108,6 +1109,11 @@ export class FPSEngine {
   private readonly akimboPoseEuler=new THREE.Euler();
   private readonly akimboPosePivot=new THREE.Vector3();
   private sightMesh: THREE.Object3D | null = null;
+  // Iron-sight aim line inputs, captured when the viewmodel is built. The ADS
+  // pose turns them into the local height that goes on the crosshair (see
+  // viewmodel-iron-sight: the reticle sits above the blade, not inside it).
+  private ironBladeTipY: number | null = null;
+  private ironBladeDepth = 0;
   // The viewmodel's local offset (hip/ADS position) in camera space. Synced to the
   // camera's world transform each frame to position the weapon in front of the camera.
   private vmOffset = new THREE.Vector3(0.20, -0.18, -0.45);
@@ -4324,6 +4330,8 @@ export class FPSEngine {
     // set each frame to (base * scale + vmOffset) so the whole weapon moves together.
     this.viewmodel = new THREE.Group(); // kept for type compat; not added to the scene
     this.sightMesh = null;
+    this.ironBladeTipY = null;
+    this.ironBladeDepth = 0;
 
     const addPart = (mesh: THREE.Object3D, baseX: number, baseY: number, baseZ: number) => {
       // Capture the exact rest orientation and scale *before* applying the
@@ -4555,15 +4563,19 @@ export class FPSEngine {
         // Generic low-profile receiver notch for other unscoped weapons.
         // The Hunting Rifle's exposed top rail is deliberately left clear:
         // its front blade remains the only added iron-sight hardware.
+        // Sizes and offsets live in viewmodel-iron-sight so the ADS aim line and
+        // the geometry it must clear are authored in one place.
         for (const side of [-1,1]) {
-          const ear = new THREE.Mesh(new THREE.BoxGeometry(.014,.036,.026),accentMat);
-          ear.position.set(side*.029,.013,0);
+          const ear = new THREE.Mesh(
+            new THREE.BoxGeometry(IRON_EAR_WIDTH,IRON_EAR_HEIGHT,IRON_EAR_DEPTH),accentMat);
+          ear.position.set(side*IRON_EAR_X,IRON_EAR_Y,0);
           scopeGroup.add(ear);
         }
         // Keep the U-notch bridge low and narrow so it sits below the
         // sight picture instead of forming a third bar across the opening.
-        const rearBase = new THREE.Mesh(new THREE.BoxGeometry(.045,.005,.040),accentMat);
-        rearBase.position.y=-.009;
+        const rearBase = new THREE.Mesh(
+          new THREE.BoxGeometry(IRON_BRIDGE_WIDTH,IRON_BRIDGE_HEIGHT,IRON_BRIDGE_DEPTH),accentMat);
+        rearBase.position.y=IRON_BRIDGE_Y;
         scopeGroup.add(rearBase);
       }
       // The optic sits on its rail *plus* whatever riser the weapon body needs,
@@ -4580,8 +4592,23 @@ export class FPSEngine {
         bastionIron?BASTION_REAR_SIGHT.z:-.1);
       if (st === "iron") {
         // Front blade grows from the round barrel shroud's fitted pedestal.
-        const front=bastionFront ?? new THREE.Mesh(new THREE.BoxGeometry(.012,.038,.023),accentMat);
-        sightMount(front,0,bastionFront?BASTION_FRONT_SIGHT_Y:mountHeight+.01,muzzleZ+.08);
+        // It is now a short post whose *tip* — not its centre — is what the ADS
+        // pose clears, so a compact receiver can no longer put a 30 px bar over
+        // the crosshair (see viewmodel-iron-sight).
+        const bladeY = bastionFront ? BASTION_FRONT_SIGHT_Y
+          : mountHeight + IRON_POST_RISE - IRON_POST_HEIGHT / 2;
+        const front=bastionFront ?? new THREE.Mesh(
+          new THREE.BoxGeometry(IRON_POST_WIDTH,IRON_POST_HEIGHT,IRON_POST_DEPTH),accentMat);
+        sightMount(front,0,bladeY,muzzleZ+IRON_POST_Z);
+        this.ironBladeTipY = bastionFront
+          ? BASTION_FRONT_SIGHT_Y + BASTION_FRONT_BLADE_HEIGHT / 2
+          : mountHeight + IRON_POST_RISE;
+        // Signed depth: the +Z side of the eye is nearer, so the same formula
+        // as viewmodel-iron-sight's ironPostDepth() keeps the two in step.
+        this.ironBladeDepth = ADS_CAMERA_DISTANCE - this.vmScale * (muzzleZ + IRON_POST_Z);
+      } else {
+        this.ironBladeTipY = null;
+        this.ironBladeDepth = 0;
       }
       if(!this.viewmodelAkimbo)this.sightMesh=scopeGroup;
       }
@@ -5248,9 +5275,22 @@ export class FPSEngine {
     // the gun is what keeps the body out of the picture, because the whole rigid
     // model then sits that much lower under the eye.
     const sightRiser=sightRiserHeight(visualWeaponId,this.sightDef.type)*this.vmScale;
-    const sightCenterHeight=visualWeaponId==="pistol_bastion" && this.sightDef.type==="iron"
-      ? BASTION_REAR_SIGHT.y*this.vmScale
-      : sightMountHeight+sightRiser+(this.sightDef.type==="iron" ? .013*this.vmScale : 0);
+    // Irons put the AIM LINE on the crosshair, so the blade tip lands a fixed
+    // slice of screen height under the reticle instead of through it (the Wasp
+    // PDW's front post used to swallow the whole crosshair). The aim line is
+    // measured from the tip that buildViewmodel captured, so it follows the
+    // weapon's real muzzle distance and the current FOV.
+    const ironAimLine = this.sightDef.type === "iron" && this.ironBladeTipY !== null
+      ? ironAimLineLocal({
+          tipY: this.ironBladeTipY,
+          depth: this.ironBladeDepth,
+          vmScale: this.vmScale,
+          fov: this.camera.fov,
+        })
+      : null;
+    const sightCenterHeight = ironAimLine !== null
+      ? ironAimLine*this.vmScale
+      : sightMountHeight+sightRiser;
     const adsBodyY=this.sightMesh ? -sightCenterHeight : clearance.bodyY;
     const adsTarget = isMagnifiedSight || isSniperScoped
       ? { x: 0, y: adsBodyY, z: -.24 }
@@ -9530,8 +9570,15 @@ export class FPSEngine {
           if(msg.specialAttachmentId&&msg.specialImpact){ /* special projectile handled above */ }
           else {
           const confirmed = weaponById(msg.weaponId);
+          // The launcher's own projectile was already spawned optimistically
+          // when the trigger was pulled (it has to be: the echo is not the only
+          // source of the visual). Spawning again here drew a SECOND rocket for
+          // every shot — two warheads, one explosion, which is what made the
+          // launcher look like it "hit but did nothing" in Gun Game. One shot
+          // now draws exactly one rocket in both modes.
           if (!!confirmed.explosive || ["singularity", "corrosion"].includes(confirmed.wonder?.kind ?? "")) {
-            this.spawnRocketProjectile(msg.origin, msg.dir, msg.skinId, 0, false, msg.weaponId);
+            // Self echo: visuals are owned by the local spawn; damage is the
+            // server's. Nothing to do.
           } else if(confirmed.category !== "melee" &&
             !["cluster", "flame", "storm", "sludge", "seismic", "cryo", "ricochet",
               "smart", "decoy", "turret", "mech", "chrono", "drone"].includes(confirmed.wonder?.kind ?? "")) {

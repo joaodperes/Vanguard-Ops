@@ -1,4 +1,5 @@
 import { combatIdentity } from "./combat-identity";
+import { BASTION_FRONT_BLADE_HEIGHT } from "./bastion-revolver-rig";
 /** Distinct, procedural FIRST-PERSON weapon receivers, furniture and silhouettes.
  * Uses visible profile geometry, not merely a tint or a small attachment.
  * All positions are camera-local (the muzzle points toward negative Z).
@@ -229,7 +230,7 @@ export function buildBastionIronSights(material: THREE.Material) {
   component(.010,.035,.018,-.037,.002);
   component(.010,.035,.018, .037,.002);
   component(.083,.008,.020,0,-.024);
-  const front=new THREE.Mesh(new THREE.BoxGeometry(.009,.055,.012),material);
+  const front=new THREE.Mesh(new THREE.BoxGeometry(.009,BASTION_FRONT_BLADE_HEIGHT,.012),material);
   front.name="bastion_front_blade";
   return {rear,front};
 }
@@ -540,7 +541,15 @@ export function buildFirstPersonWeapon(
     // that reaches above the axis draws a circle around the crosshair.
     const collar=tube(0,.0,c-.80,.104,.055,sig,18);
     collar.name = "weapon_launcher_front_ring";
-    box(0,.16,c-.22,.11,.03,.38,darkMat);
+    // Top rail: a platform UNDER the optic mount, not above it. It used to sit
+    // 3 cm higher than the sight plane, so the launcher's own rail crossed the
+    // middle of the Breach-2 and Swarm-3 sight pictures and left a slot too
+    // small to read a crosshair in.
+    const railTop = h*.47+.025-.006;
+    // Named before `add` so the sight-clearance probe can find it by name.
+    const launcherRail = new THREE.Mesh(new THREE.BoxGeometry(.11,.03,.38),darkMat);
+    launcherRail.name = "weapon_launcher_rail";
+    add(launcherRail,0,railTop-.015,c-.22);
     box(0,-.20,c+.09,.09,.17,.12,darkMat);
     // Oversized fluted launch tube, shoulder cheek rest and side safety housing.
     for (let i=0;i<4;i++) box(.16,.035,c-.57+i*.12,.035,.075,.052,darkMat);

@@ -44,7 +44,13 @@ export function meleeHoldPose(weaponId: string): MeleePose {
       // A sledge is carried out in front, haft across both fists — not upright
       // over the shoulder, which puts the head off the top of the screen for a
       // weapon this long.
-      return { pitch: .58, yaw: .04, roll: -.07, x: -.16, y: -.10, z: .04 };
+      //
+      // The haft leans to the player's LEFT so the head and the support fist
+      // sit out over the empty side of the frame. It used to lean the other way
+      // (a negative roll), which folded the support arm back across the body:
+      // from the player's own camera the left glove read as growing straight out
+      // of the chest instead of reaching across the haft.
+      return { pitch: .58, yaw: .09, roll: .13, x: -.16, y: -.10, z: .04 };
     default:
       return { pitch: MELEE_UPRIGHT_PITCH, yaw: 0, roll: 0, x: 0, y: 0, z: 0 };
   }
