@@ -2,6 +2,7 @@
  *  be *usable* by everyone who lands on it: you cannot pick your own kit and you
  *  cannot swap out of a dead end. These tests pin that promise.
  */
+import { readFileSync } from "fs";
 import { describe, expect, test } from "bun:test";
 import { WEAPONS, attachmentById, computeEffectiveStats, weaponById } from "../src/lib/game-data";
 import {
@@ -95,5 +96,20 @@ describe("Gun Game loadouts", () => {
     const first = buildGunGameAttachments(["crossbow_reclaimer", "rifle_hydra"], seeded(3));
     const again = buildGunGameAttachments(["crossbow_reclaimer", "rifle_hydra"], seeded(3));
     expect(again).toEqual(first);
+  });
+
+  test("Gun Game attachment display waits for match start and formats one per line", () => {
+    const hudSrc = readFileSync(new URL("../src/components/game/Hud.tsx", import.meta.url), "utf8");
+
+    // GunGameAttachmentFyi receives preMatchCountdown and checks isCountdown
+    expect(hudSrc).toContain("preMatchCountdown={hud.preMatchCountdown}");
+    expect(hudSrc).toContain("const isCountdown = (preMatchCountdown ?? 0) > 0;");
+    expect(hudSrc).toContain("if (!names?.length || isCountdown)");
+
+    // Attachments rendered one per line (mapped to spans in flex-col)
+    expect(hudSrc).toContain("flex flex-col items-end gap-0.5");
+    expect(hudSrc).toContain("names.map((name, i) =>");
+    expect(hudSrc).not.toContain('{names.join(" · ")}');
+    expect(hudSrc).not.toContain('{hud.gungameAttachmentNames.join(" · ")}');
   });
 });
