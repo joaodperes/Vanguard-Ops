@@ -68,6 +68,9 @@ import {
   buildOrbitalProp,
   isOrbitalPropKind,
 } from "./orbital-scenery";
+import {buildWhiteoutProp,buildWhiteoutRailDressing,isWhiteoutPropKind} from "./snowfield-scenery";
+import {buildBlacksiteProp,buildBlacksiteInteriorDressing,isBlacksitePropKind} from "./blacksite-scenery";
+import {buildFloodgateProp,buildFloodgatePowerhouseDressing,isFloodgatePropKind} from "./floodgate-powerhouse";
 import {buildSteamVent,updateSteamVent} from "./steam-vent-visuals";
 import {whiteoutWeatherStatus,type MapEventStatus} from "./map-event-status";
 import {ctfDeliveryMarker} from "./ctf-map-visuals";
@@ -831,6 +834,9 @@ const STATIC_BATCHED_PROP_KINDS: ReadonlySet<string> = new Set([
   "molten_crucible", "robotic_arm", "cooling_silo", "transformer_bank", "foundry_hopper",
   "ancient_statue", "stone_obelisk", "brazier_pedestal", "stone_arch", "carved_stela", "jungle_fern", "vine_column",
   "cryo_pod", "holo_table", "reactor_pylon", "cargo_pod", "airlock_portal", "shield_emitter", "sensor_array", "energy_conduit",
+  "rail_signal", "snow_shed", "freight_car", "ice_block", "plow_blade", "buffer_stop", "signal_gantry",
+  "cell_block", "vault_door", "cctv_mast", "server_blade", "evidence_shelf", "decon_shower", "pipe_collar",
+  "turbine_housing", "penstock", "draft_tube", "spillway_gate", "switchgear", "maintenance_crane", "flood_siren",
 ]);
 
 /** World-space hardpoint colours, matching TEAM_IDENTITIES (teal Alpha, violet
@@ -2136,6 +2142,25 @@ export class FPSEngine {
       const verdantMeshes = buildVerdantMasonryDressing(this.scene, this.map.cover);
       batchStaticMapMeshes(this.scene, verdantMeshes);
     }
+    // Whiteout Depot's alpine rail infrastructure (catenary, contact wire,
+    // platform lighting, snow load on every flat roof, glacial ridge line).
+    if (this.map.id === "whiteout_depot") {
+      const whiteoutMeshes = buildWhiteoutRailDressing(this.scene, this.map.cover, this.map.regions ?? []);
+      batchStaticMapMeshes(this.scene, whiteoutMeshes);
+    }
+    // Blacksite's stronghold interior (conduit runs, cable trays, emergency
+    // luminaires, overhead supply trunk, vault floor markings).
+    if (this.map.biome === "bunker") {
+      const blacksiteMeshes = buildBlacksiteInteriorDressing(this.scene, this.map.cover, this.map.regions ?? []);
+      batchStaticMapMeshes(this.scene, blacksiteMeshes);
+    }
+    // Floodgate's hydroelectric plant (platform handrails, turbine-hall pipe
+    // headers and luminaires, spillway crest lights, reservoir booms, dam
+    // abutment towers on the ridge).
+    if (this.map.id === "floodgate") {
+      const floodgateMeshes = buildFloodgatePowerhouseDressing(this.scene, this.map.cover, this.map.regions ?? []);
+      batchStaticMapMeshes(this.scene, floodgateMeshes);
+    }
 
     // ---- Spawn points: NO visible markers (players complained about colored
     // circles lying around the map — they were left-over debug visuals).
@@ -3068,6 +3093,12 @@ export class FPSEngine {
         buildVerdantProp(group,p);
       }else if(isOrbitalPropKind(p.kind)){
         buildOrbitalProp(group,p);
+      }else if(isWhiteoutPropKind(p.kind)){
+        buildWhiteoutProp(group,p);
+      }else if(isBlacksitePropKind(p.kind)){
+        buildBlacksiteProp(group,p);
+      }else if(isFloodgatePropKind(p.kind)){
+        buildFloodgateProp(group,p);
       }else if(isFactoryMachineKind(p.kind)){
         // Most pallets dress named authored cover; whiteout uses a prop collider.
         // Both geometry and its visible contents disappear together when broken.

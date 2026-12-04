@@ -13,6 +13,9 @@ import { horizontalSnap } from "@/lib/map-studio-elevation";
 import {buildFactoryMachinery,isFactoryMachineKind} from "@/lib/factory-machinery";
 import {buildVerdantProp,buildDetailedJungleTempleOrRuin,buildJungleTree,buildJungleBush,buildJungleRock,isVerdantPropKind} from "@/lib/verdant-scenery";
 import {buildOrbitalProp,buildDetailedTerminal,buildDetailedLamp,isOrbitalPropKind} from "@/lib/orbital-scenery";
+import {buildWhiteoutProp,isWhiteoutPropKind} from "@/lib/snowfield-scenery";
+import {buildBlacksiteProp,isBlacksitePropKind} from "@/lib/blacksite-scenery";
+import {buildFloodgateProp,isFloodgatePropKind} from "@/lib/floodgate-powerhouse";
 import {lockedPosition,normalizeTurns,rotatedExtents,type StudioAxis} from "@/lib/map-studio-transform";
 import type {StudioMapIssue,StudioRegionLink} from "@/lib/map-studio-diagnostics";
 
@@ -528,6 +531,15 @@ export default function MapStudio3D({mapId,map,theme,selected,mode,moveAxis,snap
           g.add(localGroup);
         }else if(isOrbitalPropKind(p.kind)){
           buildOrbitalProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isWhiteoutPropKind(p.kind)){
+          buildWhiteoutProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isBlacksitePropKind(p.kind)){
+          buildBlacksiteProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isFloodgatePropKind(p.kind)){
+          buildFloodgateProp(localGroup,p);
           g.add(localGroup);
         }else if((p.kind==="temple"||p.kind==="ruin")&&theme.biome==="jungle"){
           buildDetailedJungleTempleOrRuin(localGroup,p.kind,orientedW,orientedD,h,p.x,p.z,p.color);

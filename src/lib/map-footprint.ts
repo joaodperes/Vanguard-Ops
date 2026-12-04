@@ -79,7 +79,13 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // already provides neighbourhood spawns; retain only its legacy OUTER
   // fallbacks, not the obsolete central arena positions.
   const isAfterlight=base.id==="arena_neon"||base.id==="terminal";
-  const fullyAuthored=base.id==="dustwater"||base.id==="shipyard"||base.id==="skybridge";
+  // Whiteout Depot, Blacksite and Floodgate are fully authored in their JSON
+  // documents too. Their obsolete arena-era spawn rings (a legacy of the small
+  // pre-district layouts) used to silently delete authored props placed metres
+  // away from them; the spawn balancer already refuses anchors that a compiled
+  // prop body covers, so prop placement no longer has to work around them.
+  const fullyAuthored=base.id==="dustwater"||base.id==="shipyard"||base.id==="skybridge"||
+    base.id==="whiteout_depot"||base.id==="bunker"||base.id==="floodgate";
   const activeLegacySpawns={
     // Dustwater, Breakwater and Ridgefall are fully authored: their obsolete
     // arena spawns must not clear props around the old coordinate set, which

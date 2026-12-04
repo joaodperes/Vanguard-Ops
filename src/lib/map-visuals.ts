@@ -224,6 +224,9 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
   // structure whose generated hitboxes would be missing or intersect a spawn.
   const solidKinds=new Set<PropKind>(["tree","rock","ruin","temple","shop","building","container","boat","dock",
   "ancient_statue","stone_obelisk","brazier_pedestal","stone_arch","carved_stela","vine_column",
+  "rail_signal","snow_shed","freight_car","ice_block","plow_blade","buffer_stop","signal_gantry",
+  "cell_block","vault_door","cctv_mast","server_blade","evidence_shelf","decon_shower","pipe_collar",
+  "turbine_housing","penstock","draft_tube","spillway_gate","switchgear","maintenance_crane","flood_siren",
   "cryo_pod","holo_table","reactor_pylon","cargo_pod","airlock_portal","shield_emitter","sensor_array",
   "molten_crucible","robotic_arm","cooling_silo","transformer_bank","foundry_hopper",
   "furnace","conveyor","hydraulic_press","vent_stack","storage_rack","generator","steel_coil",
@@ -234,6 +237,12 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
     if(p.kind==="tree")return 0.5;
     if(p.kind==="ancient_statue"||p.kind==="stone_obelisk"||p.kind==="brazier_pedestal"||
        p.kind==="carved_stela"||p.kind==="vine_column"||
+       p.kind==="rail_signal"||p.kind==="snow_shed"||p.kind==="freight_car"||
+       p.kind==="ice_block"||p.kind==="plow_blade"||p.kind==="buffer_stop"||p.kind==="signal_gantry"||
+       p.kind==="cell_block"||p.kind==="vault_door"||p.kind==="cctv_mast"||
+       p.kind==="server_blade"||p.kind==="evidence_shelf"||p.kind==="decon_shower"||p.kind==="pipe_collar"||
+       p.kind==="turbine_housing"||p.kind==="penstock"||p.kind==="draft_tube"||
+       p.kind==="spillway_gate"||p.kind==="switchgear"||p.kind==="maintenance_crane"||p.kind==="flood_siren"||
        p.kind==="cryo_pod"||p.kind==="holo_table"||p.kind==="reactor_pylon"||
        p.kind==="cargo_pod"||p.kind==="shield_emitter"||p.kind==="sensor_array"||
        p.kind==="molten_crucible"||p.kind==="robotic_arm"||p.kind==="cooling_silo"||
@@ -626,7 +635,34 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       result.push({kind:"cover",pos:[p.x,(p.y??0)+1.1,p.z],size:[1,1.1,.75],material:"reinforced"});
       continue;
     }
-    // Walk-through architectural arches & airlocks: two side piers/jambs + overhead lintel
+    // Walk-through architectural arches, airlocks and gantries.
+    if(p.kind==="signal_gantry"){
+      // High overhead signal gantry: only the two lattice legs stop an actor or
+      // a bullet; the span above the tracks is open sky.
+      const gw=p.w??7.4,gh=p.h??5.6,base=p.y??0,legHalf=Math.min(.55,gw*.07);
+      for(const sx of [-1,1])result.push({kind:"cover",pos:[p.x+sx*gw*.42,base+gh/2,p.z],
+        size:[legHalf,gh/2,Math.min(.55,(p.d??2.4)*.22)],material:"reinforced"});
+      continue;
+    }
+    if(p.kind==="maintenance_crane"){
+      // Overhead travelling crane: the four runway legs carry collision so an
+      // actor and a bullet pass under the girder exactly where the model is open.
+      const cw=p.w??9,cd=p.d??3.2,ch=p.h??6,base=p.y??0;
+      const odd=(((p.turns??0)%4)+4)%4%2===1;
+      const spanX=odd?cd:cw,spanZ=odd?cw:cd;
+      for(const sx of [-1,1])for(const sz of [-1,1])
+        result.push({kind:"cover",material:"reinforced",
+          pos:[p.x+sx*spanX*.42,base+ch*.36,p.z+sz*spanZ*.26],
+          size:[.18,ch*.36,.18]});
+      continue;
+    }
+    if(p.kind==="vault_door"){
+      // Blast door frame plus the locked leaf between its jambs: a solid slab the
+      // player has to walk around, never a hole in the stronghold.
+      const vw=p.w??4.4,vd=p.d??2.2,vh=p.h??4.2,base=p.y??0;
+      result.push({kind:"cover",pos:[p.x,base+vh/2,p.z],size:[vw/2,vh/2,vd/2],material:"reinforced"});
+      continue;
+    }
     if(p.kind==="stone_arch"||p.kind==="airlock_portal"){
       const q=(((p.turns??0)%4)+4)%4,odd=q%2===1;
       const w=odd?(p.d??2.4):(p.w??7),d=odd?(p.w??7):(p.d??2.4);
@@ -674,6 +710,33 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
         Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
       if(!alreadyCovered&&!hitsSpawn){
         result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material:"reinforced"});
+      }
+      continue;
+    }
+    // Whiteout Depot alpine rail furniture, Blacksite stronghold fixtures and
+    // Floodgate plant machinery: one honest body per model, raised by p.y, and
+    // skipped when the authored blueprint already owns that footprint.
+    if(p.kind==="rail_signal"||p.kind==="snow_shed"||p.kind==="freight_car"||
+       p.kind==="ice_block"||p.kind==="plow_blade"||p.kind==="buffer_stop"||
+       p.kind==="cell_block"||p.kind==="cctv_mast"||p.kind==="server_blade"||
+       p.kind==="evidence_shelf"||p.kind==="decon_shower"||p.kind==="pipe_collar"||
+       p.kind==="turbine_housing"||p.kind==="penstock"||p.kind==="draft_tube"||
+       p.kind==="spillway_gate"||p.kind==="switchgear"||p.kind==="flood_siren"){
+      const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.4,base=p.y??0;
+      // Lower, honest collision heights for pieces whose visible mass is short.
+      const colH=p.kind==="ice_block"?Math.min(ph,.95*pd)
+        :p.kind==="buffer_stop"?Math.min(ph,1.1)
+        :p.kind==="pipe_collar"?Math.min(ph,2.2)
+        :p.kind==="draft_tube"?Math.min(ph,ph*.86)
+        :ph;
+      const material=p.kind==="ice_block"||p.kind==="rail_signal"||p.kind==="snow_shed"||
+        p.kind==="buffer_stop"||p.kind==="flood_siren"?"concrete":"reinforced";
+      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
+        Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+      const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+colH+.3&&
+        Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
+      if(!alreadyCovered&&!hitsSpawn){
+        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material});
       }
       continue;
     }

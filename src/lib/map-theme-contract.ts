@@ -10,6 +10,9 @@ import { MAP_TEXTURES } from "./map-textures";
 import {CASTLE_PROP_KINDS,CASTLE_SERVICES} from "./castle-scenery";
 import {VERDANT_PROP_KINDS} from "./verdant-scenery";
 import {ORBITAL_PROP_KINDS} from "./orbital-scenery";
+import {WHITEOUT_PROP_KINDS} from "./snowfield-scenery";
+import {BLACKSITE_PROP_KINDS} from "./blacksite-scenery";
+import {FLOODGATE_PROP_KINDS} from "./floodgate-powerhouse";
 
 export const MAP_PROP_KINDS = [
   "tree","bush","rock","ruin","temple","shop","lamp","container","crane",
@@ -19,6 +22,9 @@ export const MAP_PROP_KINDS = [
   "molten_crucible","robotic_arm","cooling_silo","transformer_bank","foundry_hopper",
   ...VERDANT_PROP_KINDS,
   ...ORBITAL_PROP_KINDS,
+  ...WHITEOUT_PROP_KINDS,
+  ...BLACKSITE_PROP_KINDS,
+  ...FLOODGATE_PROP_KINDS,
   ...CASTLE_PROP_KINDS,
 ] as const;
 

@@ -25,6 +25,9 @@ const FULLY_MODELLED_PROP_KINDS: ReadonlySet<string> = new Set([
   "ancient_statue", "stone_obelisk", "brazier_pedestal", "stone_arch", "carved_stela", "vine_column",
   "cryo_pod", "holo_table", "reactor_pylon", "cargo_pod", "airlock_portal", "shield_emitter", "sensor_array",
   "molten_crucible", "robotic_arm", "cooling_silo", "transformer_bank", "foundry_hopper",
+  "rail_signal", "snow_shed", "freight_car", "ice_block", "plow_blade", "buffer_stop", "signal_gantry",
+  "cell_block", "vault_door", "cctv_mast", "server_blade", "evidence_shelf", "decon_shower", "pipe_collar",
+  "turbine_housing", "penstock", "draft_tube", "spillway_gate", "switchgear", "maintenance_crane", "flood_siren",
   "furnace", "conveyor", "hydraulic_press", "vent_stack", "storage_rack", "generator", "steel_coil",
   // Rails, rungs, brackets and hoops (ladder) and the lattice mast, jib, cab
   // and rope (crane) are modelled in full; a plank/wall proxy on top of them
@@ -85,7 +88,11 @@ export function hiddenDetailedPropColliderKeys(
       prop.kind === "steel_coil" ||
       prop.kind === "cargo_pallet" ||
       prop.kind === "cargo_pod" ||
-      prop.kind === "shield_emitter"
+      prop.kind === "shield_emitter" ||
+      prop.kind === "freight_car" ||
+      prop.kind === "switchgear" ||
+      prop.kind === "server_blade" ||
+      prop.kind === "turbine_housing"
     ) {
       for (const f of authoredFeatures) {
         if (
