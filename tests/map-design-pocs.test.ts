@@ -98,7 +98,6 @@ describe("Forest Warfare and Breakwater route-design PoCs",()=>{
 });
 
 import {searchDestroySitesForMap,insideSearchDestroySite,hardpointZonesForMap} from "../src/lib/game-mode-rules";
-import {FOREST_CANOPY_TREES} from "../src/lib/forest-warfare";
 import {botNextWaypoint,botTraversableEdge} from "../src/lib/bot-routing";
 import {mapAllowedForMode} from "../src/lib/game-protocol";
 import {weaponAcousticSpace} from "../src/lib/weapon-audio";
