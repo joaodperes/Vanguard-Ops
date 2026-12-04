@@ -8,12 +8,17 @@
 import { z } from "zod";
 import { MAP_TEXTURES } from "./map-textures";
 import {CASTLE_PROP_KINDS,CASTLE_SERVICES} from "./castle-scenery";
+import {VERDANT_PROP_KINDS} from "./verdant-scenery";
+import {ORBITAL_PROP_KINDS} from "./orbital-scenery";
 
 export const MAP_PROP_KINDS = [
   "tree","bush","rock","ruin","temple","shop","lamp","container","crane",
   "terminal","sign","dynamite","antenna","ladder","building","boat","dock","garden","bench",
   "bandstand","sarcophagus","furnace","conveyor","hydraulic_press","generator",
   "storage_rack","vent_stack","industrial_pipe","steel_coil","cargo_pallet",
+  "molten_crucible","robotic_arm","cooling_silo","transformer_bank","foundry_hopper",
+  ...VERDANT_PROP_KINDS,
+  ...ORBITAL_PROP_KINDS,
   ...CASTLE_PROP_KINDS,
 ] as const;
 

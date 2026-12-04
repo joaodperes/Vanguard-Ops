@@ -223,9 +223,27 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
   // Deterministic visual/physics parity: do not render an actor-blocking
   // structure whose generated hitboxes would be missing or intersect a spawn.
   const solidKinds=new Set<PropKind>(["tree","rock","ruin","temple","shop","building","container","boat","dock",
+  "ancient_statue","stone_obelisk","brazier_pedestal","stone_arch","carved_stela","vine_column",
+  "cryo_pod","holo_table","reactor_pylon","cargo_pod","airlock_portal","shield_emitter","sensor_array",
+  "molten_crucible","robotic_arm","cooling_silo","transformer_bank","foundry_hopper",
+  "furnace","conveyor","hydraulic_press","vent_stack","storage_rack","generator","steel_coil",
   "castle_building","castle_well","castle_stall","castle_cart","castle_target","castle_barrel","castle_brazier"]);
   const stairways=result.filter(p=>p.kind==="building"||p.kind==="bandstand")
     .flatMap(p=>(p.kind==="building"?cityBuildingBoxes(p):cityBandstandBoxes(p)).filter(c=>c.kind==="stair"));
+  const radiusOf=(p:MapProp,axis:"x"|"z")=>{
+    if(p.kind==="tree")return 0.5;
+    if(p.kind==="ancient_statue"||p.kind==="stone_obelisk"||p.kind==="brazier_pedestal"||
+       p.kind==="carved_stela"||p.kind==="vine_column"||
+       p.kind==="cryo_pod"||p.kind==="holo_table"||p.kind==="reactor_pylon"||
+       p.kind==="cargo_pod"||p.kind==="shield_emitter"||p.kind==="sensor_array"||
+       p.kind==="molten_crucible"||p.kind==="robotic_arm"||p.kind==="cooling_silo"||
+       p.kind==="transformer_bank"||p.kind==="foundry_hopper"||
+       p.kind==="furnace"||p.kind==="conveyor"||p.kind==="hydraulic_press"||
+       p.kind==="vent_stack"||p.kind==="storage_rack"||p.kind==="generator"||p.kind==="steel_coil"){
+      return ((axis==="x"?p.w:p.d)??2.8)/2;
+    }
+    return ((axis==="x"?p.w:p.d)??(p.kind==="rock"?(axis==="x"?4:3):(axis==="x"?8:7)))/2;
+  };
   return result.filter(p=>{
     if(p.kind==="tree"||p.kind==="bush"||p.kind==="bench"){
       if(stairways.some(c=>Math.abs(c.pos[0]-p.x)<c.size[0]+3&&
@@ -245,8 +263,19 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
         s[1]<c.pos[1]+c.size[1]+.3 && s[1]+1.8>c.pos[1]-c.size[1] &&
         Math.abs(s[0]-c.pos[0])<c.size[0]+2.6 &&
         Math.abs(s[2]-c.pos[2])<c.size[2]+2.6));
-    const radiusX=p.kind==="tree"?0.5:(p.w??(p.kind==="rock"?4:8))/2;
-    const radiusZ=p.kind==="tree"?0.5:(p.d??(p.kind==="rock"?3:7))/2;
+    if(p.kind==="stone_arch"||p.kind==="airlock_portal")
+      return !propColliders([p],[]).some(c=>spawns.some(s=>
+        s[1]<c.pos[1]+c.size[1]+.3 && s[1]+1.8>c.pos[1]-c.size[1] &&
+        Math.abs(s[0]-c.pos[0])<c.size[0]+1.8 &&
+        Math.abs(s[2]-c.pos[2])<c.size[2]+1.8));
+    if(p.kind!=="container"&&(p.y??0)>=2.4)
+      return !spawns.some(s=>s[1]+1.8>(p.y??0) && s[1]<(p.y??0)+(p.h??3)+.3 &&
+        Math.abs(s[0]-p.x)<radiusOf(p,"x")+2.4 && Math.abs(s[2]-p.z)<radiusOf(p,"z")+2.4);
+    const coversExistingFeature=p.kind!=="container"&&plan.features.some(f=>f.kind==="cover"&&
+      Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+    if(coversExistingFeature)return true;
+    const radiusX=radiusOf(p,"x");
+    const radiusZ=radiusOf(p,"z");
     return !spawns.some(s=>Math.abs(s[0]-p.x)<radiusX+3&&Math.abs(s[2]-p.z)<radiusZ+3);
   });
 }
@@ -595,6 +624,57 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       // (the screen extends to local Z +0.74). Keep this collider in the
       // shared map so movement, bots and bullets agree in solo and online.
       result.push({kind:"cover",pos:[p.x,(p.y??0)+1.1,p.z],size:[1,1.1,.75],material:"reinforced"});
+      continue;
+    }
+    // Walk-through architectural arches & airlocks: two side piers/jambs + overhead lintel
+    if(p.kind==="stone_arch"||p.kind==="airlock_portal"){
+      const q=(((p.turns??0)%4)+4)%4,odd=q%2===1;
+      const w=odd?(p.d??2.4):(p.w??7),d=odd?(p.w??7):(p.d??2.4);
+      const archH=p.h??4.8;
+      const clearH=Math.max(3.1,archH*(p.kind==="stone_arch"?.68:.74));
+      const pierW=Math.max(.85,w*(p.kind==="stone_arch"?.2:.18));
+      const pierX=w*(p.kind==="stone_arch"?.38:.4);
+      const mat=p.kind==="stone_arch"?"concrete":"reinforced";
+      const cos=[1,0,-1,0][q],sin=[0,1,0,-1][q];
+      const base=p.y??0;
+      const put=(x:number,y:number,z:number,wx:number,hy:number,dz:number)=>{
+        result.push({kind:"cover",material:mat,
+          pos:[p.x+cos*x+sin*z,base+y,p.z-sin*x+cos*z],
+          size:[odd?dz:wx,hy,odd?wx:dz]});
+      };
+      for(const sx of [-1,1])put(sx*pierX,clearH/2,0,pierW/2,clearH/2,d*.44);
+      put(0,clearH+.45,0,w/2,.45,d*.46);
+      continue;
+    }
+    // Verdant Ruins solid carved stone monuments & shrines
+    if(p.kind==="ancient_statue"||p.kind==="stone_obelisk"||p.kind==="brazier_pedestal"||
+       p.kind==="carved_stela"||p.kind==="vine_column"){
+      const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.6,base=p.y??0;
+      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
+        Math.abs(f.x-p.x)<.2&&Math.abs(f.z-p.z)<.2);
+      const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+ph+.3&&
+        Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
+      if(!alreadyCovered&&!hitsSpawn){
+        result.push({kind:"cover",pos:[p.x,base+ph/2,p.z],size:[pw*.44,ph/2,pd*.44],material:"concrete"});
+      }
+      continue;
+    }
+    // Orbital Nexus & Ridgefall solid sci-fi / foundry machinery (skips duplicating when dressing an existing cover feature)
+    if(p.kind==="cryo_pod"||p.kind==="holo_table"||p.kind==="reactor_pylon"||
+       p.kind==="cargo_pod"||p.kind==="shield_emitter"||p.kind==="sensor_array"||
+       p.kind==="molten_crucible"||p.kind==="robotic_arm"||p.kind==="cooling_silo"||
+       p.kind==="transformer_bank"||p.kind==="foundry_hopper"||
+       p.kind==="furnace"||p.kind==="conveyor"||p.kind==="hydraulic_press"||
+       p.kind==="vent_stack"||p.kind==="storage_rack"||p.kind==="generator"||p.kind==="steel_coil"){
+      const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.2,base=p.y??0;
+      const colH=p.kind==="holo_table"?Math.min(1.25,ph*.52):ph;
+      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
+        Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+      const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+colH+.3&&
+        Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
+      if(!alreadyCovered&&!hitsSpawn){
+        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material:"reinforced"});
+      }
       continue;
     }
     if(p.kind==="bandstand"){

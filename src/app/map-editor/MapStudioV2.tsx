@@ -12,6 +12,7 @@ import {constructionDimension,wallBetween,transformFeatureAssembly,copyFeatureAs
 import {STUDIO_ASSETS,assetBounds,instantiateStudioAsset,saveStudioAsset,importStudioAssets,type StudioAsset} from "@/lib/map-studio-assets";
 import {elevationSpan,yAtElevationFace} from "@/lib/map-studio-elevation";
 import {MAP_TEXTURES,mapTexture} from "@/lib/map-textures";
+import {MAP_PROP_KINDS} from "@/lib/map-theme-contract";
 import {mapProps,visualThemeForMap,type MapProp,type MapVisualTheme,type PropKind,type SurfacePattern} from "@/lib/map-visuals";
 import {getMap} from "@/lib/game-protocol";
 import {studioMapIssues,studioRegionLinks,studioBuildingPlacementIssues} from "@/lib/map-studio-diagnostics";
@@ -40,9 +41,7 @@ const tools:{heading:string;items:[Tool,string][]}[]=[
   {heading:"Objects",items:[["prop","Prop / building"],["hazard","Hazard"]]},
   {heading:"Player starts",items:[["ffa","FFA"],["red","Red team"],["blue","Blue team"]]},
 ];
-const kinds:PropKind[]=["tree","bush","rock","ruin","temple","shop","lamp","container","crane","terminal","sign","antenna","building","boat","dock","garden","bench","bandstand",
-"furnace","conveyor","hydraulic_press","generator","storage_rack","vent_stack",
-"industrial_pipe","steel_coil","cargo_pallet"];
+const kinds:readonly PropKind[]=MAP_PROP_KINDS;
 const paletteKeys=["floor","wall","cover","accent","platform","stair","sky","fog","grid"] as const;
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
 const control="w-full rounded border border-white/15 bg-zinc-950 px-2 py-1.5 text-xs text-white focus:border-amber-400 outline-none";

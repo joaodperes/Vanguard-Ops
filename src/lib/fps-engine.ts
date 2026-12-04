@@ -51,7 +51,23 @@ import { cityInteriorFixtures, cityFixtureMaterial, cityFixtureBallisticId, CITY
 import {isCastlePropKind,castleFixtureBoxes} from "./castle-scenery";
 import {buildCastleScenery} from "./castle-prop-model";
 
-import {buildFactoryMachinery,isFactoryMachineKind} from "./factory-machinery";
+import {buildFactoryMachinery,buildFactoryInteriorArchitecture,isFactoryMachineKind} from "./factory-machinery";
+import {
+  buildDetailedJungleTempleOrRuin,
+  buildJungleBush,
+  buildJungleRock,
+  buildJungleTree,
+  buildVerdantMasonryDressing,
+  buildVerdantProp,
+  isVerdantPropKind,
+} from "./verdant-scenery";
+import {
+  buildDetailedLamp,
+  buildDetailedTerminal,
+  buildOrbitalArchitectureAndVista,
+  buildOrbitalProp,
+  isOrbitalPropKind,
+} from "./orbital-scenery";
 import {buildSteamVent,updateSteamVent} from "./steam-vent-visuals";
 import {whiteoutWeatherStatus,type MapEventStatus} from "./map-event-status";
 import {ctfDeliveryMarker} from "./ctf-map-visuals";
@@ -113,6 +129,7 @@ import { PerformanceSamples } from "./performance-samples";
 import { WorldLightBudget } from "./world-light-budget";
 import {cityHighGroundGoals,surfaceHighGroundGoals,mergeHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
 import { cityCoverKey, hiddenCityColliderKeys } from "./city-render-colliders";
+import { MAP_BLUEPRINTS } from "./map-blueprints";
 import { castleWallDressing } from "./castle-wall-dressing";
 import { BALLISTIC_MATERIAL_LOOKS, HARD_MATERIAL_TREATMENT, hasBallisticLook, occludesShots,
   type BallisticLook } from "./ballistic-material-visuals";
@@ -806,6 +823,12 @@ type OfflineProximityMine = { pos: Vec3; mesh: THREE.Group; ownerId: string; own
  *  none of them is destructible (their colliders are concrete/reinforced). */
 const STATIC_BATCHED_PROP_KINDS: ReadonlySet<string> = new Set([
   "container", "crane", "ladder", "dock", "boat", "sarcophagus", "terminal",
+  "ruin", "temple", "tree", "bush", "rock",
+  "furnace", "conveyor", "hydraulic_press", "vent_stack", "storage_rack",
+  "generator", "steel_coil", "industrial_pipe",
+  "molten_crucible", "robotic_arm", "cooling_silo", "transformer_bank", "foundry_hopper",
+  "ancient_statue", "stone_obelisk", "brazier_pedestal", "stone_arch", "carved_stela", "jungle_fern", "vine_column",
+  "cryo_pod", "holo_table", "reactor_pylon", "cargo_pod", "airlock_portal", "shield_emitter", "sensor_array", "energy_conduit",
 ]);
 
 /** World-space hardpoint colours, matching TEAM_IDENTITIES (teal Alpha, violet
@@ -1988,34 +2011,12 @@ export class FPSEngine {
       grid.position.y=0.02; if (this.map.id !== "forest_warfare") this.scene.add(grid);
     }
 
-    // Ridgefall is an indoor factory. Render a ceiling over each connected
-    // production bay so the map reads as an interior rather than an outdoor arena.
-    // These are decorative overhead panels: the boundary and authored machinery
-    // below still own authoritative ground and combat collision.
+    // Ridgefall is an indoor factory. Render multi-bay Warren roof trusses,
+    // clerestory skylights, overhead bridge-crane rails, and bay-coded structural
+    // trim so the map reads as a living foundry hall rather than plain boxes.
     if (this.map.biome === "factory_interior" && this.map.regions?.length) {
-      const steel = new THREE.MeshStandardMaterial({
-        color:0x343f48,metalness:.55,roughness:.77,side:THREE.DoubleSide,
-      });
-      const girder = new THREE.MeshStandardMaterial({
-        color:0x657780,metalness:.7,roughness:.62,
-      });
-      const luminaire = new THREE.MeshStandardMaterial({
-        color:0xffd09a,emissive:0xffaf60,emissiveIntensity:1.8,
-      });
-      const roofY = 17.9;
-      this.map.regions.forEach((r,i)=>{
-        const ceiling=new THREE.Mesh(new THREE.BoxGeometry(r.w,.45,r.d),steel);
-        ceiling.position.set(r.x,roofY+i*.012,r.z);
-        ceiling.receiveShadow=true;
-        this.scene.add(ceiling);
-        // Long girders and recessed light strips establish the factory roof.
-        const beam=new THREE.Mesh(new THREE.BoxGeometry(r.w,.65,.8),girder);
-        beam.position.set(r.x,roofY-1.0,r.z);
-        this.scene.add(beam);
-        const lamp=new THREE.Mesh(new THREE.BoxGeometry(Math.min(26,r.w*.55),.18,.52),luminaire);
-        lamp.position.set(r.x,roofY-1.52,r.z);
-        this.scene.add(lamp);
-      });
+      const factoryMeshes = buildFactoryInteriorArchitecture(this.scene, this.map.regions, this.map.cover);
+      batchStaticMapMeshes(this.scene, factoryMeshes);
       for (const [x,z] of [[0,0],[-91,0],[91,0],[0,-86],[0,89]]) {
         const fixture=new THREE.PointLight(0xffc68d,2.4,82,1.7);
         fixture.position.set(x,15.4,z);
@@ -2083,7 +2084,10 @@ export class FPSEngine {
     // detailed model already fills (city furniture, columns, shops, Breakwater
     // containers, Dustwater interiors, tree trunks, rocks). Coplanar proxy and
     // model faces are what made the freight containers flicker all match.
-    const hiddenBoxes = hiddenCityColliderKeys(this.map.props ?? []);
+    const hiddenBoxes = hiddenCityColliderKeys(
+      this.map.props ?? [],
+      MAP_BLUEPRINTS.maps[this.map.id]?.features ?? [],
+    );
     const staticMeshes:THREE.Mesh[]=[];
     for(const c of this.map.cover) {
       // Ladder rungs are climb volumes drawn by their own rail/rung model
@@ -2124,6 +2128,10 @@ export class FPSEngine {
     // while preserving the authored per-box UVs above.
     batchStaticMapMeshes(this.scene,staticMeshes);
     if (this.map.biome === "volcanic_castle") this.buildCastleWallDressing();
+    if (this.map.biome === "jungle") {
+      const verdantMeshes = buildVerdantMasonryDressing(this.scene, this.map.cover);
+      batchStaticMapMeshes(this.scene, verdantMeshes);
+    }
 
     // ---- Spawn points: NO visible markers (players complained about colored
     // circles lying around the map — they were left-over debug visuals).
@@ -2434,15 +2442,20 @@ export class FPSEngine {
       color,transparent:opacity<1,opacity,depthWrite:false,side:THREE.DoubleSide,
     });
     if(this.map.id==="orbital_nexus"){
-    // Gas giant looming behind the station and a deterministic star field.
+    // Gas giant looming behind the station, planetary ring bands, station hull ribs,
+    // docked escort frigate, exterior solar wings, and a deterministic star field.
     const planet=new THREE.Mesh(new THREE.SphereGeometry(57,36,24),
       new THREE.MeshBasicMaterial({color:0x59418e,fog:false}));
     planet.position.set(8,69,-205);this.scene.add(planet);
     const atmosphere=new THREE.Mesh(new THREE.TorusGeometry(67,1.2,8,84),luminous(0xab7dfb,.58));
     atmosphere.position.copy(planet.position);atmosphere.rotation.set(.24,.35,.2);this.scene.add(atmosphere);
+    const outerRing=new THREE.Mesh(new THREE.TorusGeometry(79,.7,6,84),luminous(0x52dbff,.42));
+    outerRing.position.copy(planet.position);outerRing.rotation.set(.24,.35,.2);this.scene.add(outerRing);
+    const orbitalStatics=buildOrbitalArchitectureAndVista(this.scene,this.map.regions??[],this.map.cover);
+    batchStaticMapMeshes(this.scene,orbitalStatics);
     const vertices:number[]=[];
-    for(let i=0;i<150;i++){const a=i*2.3999632,r=135+(i%17)*5;
-      vertices.push(Math.cos(a)*r,45+(i*37%115),Math.sin(a)*r);}
+    for(let i=0;i<220;i++){const a=i*2.3999632,r=135+(i%17)*5;
+      vertices.push(Math.cos(a)*r,42+(i*37%120),Math.sin(a)*r);}
     const sky=new THREE.BufferGeometry();
     sky.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
     this.scene.add(new THREE.Points(sky,new THREE.PointsMaterial({color:0xc6ddff,size:.85,fog:false})));
@@ -3009,22 +3022,32 @@ export class FPSEngine {
       const m=new THREE.Mesh(geo,mat);
       m.position.set(x,y,z);m.castShadow=h>=1;m.receiveShadow=true;parent.add(m);return m;
     };
-    // Show moss/lichen on the upper faces of existing solid ruins, not as a
-    // separate wall or a volumetric obstruction players can get trapped in.
+    // Show textured moss/lichen decals on the upper faces of existing solid ruins
+    // (alpha-tested & polygonOffset so they merge cleanly into static batches).
     if(biome==="jungle") {
+      const mossDecal=createMossDecalMaterial(0x5c823d);
+      const lichenDecal=createMossDecalMaterial(0x7d9454);
+      const mossPatches:THREE.Mesh[]=[];
       let planted=0;
       for(const c of this.map.cover){
         if(planted>=90)break;
         if(c.kind==="stair"||c.kind==="solid"||c.kind==="accent"||c.environmentId)continue;
         if(c.size[0]<1.5||c.size[2]<1.3||c.size[1]<.6)continue;
         if(Math.abs(c.pos[0])+Math.abs(c.pos[2])>320)continue;
-        const patch=new THREE.Mesh(new THREE.PlaneGeometry(c.size[0]*2*.8,c.size[2]*2*.74),moss);
-        patch.rotation.x=-Math.PI/2;patch.position.set(c.pos[0],c.pos[1]+c.size[1]+.03,c.pos[2]);
-        scene.add(patch);planted++;
+        const patch=new THREE.Mesh(
+          new THREE.PlaneGeometry(c.size[0]*2*.78,c.size[2]*2*.72),
+          planted%3===0?lichenDecal:mossDecal,
+        );
+        patch.rotation.x=-Math.PI/2;
+        patch.position.set(c.pos[0],c.pos[1]+c.size[1]+.015,c.pos[2]);
+        scene.add(patch);mossPatches.push(patch);planted++;
       }
+      batchStaticMapMeshes(scene,mossPatches);
     }
 
     let floodgateLampIndex=0;
+    let orbitalLampIndex=0;
+    let factoryLampIndex=0;
     for(const p of this.map.props ?? []){
       const group=new THREE.Group();
       group.position.set(p.x,p.y??0,p.z);
@@ -3037,6 +3060,10 @@ export class FPSEngine {
       const w=quarter%2?worldD:worldW,d=quarter%2?worldW:worldD;
       if(isCastlePropKind(p.kind)){
         buildCastleScenery(group,p);
+      }else if(isVerdantPropKind(p.kind)){
+        buildVerdantProp(group,p);
+      }else if(isOrbitalPropKind(p.kind)){
+        buildOrbitalProp(group,p);
       }else if(isFactoryMachineKind(p.kind)){
         // Most pallets dress named authored cover; whiteout uses a prop collider.
         // Both geometry and its visible contents disappear together when broken.
@@ -3046,31 +3073,38 @@ export class FPSEngine {
             Math.abs(c.pos[0]-p.x)<.1&&Math.abs(c.pos[2]-p.z)<.1);
           group.userData.ballisticId=matching?.ballisticId??mapPropBallisticId(p);
         }
-        buildFactoryMachinery(group,p.kind,w,d,h,this.map.id==="floodgate"?p.color:undefined);
+        buildFactoryMachinery(group,p.kind,w,d,h,p.color);
       }else if(p.kind==="tree"){
-        const bole=new THREE.Mesh(new THREE.CylinderGeometry(.45,.55,h*.42,6),trunk);
-        bole.position.y=h*.21;bole.castShadow=true;group.add(bole);
-        for(let i=0;i<3;i++){
-          // Broader, lower crowns overlap the bole so the trunk does not show
-          // through the foliage at normal gameplay camera angles.
-          const canopy=new THREE.Mesh(new THREE.ConeGeometry(h*(.4-i*.045),h*.56,7),i===1?leafDark:leaf);
-          canopy.position.y=h*(.28+i*.18);canopy.castShadow=i===0;group.add(canopy);
+        if(biome==="jungle"){
+          buildJungleTree(group,h,p.x,p.z);
+        }else{
+          const bole=new THREE.Mesh(new THREE.CylinderGeometry(.45,.55,h*.42,6),trunk);
+          bole.position.y=h*.21;bole.castShadow=true;group.add(bole);
+          for(let i=0;i<3;i++){
+            const canopy=new THREE.Mesh(new THREE.ConeGeometry(h*(.4-i*.045),h*.56,7),i===1?leafDark:leaf);
+            canopy.position.y=h*(.28+i*.18);canopy.castShadow=i===0;group.add(canopy);
+          }
         }
       }else if(p.kind==="bush"){
-        const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(Math.max(.7,h*.6),0),leaf);
-        bush.scale.set(1.25,.65,1);bush.position.y=h*.4;group.add(bush);
-        const other=new THREE.Mesh(new THREE.IcosahedronGeometry(h*.4,0),leafDark);
-        other.position.set(.8,h*.35,.3);group.add(other);
-      }else if(p.kind==="rock"){
-        const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),stone);
-        rock.scale.set(w*.48,h*.56,d*.5);rock.position.y=h*.48;rock.rotation.y=p.x*.07;rock.castShadow=true;group.add(rock);
         if(biome==="jungle"){
-          const carpet=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),moss);
-          carpet.scale.set(w*.35,h*.14,d*.31);carpet.position.y=h*.87;group.add(carpet);
-        }else if(biome==="highlands"){
-          const snow=new THREE.Mesh(new THREE.ConeGeometry(w*.33,h*.25,6),
-            new THREE.MeshStandardMaterial({color:0xe2edf0,roughness:1}));
-          snow.position.y=h*.82;group.add(snow);
+          buildJungleBush(group,h,p.x,p.z);
+        }else{
+          const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(Math.max(.7,h*.6),0),leaf);
+          bush.scale.set(1.25,.65,1);bush.position.y=h*.4;group.add(bush);
+          const other=new THREE.Mesh(new THREE.IcosahedronGeometry(h*.4,0),leafDark);
+          other.position.set(.8,h*.35,.3);group.add(other);
+        }
+      }else if(p.kind==="rock"){
+        if(biome==="jungle"){
+          buildJungleRock(group,w,d,h,p.x,p.z);
+        }else{
+          const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),stone);
+          rock.scale.set(w*.48,h*.56,d*.5);rock.position.y=h*.48;rock.rotation.y=p.x*.07;rock.castShadow=true;group.add(rock);
+          if(biome==="highlands"){
+            const snow=new THREE.Mesh(new THREE.ConeGeometry(w*.33,h*.25,6),
+              new THREE.MeshStandardMaterial({color:0xe2edf0,roughness:1}));
+            snow.position.y=h*.82;group.add(snow);
+          }
         }
 
       }else if(p.kind==="garden"){
@@ -3429,14 +3463,15 @@ export class FPSEngine {
           }
         }
       }else if(p.kind==="ruin"||p.kind==="temple"){
-        // Roofless broken masonry frame: open approach and sight through the
-        // centre, with collision approximated by the JSON prop footprint.
-        const col=Math.max(1.2,w*.14);
-        for(const x of [-w*.35,w*.35])for(const z of [-d*.35,d*.35])
-          cube(group,stone,x,h*.37,z,col,h*.74,col);
-        cube(group,masonry,0,h*.8,0,w,.65,d*.16);
         if(biome==="jungle"){
-          cube(group,moss,0,h*.83,0,w*.86,.08,d*.12);
+          buildDetailedJungleTempleOrRuin(group,p.kind,w,d,h,p.x,p.z,p.color);
+        }else{
+          // Roofless broken masonry frame: open approach and sight through the
+          // centre, with collision approximated by the JSON prop footprint.
+          const col=Math.max(1.2,w*.14);
+          for(const x of [-w*.35,w*.35])for(const z of [-d*.35,d*.35])
+            cube(group,stone,x,h*.37,z,col,h*.74,col);
+          cube(group,masonry,0,h*.8,0,w,.65,d*.16);
         }
       }else if(p.kind==="container"){
         // Painted steel body over a corrugated-metal surface: corner posts, top
@@ -3541,8 +3576,7 @@ export class FPSEngine {
         cube(group,stone,0,h/2,0,.35,h,.35);
         cube(group,trim,0,h*.75,0,5,.22,.22);
       }else if(p.kind==="terminal"){
-        cube(group,masonry,0,1.1,0,2,2.2,1.3);
-        cube(group,glass,0,1.48,.7,1.5,.75,.08);
+        buildDetailedTerminal(group,Math.min(2,w),Math.min(1.4,d),Math.min(2.3,p.h??2.2),biome,p.color,p.x);
       }else if(p.kind==="sarcophagus"){
         // Distinct low dungeon furnishings. The rectangular stone body is
         // collision-matched by propColliders; raised lid stays within its volume.
@@ -3553,9 +3587,10 @@ export class FPSEngine {
           cube(group,trim,-w*.30,h*.91,z,w*.12,.035,d*.15);
           cube(group,trim,w*.30,h*.91,z,w*.12,.035,d*.15);
         }
-      }else if(p.kind==="lamp" && biome==="volcanic_castle"){
+      }else if(p.kind==="lamp" && (biome==="volcanic_castle" || biome==="jungle")){
         const height = p.h ?? 3;
-        cube(group, masonry, 0, height * 0.38, 0, .23, height * .76, .23);
+        cube(group, masonry, 0, height * 0.38, 0, .26, height * .76, .26);
+        if(biome==="jungle")cube(group, moss, 0, .14, 0, .42, .22, .42);
         const bowl = new THREE.Mesh(new THREE.CylinderGeometry(.46, .20, .32, 8), trim);
         bowl.position.y = height * .76;
         group.add(bowl);
@@ -3564,9 +3599,19 @@ export class FPSEngine {
         flame.position.set(.04, bowl.position.y + .43, 0);
         flame.rotation.z = -.18;
         group.add(flame);
-        const light = new THREE.PointLight(p.color ?? "#ff943f", 22, 11);
+        const light = new THREE.PointLight(p.color ?? "#ff943f", biome==="jungle"?3.2:22, biome==="jungle"?15:11);
         light.position.y = flame.position.y + .15;
         group.add(light);
+      }else if(p.kind==="lamp" && (biome==="orbital" || biome==="factory_interior")){
+        const postH=p.h??6.4;
+        const {lightOffset,lightHex}=buildDetailedLamp(group,postH,biome,p.color,p.x);
+        const illuminate = biome==="orbital"
+          ? (++orbitalLampIndex%2===1)
+          : (++factoryLampIndex%2===1);
+        if(illuminate){
+          const pl=new THREE.PointLight(lightHex,biome==="orbital"?1.1:.78,biome==="orbital"?22:18);
+          pl.position.set(...lightOffset);group.add(pl);
+        }
       }else if(p.kind==="lamp"){
         const postH=p.h??6.4;
         cube(group,masonry,0,postH/2,0,.19,postH,.19);
