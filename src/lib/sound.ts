@@ -1184,6 +1184,49 @@ export class SoundManager {
     noise.start(t); noise.stop(t + 0.1);
   }
 
+  /** Supersonic near-miss bullet whiz/snap. */
+  playBulletWhiz(distance = 3) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    const distScale = Math.max(0.15, 1 - distance / 12);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 3.0;
+    filter.frequency.setValueAtTime(4200, t);
+    filter.frequency.exponentialRampToValueAtTime(950, t + 0.09);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.28 * distScale * this.combatVolume, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+
+    src.connect(filter).connect(g).connect(this.masterGain!);
+    src.start(t, Math.random() * 0.2);
+    src.stop(t + 0.1);
+  }
+
+  /** Metallic/crystalline armor break cue. */
+  playArmorBreak() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const freqs = [1450, 2180, 3120];
+    freqs.forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t + idx * 0.018);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.55, t + idx * 0.018 + 0.12);
+      const g = this.ctx!.createGain();
+      g.gain.setValueAtTime(0.16 * this.combatVolume, t + idx * 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.018 + 0.13);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(t + idx * 0.018);
+      osc.stop(t + idx * 0.018 + 0.14);
+    });
+  }
+
   dispose() {
     if (this.ctx) {
       const ctx = this.ctx;

@@ -633,6 +633,62 @@ export class WeaponAudio {
       blast.stop(now + acoustics.blastSeconds + .006);
     }
 
+    // Supersonic ballistic crack for high-velocity rifles/magnums when unsuppressed.
+    const isSupersonic = !suppressed && !isFlame && (
+      category === "assault" || category === "dmr" || category === "sniper" ||
+      category === "lmg" || options.weaponId === "pistol_magnum"
+    );
+    if (isSupersonic) {
+      const crack = ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const crackFilter = ctx.createBiquadFilter();
+      crackFilter.type = "highpass";
+      crackFilter.frequency.value = 3400 * pitch;
+      crackFilter.Q.value = 0.7;
+      const crackGain = ctx.createGain();
+      shape(crackGain, level * 0.42, 0.0004, 0.011);
+      crack.connect(crackFilter).connect(crackGain).connect(destination);
+      track(crack, [crack, crackFilter, crackGain]);
+      crack.start(now, Math.random() * 0.05);
+      crack.stop(now + 0.014);
+    }
+
+    // Mechanical bolt/receiver clack for conventional firearms.
+    const isFirearm = category !== "melee" && category !== "launcher" && !options.weaponId?.startsWith("wonder_");
+    if (isFirearm) {
+      const mechDelay = 0.018 + Math.random() * 0.008;
+      const mech = ctx.createBufferSource();
+      mech.buffer = this.noiseBuffer;
+      const mechFilter = ctx.createBiquadFilter();
+      mechFilter.type = "bandpass";
+      mechFilter.frequency.value = 2500 * pitch;
+      mechFilter.Q.value = 3.2;
+      const mechGain = ctx.createGain();
+      mechGain.gain.setValueAtTime(0.0001, now + mechDelay);
+      mechGain.gain.exponentialRampToValueAtTime(Math.max(0.001, level * 0.16), now + mechDelay + 0.002);
+      mechGain.gain.exponentialRampToValueAtTime(0.0001, now + mechDelay + 0.016);
+      mech.connect(mechFilter).connect(mechGain).connect(destination);
+      track(mech, [mech, mechFilter, mechGain]);
+      mech.start(now + mechDelay, Math.random() * 0.04);
+      mech.stop(now + mechDelay + 0.018);
+    }
+
+    // Brass shell casing clink for local player's cased firearms.
+    if (isFirearm && options.distance === undefined && category !== "shotgun") {
+      const clinkDelay = 0.21 + Math.random() * 0.14;
+      const clinkOsc = ctx.createOscillator();
+      clinkOsc.type = "sine";
+      clinkOsc.frequency.value = 3900 + Math.random() * 1400;
+      const clinkGain = ctx.createGain();
+      clinkGain.gain.setValueAtTime(0.0001, now + clinkDelay);
+      clinkGain.gain.exponentialRampToValueAtTime(Math.max(0.001, level * 0.045), now + clinkDelay + 0.003);
+      clinkGain.gain.exponentialRampToValueAtTime(0.0001, now + clinkDelay + 0.048);
+      clinkOsc.connect(clinkGain).connect(destination);
+      track(clinkOsc, [clinkOsc, clinkGain]);
+      clinkOsc.start(now + clinkDelay);
+      clinkOsc.stop(now + clinkDelay + 0.052);
+    }
+
     // Dry muzzle crack: broadband 1.2–9k transient lasting only 10–40ms.
     // This is intentionally absent from a genuinely suppressed shot.
     if (!isFlame && acoustics.crackLevel > .02) {

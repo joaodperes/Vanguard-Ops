@@ -262,6 +262,8 @@ export interface EngineOptions {
   weaponVolume?: number;       // 0..100, gunfire, reloads, weapon handling
   combatVolume?: number;       // 0..100, hits, eliminations and damage
   uiVolume?: number;           // 0..100, countdown and match/objective alerts
+  musicVolume?: number;        // 0..100, background music and map ambience
+  voiceVolume?: number;        // 0..100, tactical voice lines and radio comms
   // Online play requires an explicit room creation or room-browser selection.
   roomConnect?: {
     kind: "create" | "join";
@@ -1785,6 +1787,8 @@ export class FPSEngine {
       weaponVolume: opts.weaponVolume ?? DEFAULT_AUDIO_MIX.weaponVolume,
       combatVolume: opts.combatVolume ?? DEFAULT_AUDIO_MIX.combatVolume,
       uiVolume: opts.uiVolume ?? DEFAULT_AUDIO_MIX.uiVolume,
+      musicVolume: opts.musicVolume ?? DEFAULT_AUDIO_MIX.musicVolume,
+      voiceVolume: opts.voiceVolume ?? DEFAULT_AUDIO_MIX.voiceVolume,
     });
     this.sensitivityMul = opts.sensitivity && opts.sensitivity > 0 ? opts.sensitivity : 1.0;
     this.baseFov = opts.fov ? Math.max(60, Math.min(110, opts.fov)) : 75;

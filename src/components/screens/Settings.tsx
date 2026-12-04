@@ -216,6 +216,8 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
               { key: "footstepVolume", label: "Footsteps", help: "Your footsteps and other players" },
               { key: "combatVolume", label: "Combat Feedback", help: "Hit markers, eliminations, damage and deaths" },
               { key: "uiVolume", label: "UI & Announcements", help: "Countdown, match and objective cues" },
+              { key: "musicVolume", label: "Music & Ambience", help: "Background music and map ambience" },
+              { key: "voiceVolume", label: "Voice & Radio", help: "Tactical callouts and radio comms" },
             ] as const).map(({ key, label, help }) => (
               <div key={key}>
                 <div className="flex justify-between gap-3 text-xs mb-1">

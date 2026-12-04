@@ -95,6 +95,8 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
       weaponVolume: initialSettings.weaponVolume,
       combatVolume: initialSettings.combatVolume,
       uiVolume: initialSettings.uiVolume,
+      musicVolume: initialSettings.musicVolume,
+      voiceVolume: initialSettings.voiceVolume,
       scoreLimit,
       timeLimitSec: timeLimitMin * 60,
       roomConnect: roomConnect ?? undefined,
