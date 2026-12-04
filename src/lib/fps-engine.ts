@@ -155,7 +155,7 @@ import {
 } from "@/lib/game-protocol";
 import {
   ATTACHMENTS, attachmentById, weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
-  SIGHT_DEFS, sightDefForType, hasMountedSight, weaponSlot, WEAPONS, weaponAttachmentSlots, weaponSupportsCharm,
+  sightDefForType, hasMountedSight, weaponSlot, WEAPONS, weaponAttachmentSlots, weaponSupportsCharm,
   type AttachmentSlot, type EffectiveStats, type SightType, type SightDef,
   type WeaponSlot, type WeaponDef, type WeaponCategory, type WeaponConditionMetric,
 } from "@/lib/game-data";
@@ -170,6 +170,14 @@ import { hideFirstPersonRigOnDeath, syncFirstPersonSupportArmVisibility } from "
 import { ironAimLineLocal, IRON_POST_WIDTH, IRON_POST_HEIGHT, IRON_POST_DEPTH, IRON_POST_RISE, IRON_POST_Z, IRON_EAR_WIDTH, IRON_EAR_HEIGHT, IRON_EAR_DEPTH, IRON_EAR_X, IRON_EAR_Y, IRON_BRIDGE_WIDTH, IRON_BRIDGE_HEIGHT, IRON_BRIDGE_DEPTH, IRON_BRIDGE_Y, ADS_CAMERA_DISTANCE } from "@/lib/viewmodel-iron-sight";
 import { BASTION_CARTRIDGE_SEATED_Z, BASTION_CARTRIDGE_TRAVEL_Z, BASTION_CYLINDER_OPEN_X, BASTION_REAR_SIGHT, BASTION_FRONT_SIGHT_Y, BASTION_FRONT_BLADE_HEIGHT, bastionReloadFrame } from "@/lib/bastion-revolver-rig";
 import { placeFirstPersonActionTarget } from "./first-person-action-target";
+import {
+  NO_ATTACHMENTS, attachmentMap, equippedWeapon,
+  needsFreshBoltChamber, needsFullKnifePouch, type AttachmentMap, type EquippedWeapon,
+} from "./equipped-weapon";
+import {
+  ALTERNATE_FIRE_ATTACHMENTS, alternateFireAttachment, firesProjectileRound, hasAlternateFire,
+  usesBoltCharges,
+} from "./weapon-behaviour";
 import { createWeaponCharm, swingWeaponCharm, weaponCharmMountPoint } from "@/lib/weapon-charms";
 import { canStartWeaponReload, crossbowReloadCycleMs, crossbowReloadControlsCadence, isFanHammer, isAkimboWeapon, akimboHandCapacity, akimboPumpStroke, akimboHandReady, akimboReloadDip, akimboCrossDrawAmount, FAN_HAMMER_FIRE_RATE, FAN_HAMMER_SPREAD_MULTIPLIER, type AkimboHand } from "@/lib/weapon-mechanics";
 import { cosmeticById } from "@/lib/cosmetics";
@@ -944,8 +952,13 @@ export class FPSEngine {
   private touchAutoSprintActive = false;
 
   // weapon
-  private weaponId: string;
-  private eff: EffectiveStats;
+  // The equipped weapon is ONE value (id + stats + sight + magazine), not a set
+  // of fields that can disagree. It is written only by equipWeapon(); the
+  // triple below is a read-only projection of it for the hundreds of call sites
+  // that just want "what am I holding".
+  private equipped: EquippedWeapon = equippedWeapon({ id: "rifle_ar", ammoInMag: 0 });
+  private get weaponId(): string { return this.equipped.id; }
+  private get eff(): EffectiveStats { return this.equipped.eff; }
   private ammoInMag = 30;
   // ---- Round 19o: Per-slot ammo tracking ----
   // Previously, swapping weapons reset ammo to full (this.ammoInMag = this.eff.magSize).
@@ -1160,7 +1173,8 @@ export class FPSEngine {
 
   // ---- Sight system ----
   // Effective sight for the player's loadout (iron if no sight equipped).
-  private sightDef: SightDef = SIGHT_DEFS.iron;
+  // Resolved inside the equipped value; see equipWeapon().
+  private get sightDef(): SightDef { return this.equipped.sight; }
   // Visible laser beam (THREE.Line) — shown when a laser sight is equipped.
   private laserBeam: THREE.Line | null = null;
   private laserDot: THREE.Mesh | null = null;
@@ -1662,11 +1676,11 @@ export class FPSEngine {
     this.wonderKillEffectId=opts.loadout.wonderKillEffectId??"";
     this.wonderWeaponId = opts.mode !== "gungame" && opts.loadout.perkId === "wonder_weapon" && !!WEAPONS.find(w=>w.id===opts.loadout.wonderWeaponId && w.wonder&&!w.disabled) ? opts.loadout.wonderWeaponId! : "";
     this.currentSlot = opts.mode==="frontier"&&opts.loadout.emptyPrimary?"secondary":"primary";
-    this.weaponId = opts.mode==="frontier"&&opts.loadout.emptyPrimary?this.secondaryWeaponId:this.primaryWeaponId;
     // Gun Game: the local player starts on the FIRST progression weapon,
-    // regardless of their equipped loadout. Effective stats + viewmodel are
-    // rebuilt from the progression weapon (so the HUD shows the right mag
-    // size, fire rate, etc.).
+    // regardless of their equipped loadout. The list is resolved BEFORE the
+    // active weapon is built, so the first tier is built from its own kit — the
+    // old order built it from an empty attachment map and then replaced the
+    // stats with the kit's a few lines later.
     if (opts.mode === "gungame") {
       // Resolve the per-match weapon list from the TYPE progression. In online
       // mode, the server does this and we sync via gungameProgress — but we
@@ -1674,7 +1688,6 @@ export class FPSEngine {
       // first server message arrives.
       this.gungameWeapons = this.resolveGungameWeaponsLocal();
       this.gungameAttachments = this.resolveGungameAttachmentsLocal(this.gungameWeapons);
-      this.weaponId = this.gungameWeapons[0];
       this.gungameIndex = 0;
     }
     // Precompute effective stats + sights for all three slots. The primary's
@@ -1704,17 +1717,21 @@ export class FPSEngine {
     this.wonderSight=sightDefForType(this.wonderEff.sightType);
     this.wonderSight = sightDefForType(this.wonderEff.sightType);
     this.equipmentCharges = equipmentById(opts.loadout.equipmentId).charges;
-    // Active slot = primary by default (gun game overrides weaponId but keeps slot=primary).
-    if (opts.mode === "gungame") {
-      // For gungame, recompute eff from the progression weapon (treat as primary).
-      const ggW = weaponById(this.weaponId);
-      this.eff = computeEffectiveStats(ggW, emptyAtts);
-      this.sightDef = sightDefForType(this.eff.sightType);
-    } else {
-      this.eff = opts.mode==="frontier"&&opts.loadout.emptyPrimary?this.secondaryEff:this.primaryEff;
-      this.sightDef = opts.mode==="frontier"&&opts.loadout.emptyPrimary?this.secondarySight:this.primarySight;
-    }
-    this.ammoInMag = this.eff.magSize;
+    // Active slot = primary by default; Gun Game's tier is a primary too.
+    const activeId = opts.mode === "gungame"
+      ? this.gungameWeapons[0]
+      : opts.mode==="frontier"&&opts.loadout.emptyPrimary ? this.secondaryWeaponId : this.primaryWeaponId;
+    this.equipped = equippedWeapon({
+      id: activeId,
+      // Gun Game uses the shared per-match kit, exactly like getCurrentAttachments.
+      attachments: opts.mode === "gungame"
+        ? (this.gungameAttachments[activeId] ?? NO_ATTACHMENTS)
+        : this.currentSlot === "secondary" ? secAtts : attachmentMap(opts.loadout.attachments),
+      slot: this.currentSlot === "secondary" ? "secondary" : "primary",
+      // A magazine starts full; throwing knives are spent from a pouch.
+      ammoInMag: isThrowingKnife(activeId) ? this.throwingKnifeState.charges : undefined,
+    });
+    this.ammoInMag = this.equipped.ammoInMag;
     // New offline matches are protected after the pre-match countdown completes.
     // The authoritative online server supplies its own timestamp.
     // Initialize per-slot ammo (Round 19o: per-slot ammo tracking).
@@ -2519,10 +2536,10 @@ export class FPSEngine {
     this.meleeSight=sightDefForType(this.meleeEff.sightType);
     this.meleeAmmoInMag=isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeEff.magSize;
     if(this.currentSlot==="melee"){
-      this.weaponId=this.meleeWeaponId;
-      this.eff=this.meleeEff;
-      this.sightDef=this.meleeSight;
-      this.ammoInMag=this.meleeAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.meleeWeaponId, attachments: NO_ATTACHMENTS, slot: "melee",
+        ammoInMag: this.meleeAmmoInMag,
+      }));
       this.buildViewmodel();
       if(this.opts.online && this.alive && active && this.socket?.connected)
         this.socket.emit("message",{t:"weaponSwap",slot:"melee"});
@@ -4615,7 +4632,7 @@ export class FPSEngine {
     }
     // Poison tips are part of the BOLT, not a muzzle suppressor.
     const hasMuzzleAttachment = !!currentAtts.barrel && currentAtts.barrel !== "barrel_poison";
-    if (this.weaponId === "crossbow_reclaimer" && currentAtts.barrel === "barrel_poison") {
+    if (usesBoltCharges(this.weaponId) && currentAtts.barrel === "barrel_poison") {
       const tip = new THREE.Mesh(
         new THREE.ConeGeometry(0.027, 0.11, 8),
         fullLegendaryFinish ? this.weaponMat : new THREE.MeshBasicMaterial({ color: 0x75f26d })
@@ -6001,9 +6018,26 @@ export class FPSEngine {
     this.meleeSight = sightDefForType(this.meleeEff.sightType);
     this.wonderSight = sightDefForType(this.wonderEff.sightType);
     this.currentSlot = next.emptyPrimary ? "secondary" : "primary"; this.lastSlot = this.currentSlot==="secondary"?"primary":"secondary";
-    this.weaponId = next.emptyPrimary ? this.secondaryWeaponId : this.primaryWeaponId;
-    this.eff = next.emptyPrimary ? this.secondaryEff : this.primaryEff;
-    this.sightDef = next.emptyPrimary ? this.secondarySight : this.primarySight;
+    // Gun Game: a queued or picked-up kit refreshes the slot caches above, but it
+    // must not replace the progression weapon the player is actually on. Before
+    // this guard a loadout packet at spawn handed the player their own rifle
+    // while the HUD still announced the tier.
+    if (this.opts.mode === "gungame") {
+      const tierId = this.gungameWeapons[this.gungameIndex] ?? this.gungameWeapons[0];
+      this.equipWeapon(equippedWeapon({
+        id: tierId, attachments: this.gungameAttachments[tierId] ?? NO_ATTACHMENTS, slot: "primary",
+        ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
+      }));
+    } else {
+      const activeSlot = next.emptyPrimary ? "secondary" : "primary";
+      this.equipWeapon(equippedWeapon({
+        id: activeSlot === "secondary" ? this.secondaryWeaponId : this.primaryWeaponId,
+        attachments: activeSlot === "secondary"
+          ? attachmentMap(next.secondaryAttachments) : attachmentMap(next.attachments),
+        slot: activeSlot,
+        ammoInMag: activeSlot === "secondary" ? this.secondaryEff.magSize : this.primaryEff.magSize,
+      }));
+    }
     // Every loadout change starts its selected Wonder completely drained.
     this.wonderStates.clear();
     const selected=WEAPONS.find(w=>w.id===this.wonderWeaponId);
@@ -7146,28 +7180,30 @@ export class FPSEngine {
     this.saveAmmoToSlot(this.currentSlot);
     this.lastSlot = this.currentSlot;
     this.currentSlot = slot;
+    // One equip call for all four slots: the weapon value, its magazine and the
+    // per-weapon runtime reset happen in one place (equipWeapon).
     if (slot === "primary") {
-      this.weaponId = this.primaryWeaponId;
-      this.eff = this.primaryEff;
-      this.sightDef = this.primarySight;
-      this.ammoInMag = this.primaryAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.primaryWeaponId, attachments: attachmentMap(this.opts.loadout.attachments),
+        slot: "primary", ammoInMag: this.primaryAmmoInMag,
+      }));
     } else if (slot === "secondary") {
-      this.weaponId = this.secondaryWeaponId;
-      this.eff = this.secondaryEff;
-      this.sightDef = this.secondarySight;
-      this.ammoInMag = this.secondaryAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.secondaryWeaponId, attachments: attachmentMap(this.opts.loadout.secondaryAttachments),
+        slot: "secondary", ammoInMag: this.secondaryAmmoInMag,
+      }));
     } else if (slot === "melee") {
-      this.weaponId = this.meleeWeaponId;
-      this.eff = this.meleeEff;
-      this.sightDef = this.meleeSight;
-      this.ammoInMag = isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.meleeWeaponId, attachments: NO_ATTACHMENTS, slot: "melee",
+        ammoInMag: isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeAmmoInMag,
+      }));
     } else {
-      this.weaponId=this.wonderWeaponId;
-      this.eff=this.wonderEff;
-      this.sightDef=this.wonderSight;
-      this.ammoInMag=usesWonderCharges(weaponById(this.wonderWeaponId))
-        ? (this.wonderStates.get(this.wonderWeaponId)?.charges ?? 0)
-        : this.wonderAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.wonderWeaponId, attachments: NO_ATTACHMENTS, slot: "wonder",
+        ammoInMag: usesWonderCharges(weaponById(this.wonderWeaponId))
+          ? (this.wonderStates.get(this.wonderWeaponId)?.charges ?? 0)
+          : this.wonderAmmoInMag,
+      }));
     }
     this.reloading = false;
     this.useAkimboSlot(slot);
@@ -7182,6 +7218,42 @@ export class FPSEngine {
     if (this.opts.online && this.socket?.connected) {
       this.socket.emit("message", { t: "weaponSwap", slot } as any);
     }
+  }
+
+  // ---- Equip funnel ---------------------------------------------------------
+  // The ONLY place the equipped weapon changes.
+  //
+  // Round 26 follow-up: Gun Game used to change it inline in five places, and
+  // each copy set a different subset of "equipped". Nothing reset the incoming
+  // weapon's runtime state, so a launcher tier could arrive with the MGL's
+  // alternate-fire flag still set (the rocket path was skipped) and a crossbow
+  // tier with an empty chamber — the "in my hands but does nothing" reports.
+  // Every equip — loadout, slot swap, tier-up, pickup, revive, spawn — now goes
+  // through here, so the per-weapon state is reset by construction.
+  private equipWeapon(next: EquippedWeapon): void {
+    const previousId = this.equipped.id;
+    this.equipped = next;
+    this.ammoInMag = next.ammoInMag;
+    this.resetWeaponRuntime(previousId, next.id);
+    // Melee has no sight to aim down; every other weapon keeps the ADS state it
+    // had, so a tier change mid-aim does not snap the camera.
+    if (weaponById(next.id).category === "melee") { this.aiming = false; this.adsProgress = 0; }
+  }
+
+  /** Per-weapon runtime state that belongs to the outgoing weapon alone. */
+  private resetWeaponRuntime(previousId: string, nextId: string): void {
+    // Exactly WEAPON_RUNTIME_RESET_FIELDS; tests/equip-funnel.test.ts keeps the
+    // list and this body in step.
+    this.specialFireMode = false;
+    this.burstShotsLeft = 0; this.fanHammerBurstActive = false;
+    this.burstNextAt = 0; this.burstEndsAt = 0;
+    this.reloading = false; this.reloadEndsAt = 0; this.reloadStartedAt = 0;
+    this.boltActionUntil = 0;
+    this.railChargeAt = 0; this.railShotLocked = false;
+    // A crossbow arrives as a fresh chamber, and knives are spent from a pouch
+    // rather than a magazine.
+    if (needsFreshBoltChamber(previousId, nextId)) this.boltCharges = 0;
+    if (needsFullKnifePouch(nextId)) this.throwingKnifeState = fullThrowingKnives();
   }
 
   // Public getter for the current slot (used by the HUD).
@@ -7256,7 +7328,7 @@ export class FPSEngine {
   }
   private currentSpecialActionAttachment(){
     const atts=this.getCurrentAttachments();
-    return ["grip_fan_hammer","barrel_mgl_falcon","barrel_smoke_launcher","grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
+    return ["grip_fan_hammer",...ALTERNATE_FIRE_ATTACHMENTS,"grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
   }
   /** Touch/controller action wording only. The HUD never prints the generic
    * "Special Action" or "Alt Fire": the V cluster shows the gear glyph and, for
@@ -7572,32 +7644,21 @@ export class FPSEngine {
      sweep.position.x=Math.sin(performance.now()*.009)*.05;
    }
    private toggleSpecialFireMode(){
-    const id=this.currentSpecialActionAttachment();
-    if(id!=="barrel_mgl_falcon"&&id!=="barrel_smoke_launcher")return;
+    // The attachment list lives in weapon-behaviour so the toggle, the HUD label
+    // and the rotation cannot disagree about which attachments have a second
+    // firing mode.
+    if(!alternateFireAttachment(this.getCurrentAttachments()))return;
     this.specialFireMode=!this.specialFireMode;this.sound.play("swap",{volume:.28});
   }
-  private getCurrentAttachments(): Record<AttachmentSlot, string | null> {
-    if (this.currentSlot==="wonder") return { sight: null, barrel: null, grip: null, magazine: null };
-    // Gun Game ignores the player's own kit and uses the shared per-match kit.
-    if (this.opts.mode === "gungame")
-      return this.gungameAttachments[this.weaponId] ?? { sight: null, barrel: null, grip: null, magazine: null };
-    if (this.currentSlot === "secondary" && this.opts.loadout.secondaryAttachments) {
-      return {
-        sight: this.opts.loadout.secondaryAttachments.sight ?? null,
-        barrel: this.opts.loadout.secondaryAttachments.barrel ?? null,
-        grip: this.opts.loadout.secondaryAttachments.grip ?? null,
-        magazine: this.opts.loadout.secondaryAttachments.magazine ?? null,
-      };
-    }
-    if (this.currentSlot === "melee" && this.opts.loadout.meleeAttachments) {
-      return {
-        sight: this.opts.loadout.meleeAttachments.sight ?? null,
-        barrel: this.opts.loadout.meleeAttachments.barrel ?? null,
-        grip: this.opts.loadout.meleeAttachments.grip ?? null,
-        magazine: this.opts.loadout.meleeAttachments.magazine ?? null,
-      };
-    }
-    return this.opts.loadout.attachments;
+  /** Attachments of the equipped weapon.
+   *
+   * Resolved once, when the weapon was equipped (see equipWeapon), so the stats
+   * in use and the attachments they came from can never disagree. This used to
+   * re-derive the map from the slot, with a special branch for Gun Game's kit —
+   * three ways to answer one question.
+   */
+  private getCurrentAttachments(): AttachmentMap {
+    return this.equipped.attachments;
   }
 
   // Returns the weapon skin ID for the CURRENTLY active slot (primary/secondary/melee).
@@ -8969,11 +9030,11 @@ export class FPSEngine {
             if (this.gungameWeapons.length !== serverGw.length || this.gungameWeapons.some((id, i) => id !== serverGw[i])) {
               this.gungameWeapons = serverGw;
               if (this.gungameIndex === 0 && this.weaponId !== serverGw[0]) {
-                this.weaponId = serverGw[0];
-                const w = weaponById(this.weaponId);
-                this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-                this.sightDef = sightDefForType(this.eff.sightType);
-                this.ammoInMag = this.eff.magSize;
+                const tierId = serverGw[0];
+                this.equipWeapon(equippedWeapon({
+                  id: tierId, attachments: this.gungameAttachments[tierId] ?? NO_ATTACHMENTS, slot: "primary",
+                  ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
+                }));
               }
             }
           }
@@ -9286,9 +9347,12 @@ export class FPSEngine {
           this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
           // Downed status disallows the normal swap action, so activate the
           // sidearm slot directly without sending a rejected swap packet.
-          this.currentSlot = "secondary"; this.weaponId = this.secondaryWeaponId;
-          this.eff = this.secondaryEff; this.sightDef = this.secondarySight;
-          this.ammoInMag = this.secondaryAmmoInMag; this.buildViewmodel();
+          this.currentSlot = "secondary";
+          this.equipWeapon(equippedWeapon({
+            id: this.secondaryWeaponId, attachments: attachmentMap(this.opts.loadout.secondaryAttachments),
+            slot: "secondary", ammoInMag: this.secondaryAmmoInMag,
+          }));
+          this.buildViewmodel();
         }
         break;
       case "survivalReviveExpired":
@@ -9308,8 +9372,11 @@ export class FPSEngine {
           this.alive = true; this.health = msg.health; this.respawnAt = 0; this.respawnReady = false; this.lastDeath = undefined;
           this.sprinting = false; this.reloading = false;
           this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
-          this.currentSlot = "primary"; this.weaponId = this.primaryWeaponId;
-          this.eff = this.primaryEff; this.sightDef = this.primarySight;
+          this.currentSlot = "primary";
+          this.equipWeapon(equippedWeapon({
+            id: this.primaryWeaponId, attachments: attachmentMap(this.opts.loadout.attachments),
+            slot: "primary", ammoInMag: this.primaryAmmoInMag,
+          }));
           // Survival wave recovery is also a fresh deployment with full ammo.
           this.refillAmmoOnRespawn(); this.buildViewmodel();
           this.equipmentAdsBlockedUntil=0;this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;
@@ -9352,12 +9419,15 @@ export class FPSEngine {
             this.secondaryAmmoInMag=Math.min(effective.magSize,msg.ammoRemaining);
           }
           if(this.currentSlot===msg.slot){
-            this.weaponId=msg.weaponId;this.eff=effective;this.sightDef=sightDefForType(effective.sightType);
-            this.ammoInMag=Math.min(effective.magSize,msg.ammoRemaining);
+            this.equipWeapon(equippedWeapon({
+              id: msg.weaponId, attachments, slot: msg.slot === "secondary" ? "secondary" : "primary",
+              ammoInMag: Math.min(effective.magSize, msg.ammoRemaining),
+            }));
             this.startWeaponSwapVisual(0);
           }
-          if(msg.weaponId==="crossbow_reclaimer"){
-            // A picked-up crossbow is a fresh chamber: discard stale cocking state.
+          if(usesBoltCharges(msg.weaponId)){
+            // A picked-up crossbow is a fresh chamber, even when it replaces
+            // another crossbow: discard stale cocking state.
             this.boltCharges=0;
             if(this.currentSlot===msg.slot){this.reloading=false;this.reloadEndsAt=0;this.reloadStartedAt=0;}
           }
@@ -9768,12 +9838,7 @@ export class FPSEngine {
             ? kitFromServer
             : this.resolveGungameAttachmentsLocal(this.gungameWeapons);
           this.gungameIndex = 0;
-          this.weaponId = this.gungameWeapons[0];
-          const w = weaponById(this.weaponId);
-          this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-          this.sightDef = sightDefForType(this.eff.sightType);
-          if(isThrowingKnife(this.weaponId))this.throwingKnifeState=fullThrowingKnives();
-          this.ammoInMag = isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:this.eff.magSize;
+          this.equipGungameTier(0);
           // Round 20: Rebuild the viewmodel so it shows the correct first-tier
           // weapon. The constructor built it from the initial weaponId, but
           // the server's gungame weapon list may differ from the local resolution.
@@ -9802,14 +9867,18 @@ export class FPSEngine {
         // via the snapshot (their `weaponId` field).
         if (msg.playerId === this.selfId) {
           this.gungameIndex = msg.weaponIndex;
-          this.weaponId = msg.weaponId;
-          if (weaponById(this.weaponId).category === "melee") { this.aiming = false; this.adsProgress = 0; }
-          const w = weaponById(this.weaponId);
-          this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-          this.sightDef = sightDefForType(this.eff.sightType);
-          if(isThrowingKnife(this.weaponId))this.throwingKnifeState=fullThrowingKnives();
-          this.ammoInMag=isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:this.eff.magSize;
-          this.reloading = false;
+          // One authority (stage D): online, the server owns progression and this
+          // packet is the only thing that moves the player's weapon. If the two
+          // sides ever disagree, say so loudly instead of shooting with a weapon
+          // the server is not scoring.
+          const tierId = this.gungameWeapons[msg.weaponIndex] ?? msg.weaponId;
+          if (tierId !== msg.weaponId) {
+            console.warn(`[gungame] tier ${msg.weaponIndex} resolves to ${tierId} locally but the server says ${msg.weaponId}; adopting the server's`);
+          }
+          this.equipGungameTier(msg.weaponIndex, msg.weaponId);
+          if (this.weaponId !== msg.weaponId) {
+            console.warn(`[gungame] equipped ${this.weaponId} after a server tier change to ${msg.weaponId}`);
+          }
           // ---- Play the weapon-swap animation + SFX ----
           // Each Gun Game tier-up is effectively a weapon swap (the player's
           // gun changes), so we trigger the same swap animation + sound as a
@@ -10277,7 +10346,7 @@ export class FPSEngine {
       if (bolt.ownerId !== this.selfId || !this.alive || !this.pointerLocked && !(this.touchMode||this.controllerActive) && !this.controllerActive) continue;
       if (Math.hypot(this.pos.x - bolt.pos[0], this.pos.z - bolt.pos[2]) > boltPickupRadius) continue;
       if (this.getCurrentAttachments().magazine==="mag_bolt_quiver" &&
-          this.weaponId==="crossbow_reclaimer") continue;
+          usesBoltCharges(this.weaponId)) continue;
       if (this.opts.online) {
         if (now >= bolt.retryAt) {
           bolt.retryAt = now + 600;
@@ -10310,7 +10379,7 @@ export class FPSEngine {
       this.sound.play("reload",{volume:.28});
       return;
     }
-    if (this.weaponId === "crossbow_reclaimer" && this.reloading) {
+    if (usesBoltCharges(this.weaponId) && this.reloading) {
       // Keep the HUD/animation timeline aligned with an accelerated nock.
       const newEnd = Math.min(this.reloadEndsAt,
         performance.now() + crossbowReloadCycleMs(this.eff.reloadTime, special.quickReloadSeconds, true));
@@ -11305,7 +11374,10 @@ export class FPSEngine {
     // Can't fire while sprinting — must release sprint or ADS first (arcade rule).
     if (this.sprinting) return;
     const now = performance.now();
-    if(this.specialFireMode){this.fireSpecialAltShot(w);return;}
+    // Alternate fire is an attachment capability, not a global flag: a stale
+    // specialFireMode must never swallow a normal shot (that is exactly how a
+    // launcher tier appeared to fire nothing in Gun Game).
+    if(this.specialFireMode&&hasAlternateFire(this.getCurrentAttachments())){this.fireSpecialAltShot(w);return;}
     if(w.id==="sniper_scout" && now<this.boltActionUntil)return;
     if(isThrowingKnife(w.id)){
       this.throwThrowingKnife(w,now,false);
@@ -11567,7 +11639,7 @@ export class FPSEngine {
     }
     // Turrets already return through the placement path, so any remaining
     // wonder weapon here is an explosive projectile.
-    const isRocket = !!w.explosive || (usesWonderCharges(w)&&w.wonder?.kind!=="rail");
+    const isRocket = firesProjectileRound(w.id) || (usesWonderCharges(w)&&w.wonder?.kind!=="rail");
 
     if (isRocket) {
       // Rocket: fires a visible projectile that travels to the impact point and
@@ -11946,7 +12018,7 @@ export class FPSEngine {
       const willKill = nearest.c.health - dmg <= 0 && nearest.c.alive;
       this.applyDamageLocal(nearest.c, dmg, nearest.head);
       this.igniteDragonBreath(nearest.c);
-      if (this.weaponId === "crossbow_reclaimer" && this.getCurrentAttachments().barrel === "barrel_poison" && nearest.c.alive) {
+      if (usesBoltCharges(this.weaponId) && this.getCurrentAttachments().barrel === "barrel_poison" && nearest.c.alive) {
         this.poisonByVictim.set(nearest.c.id, { expiresAt: performance.now() + 4000, tickAt: performance.now() + 500, weaponId: this.weaponId });
       }
       this.hitMarkerAt = performance.now();
@@ -12063,8 +12135,11 @@ export class FPSEngine {
           this.survivalDowned=false;
           this.survivalDownedUntil=0;
           this.health=SURVIVAL_SELF_REVIVE_HP;
-          this.currentSlot="primary";this.weaponId=this.primaryWeaponId;
-          this.eff=this.primaryEff;this.sightDef=this.primarySight;
+          this.currentSlot="primary";
+          this.equipWeapon(equippedWeapon({
+            id: this.primaryWeaponId, attachments: attachmentMap(this.opts.loadout.attachments),
+            slot: "primary", ammoInMag: this.primaryAmmoInMag,
+          }));
           this.refillAmmoOnRespawn();this.buildViewmodel();
         }
         const reward=survivalKillReward(this.survivalUpgradeRanks,head);
@@ -12136,22 +12211,38 @@ export class FPSEngine {
     return buildGunGameAttachments(weapons);
   }
 
-  // Advance the local player's Gun Game tier after a kill. Updates weaponId,
-  // effective stats, sight, and ammo to the next progression weapon. Returns
-  // true if the player was already on the final tier (the knife) — meaning
-  // this kill wins the match.
+  // Equip the weapon of Gun Game tier `index`.
+  //
+  // One implementation for every caller (offline advance, match start, and the
+  // server's gungameProgress). The tier is a primary slot whose attachments come
+  // from the shared per-match kit, and it goes through the same equip funnel as a
+  // loadout swap — which is what resets the outgoing weapon's runtime state
+  // (alternate fire, bolt chamber, bursts, reload) that a bare `weaponId =`
+  // assignment used to leave behind.
+  private equipGungameTier(index: number, serverWeaponId?: string): void {
+    const tierId = serverWeaponId ?? this.gungameWeapons[index] ?? this.gungameWeapons[0];
+    this.equipWeapon(equippedWeapon({
+      id: tierId,
+      attachments: this.gungameAttachments[tierId] ?? NO_ATTACHMENTS,
+      slot: "primary",
+      ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
+    }));
+  }
+
+  // Advance the local player's Gun Game tier after a kill. Returns true if the
+  // player was already on the final tier (the knife) — meaning this kill wins
+  // the match.
   private advanceLocalGungameTier(): boolean {
     const last = this.gungameWeapons.length - 1;
     if (canCompleteGunGame(this.gungameIndex, this.gungameWeapons, this.weaponId)) return true;
-    this.gungameIndex = Math.min(last, this.gungameIndex + 1);
-    this.weaponId = this.gungameWeapons[this.gungameIndex];
-    if (weaponById(this.weaponId).category === "melee") { this.aiming = false; this.adsProgress = 0; }
-    const w = weaponById(this.weaponId);
-    this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-    this.sightDef = sightDefForType(this.eff.sightType);
-    if(isThrowingKnife(this.weaponId))this.throwingKnifeState=fullThrowingKnives();
-    this.ammoInMag = isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:this.eff.magSize;
-    this.reloading = false;
+    // One authority (stage D): online, the server advances progression and sends
+    // gungameProgress. A client that also advanced itself could run a tier ahead
+    // of the weapon the server scores shots with — the "hit but no damage"
+    // symptom. Offline the engine is the only authority.
+    if (!this.opts.online) {
+      this.gungameIndex = Math.min(last, this.gungameIndex + 1);
+      this.equipGungameTier(this.gungameIndex);
+    }
     // ---- Play the weapon-swap animation + SFX on tier-up ----
     this.startWeaponSwapVisual();
     this.sound.play("swap", { volume: 0.5 });
@@ -12585,7 +12676,7 @@ export class FPSEngine {
     // The crossbow has no firearm flash. Bulwark's integrated P-9 also hides
     // its first-person flash: the camera-space effect obscures the shield visor.
     // The standalone P-9 keeps its normal flash and all shots still fire.
-    if (this.weaponId === "crossbow_reclaimer" || this.weaponId === RIOT_SHIELD_ID) return;
+    if (usesBoltCharges(this.weaponId) || this.weaponId === RIOT_SHIELD_ID) return;
     const suppressed = this.getCurrentAttachments().barrel === "barrel_suppressor";
     const flash=akimboHand==="left"&&this.akimboLeftFlash?this.akimboLeftFlash:this.muzzleFlash;
     const light=akimboHand==="left"&&this.akimboLeftLight?this.akimboLeftLight:this.muzzleLight;
@@ -13072,7 +13163,7 @@ export class FPSEngine {
       this.socket?.emit("message", { t: "reload", ...(auto ? {auto:true} : {}) });
       return;
     }
-    if (this.weaponId==="crossbow_reclaimer" &&
+    if (usesBoltCharges(this.weaponId) &&
         this.getCurrentAttachments().magazine==="mag_bolt_heavy") return; // scavenged heavy arrows only
     if (this.reloading || this.ammoInMag >= this.eff.magSize || !this.alive ||
         !canStartWeaponReload(weaponById(this.weaponId).stats, this.ammoInMag)) return;
@@ -16010,8 +16101,11 @@ export class FPSEngine {
         this.currentNoDeathStreak=0;
         this.saveAmmoToSlot(this.currentSlot);
         this.sprinting=false;this.reloading=false;
-        this.currentSlot="secondary";this.weaponId=this.secondaryWeaponId;
-        this.eff=this.secondaryEff;this.sightDef=this.secondarySight;
+        this.currentSlot="secondary";
+        this.equipWeapon(equippedWeapon({
+          id: this.secondaryWeaponId, attachments: attachmentMap(this.opts.loadout.secondaryAttachments),
+          slot: "secondary", ammoInMag: this.secondaryAmmoInMag,
+        }));
         this.ammoInMag=this.secondaryAmmoInMag;this.buildViewmodel();
         this.sound.play("death",{volume:.7});
         return;
@@ -16180,7 +16274,7 @@ export class FPSEngine {
         ? this.precisionChargeLockedUntil<=now && !(this.heatStates.get(this.weaponId)?.locked??false)
           && precisionChargeProgress(this.heatStates.get(this.weaponId)?.heat??0)>=1 : undefined,
       overheated: this.heatStates.get(this.weaponId)?.locked ?? false,
-      boltCharges: this.weaponId === "crossbow_reclaimer" ? this.boltCharges : undefined,
+      boltCharges: usesBoltCharges(this.weaponId) ? this.boltCharges : undefined,
       knifeRechargeMs: isThrowingKnife(this.weaponId)?throwingKnifeRemainingMs(this.throwingKnifeState,now,this.opts.mode==="gungame"):undefined,
       meleeKnifeCharges: isThrowingKnife(this.meleeWeaponId)||isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:undefined,
       perkName: perkById(this.opts.loadout.perkId).name,
