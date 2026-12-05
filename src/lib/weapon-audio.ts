@@ -1,4 +1,5 @@
 import { WEAPON_OUTPUT_SCALE, createOutputPeakGuard } from "./audio-mix";
+import { acquireSharedAudioContext, releaseSharedAudioContext } from "./shared-audio-context";
 
 /**
  * VANGUARD OPS – recorded CC0 firearm reports plus procedural layers.
@@ -13,8 +14,8 @@ export type WeaponAcousticSpace = "outdoor" | "urban" | "indoor";
 
 /** Cheap map-level acoustic proxy. Position-specific interiors can be added later. */
 export function weaponAcousticSpace(mapId: string): WeaponAcousticSpace {
-  if (mapId === "bunker") return "indoor";
-  if (["compound", "terminal", "arena_neon", "floodgate", "shipyard"].includes(mapId)) return "urban";
+  if (mapId === "bunker" || mapId === "skybridge" || mapId === "orbital_nexus") return "indoor";
+  if (["terminal", "arena_neon", "floodgate", "shipyard", "emberhold"].includes(mapId)) return "urban";
   return "outdoor";
 }
 
@@ -174,6 +175,34 @@ const SPECIAL_PROFILES: Record<string, SoundProfile> = {
   },
 };
 
+/** Non-ballistic Wonders need an identifiable envelope even without a model in
+ * view. These use the existing bounded voice pool and spatial attenuation. */
+const wonderProfile = (bodyHz: number, endHz: number, seconds: number,
+  noiseHz = 1200, bodyType: OscillatorType = "sine"): SoundProfile => ({
+  bodyHz, bodyEndHz: endHz, bodySeconds: seconds, noiseHz, noiseQ: 1.3,
+  noiseSeconds: seconds * .7, bodyLevel: .48, noiseLevel: .28,
+  bodyType, filter: "bandpass",
+});
+const WONDER_PROFILES: Record<string, SoundProfile> = {
+  wonder_singularity: wonderProfile(210, 28, .42),
+  wonder_corrosion: wonderProfile(430, 75, .24, 850, "triangle"),
+  wonder_deadlock: wonderProfile(920, 390, .095, 4200, "square"),
+  wonder_stormweaver: wonderProfile(1900, 180, .18, 6000, "sawtooth"),
+  wonder_bogfather: wonderProfile(180, 52, .30, 580, "triangle"),
+  wonder_cluster: wonderProfile(98, 32, .26, 1550, "triangle"),
+  wonder_phasebreaker: wonderProfile(2400, 130, .28, 4900, "sawtooth"),
+  wonder_chrono: wonderProfile(660, 1320, .25, 2400),
+  wonder_seismic: wonderProfile(85, 24, .38, 750, "triangle"),
+  wonder_phantom: wonderProfile(1240, 620, .12, 3200),
+  wonder_whiteout: wonderProfile(740, 280, .19, 7100, "triangle"),
+  wonder_ripper: wonderProfile(540, 160, .22, 2800, "sawtooth"),
+  wonder_juggernaut: wonderProfile(220, 440, .32, 1100, "square"),
+  wonder_harbinger: wonderProfile(1450, 1050, .085, 5100, "square"),
+};
+export function resolveWeaponSoundProfile(category: WeaponSoundCategory, weaponId?: string): Readonly<SoundProfile> {
+  return SPECIAL_PROFILES[weaponId ?? ""] ?? WONDER_PROFILES[weaponId ?? ""] ?? PROFILES[category];
+}
+
 
 /**
  * An unsuppressed gun needs a separate, very fast broadband muzzle crack and
@@ -239,7 +268,11 @@ export function resolveShotAcoustics(
   category: WeaponSoundCategory,
   options: { weaponId?: string; suppressed?: boolean; distance?: number; volume?: number; aiming?: boolean; environment?: WeaponAcousticSpace } = {},
 ) {
-  const impact = SPECIAL_IMPACTS[options.weaponId ?? ""] ?? IMPACTS[category];
+  const wonderProfile = WONDER_PROFILES[options.weaponId ?? ""];
+  const impact = SPECIAL_IMPACTS[options.weaponId ?? ""] ?? (wonderProfile ? {
+    crackHz: wonderProfile.noiseHz, crackSeconds: .012, crackLevel: .16,
+    punchHz: Math.min(130, wonderProfile.bodyEndHz), punchSeconds: .06, punchLevel: .18,
+  } : IMPACTS[category]);
   const blast = options.weaponId === "shotgun_combat" ? MAULER_BLAST
     : category === "shotgun" && !options.weaponId?.startsWith("wonder_") ? SHOTGUN_BLAST : null;
   const suppressed = !!options.suppressed && category !== "melee";
@@ -396,7 +429,9 @@ export class WeaponAudio {
     if (this.disposed || typeof window === "undefined") return;
     if (!this.ctx) {
       try {
-        this.ctx = new AudioContext();
+        const ctx = acquireSharedAudioContext();
+        if (!ctx) return;
+        this.ctx = ctx;
         const compressor = this.ctx.createDynamicsCompressor();
         // Let the first 8 ms of the muzzle snap through before controlling
         // the louder blast/tail. Fast 1.5 ms compression erased the impact.
@@ -465,7 +500,7 @@ export class WeaponAudio {
       if (at - this.lastFlameHissAt < .43) return;
       this.lastFlameHissAt = at;
     }
-    const profile = SPECIAL_PROFILES[options.weaponId ?? ""] ?? PROFILES[category];
+    const profile = resolveWeaponSoundProfile(category, options.weaponId);
     if (!profile) return;
 
     if (ctx.state === "closed") return;
@@ -598,6 +633,62 @@ export class WeaponAudio {
       blast.stop(now + acoustics.blastSeconds + .006);
     }
 
+    // Supersonic ballistic crack for high-velocity rifles/magnums when unsuppressed.
+    const isSupersonic = !suppressed && !isFlame && (
+      category === "assault" || category === "dmr" || category === "sniper" ||
+      category === "lmg" || options.weaponId === "pistol_magnum"
+    );
+    if (isSupersonic) {
+      const crack = ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const crackFilter = ctx.createBiquadFilter();
+      crackFilter.type = "highpass";
+      crackFilter.frequency.value = 3400 * pitch;
+      crackFilter.Q.value = 0.7;
+      const crackGain = ctx.createGain();
+      shape(crackGain, level * 0.42, 0.0004, 0.011);
+      crack.connect(crackFilter).connect(crackGain).connect(destination);
+      track(crack, [crack, crackFilter, crackGain]);
+      crack.start(now, Math.random() * 0.05);
+      crack.stop(now + 0.014);
+    }
+
+    // Mechanical bolt/receiver clack for conventional firearms.
+    const isFirearm = category !== "melee" && category !== "launcher" && !options.weaponId?.startsWith("wonder_");
+    if (isFirearm) {
+      const mechDelay = 0.018 + Math.random() * 0.008;
+      const mech = ctx.createBufferSource();
+      mech.buffer = this.noiseBuffer;
+      const mechFilter = ctx.createBiquadFilter();
+      mechFilter.type = "bandpass";
+      mechFilter.frequency.value = 2500 * pitch;
+      mechFilter.Q.value = 3.2;
+      const mechGain = ctx.createGain();
+      mechGain.gain.setValueAtTime(0.0001, now + mechDelay);
+      mechGain.gain.exponentialRampToValueAtTime(Math.max(0.001, level * 0.16), now + mechDelay + 0.002);
+      mechGain.gain.exponentialRampToValueAtTime(0.0001, now + mechDelay + 0.016);
+      mech.connect(mechFilter).connect(mechGain).connect(destination);
+      track(mech, [mech, mechFilter, mechGain]);
+      mech.start(now + mechDelay, Math.random() * 0.04);
+      mech.stop(now + mechDelay + 0.018);
+    }
+
+    // Brass shell casing clink for local player's cased firearms.
+    if (isFirearm && options.distance === undefined && category !== "shotgun") {
+      const clinkDelay = 0.21 + Math.random() * 0.14;
+      const clinkOsc = ctx.createOscillator();
+      clinkOsc.type = "sine";
+      clinkOsc.frequency.value = 3900 + Math.random() * 1400;
+      const clinkGain = ctx.createGain();
+      clinkGain.gain.setValueAtTime(0.0001, now + clinkDelay);
+      clinkGain.gain.exponentialRampToValueAtTime(Math.max(0.001, level * 0.045), now + clinkDelay + 0.003);
+      clinkGain.gain.exponentialRampToValueAtTime(0.0001, now + clinkDelay + 0.048);
+      clinkOsc.connect(clinkGain).connect(destination);
+      track(clinkOsc, [clinkOsc, clinkGain]);
+      clinkOsc.start(now + clinkDelay);
+      clinkOsc.stop(now + clinkDelay + 0.052);
+    }
+
     // Dry muzzle crack: broadband 1.2–9k transient lasting only 10–40ms.
     // This is intentionally absent from a genuinely suppressed shot.
     if (!isFlame && acoustics.crackLevel > .02) {
@@ -727,11 +818,14 @@ export class WeaponAudio {
 
   dispose(): void {
     this.disposed = true;
-    if (this.ctx) void this.ctx.close().catch(() => {});
+    const ctx = this.ctx;
+    try { this.output?.disconnect(); } catch {}
+    try { this.feedbackOutput?.disconnect(); } catch {}
     this.ctx = null;
     this.output = null;
     this.feedbackOutput = null;
     this.noiseBuffer = null;
     this.recordings = {};
+    releaseSharedAudioContext(ctx);
   }
 }

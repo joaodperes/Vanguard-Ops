@@ -60,10 +60,10 @@ export const STANDARD_BOT_PERKS: readonly PerkId[] = PERKS
   .filter(id => id !== "battle_hardened");
 
 export const BOT_ARCHETYPE_PERKS: Record<BotArchetype, readonly PerkId[]> = {
-  rusher: ["lightweight", "athlete", "quickdraw", "silent_steps", "field_loader", "scavenger", "tactician", "wonder_weapon"],
-  rifleman: ["field_loader", "quickdraw", "steady", "scavenger", "recon_visor", "well_prepared", "tactician", "wonder_weapon"],
+  rusher: ["lightweight", "athlete", "quickdraw", "silent_steps", "flak_vest", "field_loader", "scavenger", "tactician", "wonder_weapon"],
+  rifleman: ["field_loader", "quickdraw", "steady", "flak_vest", "scavenger", "recon_visor", "well_prepared", "tactician", "wonder_weapon"],
   marksman: ["steady", "recon_visor", "quickdraw", "scavenger", "silent_steps", "well_prepared", "wonder_weapon"],
-  support: ["field_loader", "steady", "scavenger", "explonando", "well_prepared", "tactician", "wonder_weapon"],
+  support: ["field_loader", "steady", "flak_vest", "scavenger", "explonando", "well_prepared", "tactician", "wonder_weapon"],
 };
 
 // Preferences inform combat identity; the shared attachment compatibility
@@ -129,16 +129,16 @@ export function botAttachmentsForMode(
 /** A switched primary, forced tier or temporary Wonder cannot inherit
  * stat bonuses from an unrelated gun. */
 export function botActiveAttachments(
-  primaryId: string, activeId: string, primary: BotAttachmentMap,
-  secondaryId?: string, secondary?: BotAttachmentMap,
+  primaryId: string, activeId: string, primary?: BotAttachmentMap | null,
+  secondaryId?: string, secondary?: BotAttachmentMap | null,
 ): BotAttachmentMap {
-  if (activeId === primaryId) return primary;
+  if (activeId === primaryId) return primary ?? emptyBotAttachments();
   if (secondaryId && activeId === secondaryId) return secondary ?? emptyBotAttachments();
   return emptyBotAttachments();
 }
 
-export const botMagazineCapacity = (weaponId: string, attachments: BotAttachmentMap): number =>
-  computeEffectiveStats(weaponById(weaponId), attachments).magSize;
+export const botMagazineCapacity = (weaponId: string, attachments?: BotAttachmentMap | null): number =>
+  computeEffectiveStats(weaponById(weaponId), attachments ?? emptyBotAttachments()).magSize;
 
 const pick = <T>(values: readonly T[], random: () => number): T =>
   values[Math.max(0, Math.min(values.length - 1, Math.floor(random() * values.length)))];

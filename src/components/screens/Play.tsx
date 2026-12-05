@@ -1,10 +1,12 @@
 "use client";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { createElement, useEffect, useRef, useState, useCallback } from "react";
 import { io as ioClient, type Socket } from "socket.io-client";
 import { useGame } from "@/lib/game-store";
 import { waitForAttachmentSaves } from "@/lib/attachment-save-queue";
-import { displayLabel, displayMapLabel, weaponCategoryLabel } from "@/lib/display-labels";
+import { displayLabel, displayMapLabel, weaponCategoryLabel, contentLabel } from "@/lib/display-labels";
+import { TEAM_IDENTITIES } from "@/lib/team-identity";
 import { resolveGameServerConnection } from "@/lib/game-network";
+import { formatPlantTimer } from "@/lib/scoreboard-rules";
 import { MAP_FOOTPRINT, type MapPace } from "@/lib/map-footprint";
 import { MAP_BLUEPRINTS } from "@/lib/map-blueprints";
 import {
@@ -12,6 +14,7 @@ import {
 } from "@/lib/game-data";
 import {
   MAP_LIST, getMap, recommendedTeamSize, teamSizesForMap, roomCapacity, mapAllowedForMode, resolveRoomSelection,
+  KC_TAG_LIFETIME_OPTIONS_MS, KC_TAG_LIFETIME_INFINITE_MS,
   type MapId, type GameMode, type TeamSize, type RoomSummary, type CreateRoomConfig,
   type S2C, type C2S, type BotDifficulty,
 } from "@/lib/game-protocol";
@@ -19,7 +22,7 @@ import {
   ArrowLeft, Swords, Users, Shield, Skull, Bot, Lock, KeyRound, Plus, ListVideo,
   RefreshCw, Map as MapIcon, ChevronRight,
   Zap, Crosshair, UserCircle, DoorOpen, Globe, Wifi, WifiOff, Radio, Check, Gauge, Loader2,
-  Target, Clock, Trophy, AlertTriangle,
+  Target, Clock, Trophy, AlertTriangle, Sun, Moon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +69,7 @@ function useLobby(active: boolean) {
     const sock = ioClient(socketUrl, {
       path: socketPath,
       transports: ["polling", "websocket"],
+      withCredentials: true,
       reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1200, timeout: 8000,
     });
     socketRef.current = sock;
@@ -104,7 +108,18 @@ function useLobby(active: boolean) {
 // ============================================================================
 export function Play() {
   const { profile, playerKey, setScreen, roomConfig, setRoomConfig, setRoomConnect, setPlayConfig } = useGame();
-  const [tab, setTab] = useState<"create" | "browse">("create");
+  const [tab, setTab] = useState<"create" | "browse">(() => {
+    if (typeof window === "undefined") return "create";
+    const params = new URLSearchParams(window.location.search);
+    return params.has("room") || params.get("browse") === "1" ? "browse" : "create";
+  });
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("browse") === "1") {
+      url.searchParams.delete("browse");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  }, []);
   const [mapPaceFilter, setMapPaceFilter] = useState<"all" | MapPace>("all");
   const lobby = useLobby(tab === "browse");
   const [survivalProgress,setSurvivalProgress]=useState<SurvivalProgress>(ZERO_SURVIVAL_PROGRESS);
@@ -151,6 +166,15 @@ export function Play() {
   }, []);
 
   const launchInProgress = useRef(false);
+  const appliedDefaultDifficultyFor = useRef<string | null>(null);
+  // Apply the profile preference once when this player's room-creation screen
+  // opens. Later manual selections remain untouched while the screen is open.
+  useEffect(() => {
+    if (!profile || profile.playerKey !== playerKey || appliedDefaultDifficultyFor.current === playerKey) return;
+    appliedDefaultDifficultyFor.current = playerKey;
+    setRoomConfig({ botDifficulty: profile.defaultBotDifficulty ?? "normal" });
+  }, [profile, playerKey, setRoomConfig]);
+
   // Read the actual persisted loadout AFTER pending Armory edits complete.
   // This protects every weapon and both offline/online match launch paths from
   // using a stale React profile while a sight/attachment removal is saving.
@@ -179,8 +203,8 @@ export function Play() {
   // ---- Create Room: launch the match via the engine ----
   const handleCreate = async () => {
     const mode = roomConfig.mode;
-    if (mode === "ctf" && roomConfig.scoreLimit === 0 && roomConfig.timeLimit === 0) {
-      toast.error("Capture the Flag requires a capture target or a time limit.");
+    if ((mode === "ctf" || mode === "hardpoint") && roomConfig.scoreLimit === 0 && roomConfig.timeLimit === 0) {
+      toast.error(mode === "ctf" ? "Capture the Flag requires a capture target or a time limit." : "Hardpoint requires a capture score target or a time limit.");
       return;
     }
     const { mapId: selectedMap, teamSize } = resolveRoomSelection(mode, roomConfig.mapId, roomConfig.teamSize);
@@ -197,6 +221,7 @@ export function Play() {
     const config: CreateRoomConfig = {
       mode,
       mapId: selectedMap,
+      timeOfDay: roomConfig.timeOfDay,
       teamSize,
       fillWithBots: mode === "survival" ? false : roomConfig.fillWithBots,
       password: roomConfig.password.trim() ? roomConfig.password.trim() : null,
@@ -207,17 +232,21 @@ export function Play() {
       survivalPlayers: roomConfig.survivalPlayers,
       survivalTier: mode === "survival" ? roomConfig.survivalTier : undefined,
       // Round 19i: Pass custom limits for FFA/TDM.
-      scoreLimit: (mode === "ffa" || mode === "tdm" || mode === "killconfirmed" || mode === "ctf") ? roomConfig.scoreLimit : undefined,
-      timeLimit: (mode === "ffa" || mode === "tdm" || mode === "killconfirmed" || mode === "ctf") ? roomConfig.timeLimit : undefined,
+      scoreLimit: (mode === "ffa" || mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "frontier" || mode === "hardpoint") ? roomConfig.scoreLimit : undefined,
+      timeLimit: (mode === "ffa" || mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "frontier" || mode === "hardpoint") ? roomConfig.timeLimit : undefined,
       tagLifetimeMs: mode === "killconfirmed" ? roomConfig.tagLifetimeMs : undefined,
       ctfFlagResetMs: mode === "ctf" ? roomConfig.ctfFlagResetMs : undefined,
-      denialScoreEnabled: mode === "killconfirmed" ? roomConfig.denialScoreEnabled : undefined,
+      denialScoreEnabled: mode === "killconfirmed" ? roomConfig.denialScoreEnabled : undefined, 
+      searchDestroyRoundTimeSeconds: mode === "searchdestroy" ? roomConfig.searchDestroyRoundTimeSeconds : undefined,
+      searchDestroyRoundsToWin: mode === "searchdestroy" ? roomConfig.searchDestroyRoundsToWin : undefined,
     };
     if (!(await prepareMatchLoadout())) return;
     setRoomConnect({ kind: "create", config, roomName: config.roomName || `${profile?.name ?? "Host"}'s Room` });
     setPlayConfig({
+      operationId:undefined,
       mode,
       mapId: selectedMap,
+      timeOfDay: roomConfig.timeOfDay,
       online: true,
       botCount: config.fillWithBots ? Math.max(0, cap - 1) : 0,
       scoreLimit: cfg.defaultScoreLimit,
@@ -239,12 +268,14 @@ export function Play() {
     setPlayConfig({
       mode: room.mode,
       mapId: room.mapId,
+      timeOfDay: room.timeOfDay,
       online: true,
       botCount: 0,
       scoreLimit: cfg.defaultScoreLimit,
       timeLimit: cfg.defaultTimeLimit,
       botDifficulty: "normal",  // joiners inherit the room's difficulty (server-authoritative)
       survivalTier: room.survivalTier ?? "default",
+      operationId: room.operationId,
     });
     setScreen("playing");
     toast.success(`Joining "${room.name}"…`);
@@ -254,6 +285,7 @@ export function Play() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      {/* <button onClick={()=>setScreen("operations")} className="mx-auto mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-5 py-3 text-amber-200">Operations campaign · Solo / 2-player co-op →</button> */}
       {/* header */}
       <header className="border-b border-white/10 bg-black/40 backdrop-blur sticky top-14 z-30">
         <div className="max-w-[1680px] mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
@@ -313,38 +345,56 @@ export function Play() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
                 {/* Game mode */}
                 <Section className="h-full" icon={<Swords className="w-4 h-4 text-amber-400" />} title="Game Mode" hint="Choose the match type">
+                  <p className="text-xs text-white/50 mb-3">Choose a mode, then create a room with your preferred settings or browse active rooms.</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {(["ffa", "tdm", "killconfirmed", "ctf", "survival", "gungame"] as GameMode[]).map((m) => (
-                      <ModePickCard key={m} mode={m} selected={roomConfig.mode === m} onSelect={(mode) => setRoomConfig({ mode, mapId: mapAllowedForMode(mode,roomConfig.mapId)?roomConfig.mapId:mode==="ctf"?"forest_warfare":"compound", scoreLimit: MATCH_MODES[mode].defaultScoreLimit, timeLimit: MATCH_MODES[mode].defaultTimeLimit * 60 })} />
+                    {(["ffa", "tdm", "killconfirmed", "ctf", "survival", "gungame", "searchdestroy", "hardpoint", "frontier"] as GameMode[]).map((m) => (
+                      <ModePickCard key={m} mode={m} selected={roomConfig.mode === m} onSelect={(mode) => setRoomConfig({ mode, fillWithBots: roomConfig.fillWithBots, mapId: mapAllowedForMode(mode,roomConfig.mapId)?roomConfig.mapId:mode==="ctf"?"forest_warfare":mode==="searchdestroy"||mode==="hardpoint"||mode==="frontier"?"dustwater":"compound", scoreLimit: MATCH_MODES[mode].defaultScoreLimit, timeLimit: MATCH_MODES[mode].defaultTimeLimit * 60, searchDestroyRoundTimeSeconds: 120, searchDestroyRoundsToWin: 6 })} />
                     ))}
                   </div>
+
                 </Section>
-                {(roomConfig.mode === "ffa" || roomConfig.mode === "tdm" || roomConfig.mode === "killconfirmed" || roomConfig.mode === "ctf") && (
+                {(roomConfig.mode === "ffa" || roomConfig.mode === "tdm" || roomConfig.mode === "killconfirmed" || roomConfig.mode === "ctf" || roomConfig.mode === "frontier" || roomConfig.mode === "hardpoint" || roomConfig.mode === "searchdestroy") && (
                   <div className="relative min-h-0">
-                    <Section className="lg:absolute lg:inset-0 lg:overflow-y-auto" icon={<Target className="w-4 h-4 text-rose-400" />} title="Match Limits" hint={roomConfig.mode === "killconfirmed" ? "Choose tag and time limits" : "Set the score target and/or time limit (at least one required)"}>
-                    <div className={roomConfig.mode === "killconfirmed" ? "grid grid-cols-1 sm:grid-cols-2 gap-2 items-start" : "grid grid-cols-1 sm:grid-cols-2 gap-3 items-start"}>
-                      <div className={roomConfig.mode === "killconfirmed" ? "min-w-0 rounded-xl border border-white/5 bg-black/20 p-2" : "min-w-0 rounded-xl border border-white/5 bg-black/20 p-3"}>
-                        <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Trophy className="w-3 h-3" /> {roomConfig.mode === "ctf" ? "Flag Captures to Win" : roomConfig.mode === "killconfirmed" ? "Confirmed Tags Target" : "Kill Target"}</Label>
+                    <Section className="h-full" icon={<Target className="w-4 h-4 text-rose-400" />} title="Match Limits" hint={roomConfig.mode === "searchdestroy" ? "Configure match time and round wins" : roomConfig.mode === "killconfirmed" ? "Choose tag and time limits" : "Set the score target and/or time limit (at least one required)"}>
+                    <div className={roomConfig.mode === "ctf" ? "grid grid-cols-1 sm:grid-cols-2 gap-3 items-start" : "grid grid-cols-1 gap-3 items-start"}>
+                      {roomConfig.mode !== "searchdestroy" && <>
+                      <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
+                        <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Trophy className="w-3 h-3" /> {roomConfig.mode === "ctf" ? "Flag Captures to Win" : roomConfig.mode === "hardpoint" ? "Capture Score Target" : roomConfig.mode === "killconfirmed" ? "Confirmed Tags Target" : "Kill Target"}</Label>
                         <div className="flex flex-wrap gap-1.5">
-                          {(roomConfig.mode === "ctf" ? [0, 1, 2, 3, 5, 7] : roomConfig.mode === "killconfirmed" ? [0, 15, 30, 40, 50, 75, 100] : [0, 15, 25, 30, 40, 50, 60, 75, 100]).map((s) => (
+                          {(roomConfig.mode === "ctf" ? [0, 1, 2, 3, 5, 7] : roomConfig.mode === "hardpoint" ? [0, 100, 150, 200, 250, 300] : roomConfig.mode === "killconfirmed" ? [0, 15, 30, 40, 50, 75, 100] : [0, 15, 25, 30, 40, 50, 60, 75, 100]).map((s) => (
                             <button key={s} onClick={() => setRoomConfig({ scoreLimit: s, ...(roomConfig.mode === "ctf" && s === 0 && roomConfig.timeLimit === 0 ? { timeLimit: 600 } : {}) })}
-                              className={`${roomConfig.mode === "killconfirmed" ? "px-2 py-1" : "px-2.5 py-1.5"} rounded-lg text-xs font-bold transition-colors ${roomConfig.scoreLimit === s ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${roomConfig.scoreLimit === s ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
                               {s === 0 ? "No limit" : s}
                             </button>
                           ))}
                         </div>
                       </div>
-                      <div className={roomConfig.mode === "killconfirmed" ? "min-w-0 rounded-xl border border-white/5 bg-black/20 p-2" : "min-w-0 rounded-xl border border-white/5 bg-black/20 p-3"}>
+                      <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
                         <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Clock className="w-3 h-3" /> Time Limit</Label>
                         <div className="flex flex-wrap gap-1.5">
                           {(roomConfig.mode === "killconfirmed" ? [0, 300, 600, 900, 1200] : [0, 180, 300, 360, 480, 600, 900]).map((t) => (
                             <button key={t} onClick={() => setRoomConfig({ timeLimit: t, ...(roomConfig.mode === "ctf" && t === 0 && roomConfig.scoreLimit === 0 ? { scoreLimit: 3 } : {}) })}
-                              className={`${roomConfig.mode === "killconfirmed" ? "px-2 py-1" : "px-2.5 py-1.5"} rounded-lg text-xs font-bold transition-colors ${roomConfig.timeLimit === t ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${roomConfig.timeLimit === t ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
                               {t === 0 ? "No limit" : `${t / 60}m`}
                             </button>
                           ))}
                         </div>
                       </div>
+                      </>}
+                      {roomConfig.mode === "searchdestroy" && (
+                        <> 
+                          <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
+                            <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Clock className="w-3 h-3" /> Plant Timer</Label>
+                            <div className="flex flex-wrap gap-1.5">{[60,90,120,150,180,240,300].map(seconds=><button key={seconds} type="button" aria-pressed={roomConfig.searchDestroyRoundTimeSeconds===seconds} onClick={()=>setRoomConfig({searchDestroyRoundTimeSeconds:seconds})} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${roomConfig.searchDestroyRoundTimeSeconds===seconds?"bg-cyan-500/20 text-cyan-300 border border-cyan-500/40":"bg-zinc-900/50 text-white/50 border border-white/10"}`}>{formatPlantTimer(seconds)}</button>)}</div>
+                            <p className="text-white/35 text-[11px] mt-1.5">Attackers must plant before this timer expires.</p>
+                          </div>
+                          <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
+                            <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Trophy className="w-3 h-3" /> Round Wins</Label>
+                            <div className="flex flex-wrap gap-1.5">{[3,4,5,6,7,8].map(wins=><button key={wins} type="button" aria-pressed={roomConfig.searchDestroyRoundsToWin===wins} onClick={()=>setRoomConfig({searchDestroyRoundsToWin:wins})} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${roomConfig.searchDestroyRoundsToWin===wins?"bg-rose-500/20 text-rose-300 border border-rose-500/40":"bg-zinc-900/50 text-white/50 border border-white/10"}`}>{wins}</button>)}</div>
+                            <p className="text-white/35 text-[11px] mt-1.5">Teams switch sides halfway; the match ends at the selected wins.</p>
+                          </div>
+                        </>
+                      )}
                       {roomConfig.mode === "ctf" && (
                         <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
                           <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Clock className="w-3 h-3" /> Dropped Flag Reset</Label>
@@ -360,27 +410,27 @@ export function Play() {
                         </div>
                       )}
                       {roomConfig.mode === "killconfirmed" && (
-                        <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-2">
+                        <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
                           <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Clock className="w-3 h-3" /> Tag Lifetime</Label>
                           <div className="flex flex-wrap gap-1.5">
-                            {[10000, 15000, 25000, 30000, 45000].map((ms) => (
+                            {KC_TAG_LIFETIME_OPTIONS_MS.map((ms) => (
                               <button key={ms} type="button" onClick={() => setRoomConfig({ tagLifetimeMs: ms })}
-                                className={`px-2 py-1 rounded-lg text-xs font-bold transition-colors ${roomConfig.tagLifetimeMs === ms ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
-                                {ms / 1000}s
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${roomConfig.tagLifetimeMs === ms ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
+                                {ms === KC_TAG_LIFETIME_INFINITE_MS ? "Infinite" : `${ms / 1000}s`}
                               </button>
                             ))}
                           </div>
-                          <p className="text-white/35 text-[11px] leading-snug mt-2">Unclaimed dogtags expire after this time.</p>
+                          <p className="text-white/35 text-[11px] leading-snug mt-2">{roomConfig.tagLifetimeMs === KC_TAG_LIFETIME_INFINITE_MS ? "Unclaimed dogtags stay until collected." : "Unclaimed dogtags expire after this time."}</p>
                         </div>
                       )}
                       {roomConfig.mode === "killconfirmed" && (
-                        <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-2">
+                        <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
                           <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Shield className="w-3 h-3" /> Denial Scoring</Label>
                           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Denial Scoring">
                             {([{ enabled: false, label: "Off" }, { enabled: true, label: "+1 Point" }] as const).map((option) => (
                               <button key={option.label} type="button" aria-pressed={roomConfig.denialScoreEnabled === option.enabled}
                                 onClick={() => setRoomConfig({ denialScoreEnabled: option.enabled })}
-                                className={`px-2 py-1 rounded-lg text-xs font-bold transition-colors ${roomConfig.denialScoreEnabled === option.enabled ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${roomConfig.denialScoreEnabled === option.enabled ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
                                 {option.label}
                               </button>
                             ))}
@@ -389,7 +439,7 @@ export function Play() {
                         </div>
                       )}
                       {(roomConfig.scoreLimit === 0 && roomConfig.timeLimit === 0) && (
-                        <div className="sm:col-span-2 text-rose-400 text-xs font-semibold flex items-center gap-1.5">
+                        <div className={`${roomConfig.mode === "ctf" ? "sm:col-span-2 " : ""}text-rose-400 text-xs font-semibold flex items-center gap-1.5`}>
                           <AlertTriangle className="w-3 h-3" /> At least one limit must be set for the match to end.
                         </div>
                       )}
@@ -399,7 +449,8 @@ export function Play() {
                 )}
                 {roomConfig.mode === "survival" && (
                   <div className="relative min-h-0">
-                    <Section className="lg:absolute lg:inset-0 lg:overflow-y-auto" icon={<Skull className="w-4 h-4 text-amber-400" />} title="Survival Difficulty" hint="Unlock tougher endless modes by clearing the preceding milestone">
+                    <Section className="lg:absolute lg:inset-0 lg:overflow-y-auto" icon={<Skull className="w-4 h-4 text-amber-400" />} title="Survival Difficulty" > 
+                    {/* hint="Unlock tougher endless modes by clearing the preceding milestone"> */}
                     <div className="grid sm:grid-cols-2 gap-3">
                       {SURVIVAL_TIERS.map(tier=>{
                         const info=SURVIVAL_TIER_INFO[tier];
@@ -424,55 +475,104 @@ export function Play() {
                 )}
                 {roomConfig.mode === "gungame" && (
                   <div className="relative min-h-0">
-                    <div className="lg:absolute lg:inset-0 lg:overflow-y-auto rounded-2xl border border-purple-500/20 bg-purple-500/5 p-5 space-y-4">
-                    <div>
-                      <div className="text-white font-semibold text-sm mb-1">Gun Game weapon pool</div>
-                      <p className="text-white/40 text-xs mb-2">30 tiers per cycle. The last tier of each cycle is melee; the final melee kill wins.</p>
-                      <div className="flex flex-wrap gap-2">
-                        {([ {id:"all",label:"All Weapons"},{id:"cqc",label:"Close Quarters"},{id:"long_range",label:"Long Range"}] as const).map(o => (
-                          <button type="button" key={o.id} onClick={() => setRoomConfig({gungamePreset:o.id})}
-                            className={`px-3 py-2 rounded-lg border text-xs font-semibold ${roomConfig.gungamePreset === o.id ? "bg-purple-500/20 border-purple-400/60 text-purple-200" : "bg-black/20 border-white/10 text-white/50 hover:text-white"}`}>
-                            {o.label}
-                          </button>
-                        ))}
+                    <Section
+                      className="h-full lg:absolute lg:inset-0 lg:overflow-y-auto"
+                      icon={<Target className="w-4 h-4 text-purple-400" />}
+                      title="Match Limits"
+                      hint="Configure the weapon pool and match length"
+                    >
+                      <div className="space-y-4">
+                        <div>
+                          <div className="text-white font-semibold text-sm mb-1">Weapon Pool</div>
+                          <div className="rounded-xl border border-white/5 bg-black/20 p-3">
+                            <div className="flex flex-wrap gap-2">
+                              {([
+                                {id:"all",label:"All Weapons"},
+                                {id:"cqc",label:"Close Quarters"},
+                                {id:"long_range",label:"Long Range"},
+                                {id:"assault",label:"AR Only"},
+                                {id:"smg",label:"SMG Only"},
+                                {id:"shotgun",label:"Shotgun Only"},
+                                {id:"dmr",label:"DMR Only"},
+                                {id:"sniper",label:"Sniper Only"},
+                                {id:"lmg",label:"LMG Only"},
+                              ] as const).map(o => (
+                                <button type="button" key={o.id} onClick={() => setRoomConfig({gungamePreset:o.id})}
+                                  aria-pressed={roomConfig.gungamePreset === o.id}
+                                  className={`px-3 py-2 rounded-lg border text-xs font-semibold ${roomConfig.gungamePreset === o.id ? "bg-purple-500/20 border-purple-400/60 text-purple-200" : "bg-black/20 border-white/10 text-white/50 hover:text-white"}`}>
+                                  {o.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-white font-semibold text-sm mb-2">Weapon List Multiplier</div>
+                          <div className="rounded-xl border border-white/5 bg-black/20 p-3">
+                            <div className="flex flex-wrap gap-2">
+                              {([1,2,3,4,5] as const).map(n => (
+                                <button type="button" key={n} onClick={() => setRoomConfig({gungameMultiplier:n})}
+                                  className={`min-w-11 px-3 py-2 rounded-lg border text-xs font-bold ${roomConfig.gungameMultiplier === n ? "bg-purple-500/20 border-purple-400/60 text-purple-200" : "bg-black/20 border-white/10 text-white/50 hover:text-white"}`}>
+                                  {n}×
+                                </button>
+                              ))}
+                            </div>
+                            <p className="text-white/40 text-xs mt-2">{30 * roomConfig.gungameMultiplier} weapon tiers total; default is 1× (30 tiers).</p>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <div>
-                      <div className="text-white font-semibold text-sm mb-2">Weapon list multiplier</div>
-                      <div className="flex flex-wrap gap-2">
-                        {([1,2,3,4,5] as const).map(n => (
-                          <button type="button" key={n} onClick={() => setRoomConfig({gungameMultiplier:n})}
-                            className={`min-w-11 px-3 py-2 rounded-lg border text-xs font-bold ${roomConfig.gungameMultiplier === n ? "bg-purple-500/20 border-purple-400/60 text-purple-200" : "bg-black/20 border-white/10 text-white/50 hover:text-white"}`}>
-                            {n}×
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-white/40 text-xs mt-2">{30 * roomConfig.gungameMultiplier} weapon tiers total; default is 1× (30 tiers).</p>
-                    </div>
-                    </div>
+                    </Section>
                   </div>
                 )}
               </div>
               {/* Map selection spans alongside team size and bot fill. */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
                 {/* Map choice */}
-                <Section icon={<MapIcon className="w-4 h-4 text-cyan-400" />} title="Map Choice" hint="Choose the combat pace and map footprint">
-                  <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filter maps by size and combat pace">
-                    {([
-                      ["all", "All sizes"], ["compact", "Compact · intense"],
-                      ["balanced", "Balanced"], ["tactical", "Tactical · spacious"],
-                    ] as const).map(([value, label]) => (
+                <Section icon={<MapIcon className="w-4 h-4 text-cyan-400" />} title="Map Choice">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Filter maps by size and combat pace">
+                      {([
+                        ["all", "All sizes"], ["compact", "Compact"],
+                        ["balanced", "Balanced"], ["tactical", "Tactical"],
+                      ] as const).map(([value, label]) => (
+                        <button
+                          key={value} type="button"
+                          aria-pressed={mapPaceFilter === value}
+                          onClick={() => setMapPaceFilter(value)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            mapPaceFilter === value
+                              ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                              : "border-white/10 bg-black/30 text-white/55 hover:border-white/30"
+                          }`}
+                        >{label}</button>
+                      ))}
+                    </div>
+                    <div className="inline-flex items-center rounded-lg border border-white/10 bg-black/40 p-0.5" role="group" aria-label="Time of day">
                       <button
-                        key={value} type="button"
-                        aria-pressed={mapPaceFilter === value}
-                        onClick={() => setMapPaceFilter(value)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          mapPaceFilter === value
-                            ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
-                            : "border-white/10 bg-black/30 text-white/55 hover:border-white/30"
+                        type="button"
+                        aria-pressed={roomConfig.timeOfDay === "day"}
+                        onClick={() => setRoomConfig({ timeOfDay: "day" })}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          roomConfig.timeOfDay === "day"
+                            ? "bg-amber-400/20 text-amber-200 border border-amber-400/40"
+                            : "text-white/50 hover:text-white/80 border border-transparent"
                         }`}
-                      >{label}</button>
-                    ))}
+                      >
+                        <Sun className="w-3.5 h-3.5" /> Day
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={roomConfig.timeOfDay === "night"}
+                        onClick={() => setRoomConfig({ timeOfDay: "night" })}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          roomConfig.timeOfDay === "night"
+                            ? "bg-cyan-400/20 text-cyan-200 border border-cyan-400/40"
+                            : "text-white/50 hover:text-white/80 border border-transparent"
+                        }`}
+                      >
+                        <Moon className="w-3.5 h-3.5" /> Night
+                      </button>
+                    </div>
                   </div>
                   <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
                     {MAP_LIST.filter((m) => mapAllowedForMode(roomConfig.mode, m.id) && (roomConfig.mode === "ctf" || mapPaceFilter === "all" || (MAP_BLUEPRINTS.maps[m.id]?.pace ?? MAP_FOOTPRINT[m.id]?.pace ?? "balanced") === mapPaceFilter)).map((m) => {
@@ -502,10 +602,14 @@ export function Play() {
                                   </span>
                                 )}
                               </div>
-                              <p className="text-white/60 text-xs leading-relaxed whitespace-normal break-words mb-2">{m.description}</p>
                               <div className="mt-auto pt-2 flex flex-wrap items-center gap-2 text-[10px] text-white/40">
-                                <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/70 font-semibold capitalize">{(MAP_BLUEPRINTS.maps[m.id]?.pace ?? MAP_FOOTPRINT[m.id]?.pace ?? "balanced")}</span>
+                                {/* Size/pace lives in the filter above; the card
+                                    only carries the biome and the capacity. */}
                                 {m.biome && <span className="rounded px-1.5 py-0.5 font-semibold capitalize" style={{color:m.accentColor,background:`${m.accentColor}20`}}>{displayLabel(m.biome)}</span>}
+                                {/* Capacity follows the map: the largest legal
+                                    team size here is what this arena can hold.
+                                    This chip is the only player-count label the
+                                    grid carries — no suggested-size duplicates. */}
                                 {roomConfig.mode !== "survival" && <span className="rounded px-1.5 py-0.5 font-semibold text-amber-200 bg-amber-400/15">{roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)!*2} players` : `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)}v${teamSizesForMap(m.id,roomConfig.mode).at(-1)}`}</span>}
                               </div>
                             </div>
@@ -524,8 +628,8 @@ export function Play() {
                     roomConfig.mode === "ffa" || roomConfig.mode === "gungame"
                       ? "Total combatants in the match (no teams)"
                       : roomConfig.mode === "survival"
-                      ? "Play solo or as a duo; duo waves spawn 1.75× as many enemies"
-                      : "Players per team · red vs blue"
+                      ? "" //Play solo or as a duo; duo waves spawn 1.75× as many enemies
+                      : "Players per team · Alpha vs Bravo"
                   }
                 >
                   {roomConfig.mode === "survival" ? (
@@ -632,15 +736,16 @@ export function Play() {
                     <h4 className="text-white/60 font-semibold text-xs uppercase tracking-widest mb-3">Match at a Glance</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5">
 <SummaryRow label="Host" value={profile?.name ?? "Recruit"} />
-                    <SummaryRow label="Mode" value={MATCH_MODES[roomConfig.mode].label} accent={MATCH_MODES[roomConfig.mode].accentColor} />
-                    {roomConfig.mode === "killconfirmed" && <SummaryRow label="Tag Lifetime" value={`${roomConfig.tagLifetimeMs / 1000}s`} />}
+                    <SummaryRow label="Mode" value={contentLabel("mode", roomConfig.mode)} accent={MATCH_MODES[roomConfig.mode].accentColor} />
+                    {roomConfig.mode === "killconfirmed" && <SummaryRow label="Tag Lifetime" value={roomConfig.tagLifetimeMs === KC_TAG_LIFETIME_INFINITE_MS ? "Infinite" : `${roomConfig.tagLifetimeMs / 1000}s`} />}
                     {roomConfig.mode === "killconfirmed" && <SummaryRow label="Denial Scoring" value={roomConfig.denialScoreEnabled ? "+1 Point" : "Off"} />}
                     <SummaryRow
                       label={roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? "Slots" : roomConfig.mode === "survival" ? "Squad" : "Teams"}
                       value={roomConfig.mode === "survival" ? `${roomConfig.survivalPlayers} player${roomConfig.survivalPlayers === 2 ? "s" : ""}` : roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `${cap} players` : `${roomConfig.teamSize}v${roomConfig.teamSize}`}
                     />
                     {roomConfig.mode === "survival" && <SummaryRow label="Survival Tier" value={SURVIVAL_TIER_INFO[roomConfig.survivalTier].label} accent={SURVIVAL_TIER_INFO[roomConfig.survivalTier].color} />}
-                    <SummaryRow label="Map" value={displayMapLabel(MAP_LIST.find((m) => m.id === roomConfig.mapId)?.name ?? roomConfig.mapId)} accent={MAP_LIST.find((m) => m.id === roomConfig.mapId)?.accentColor} />
+                    <SummaryRow label="Map" value={contentLabel("map", roomConfig.mapId)} accent={MAP_LIST.find((m) => m.id === roomConfig.mapId)?.accentColor} />
+                    <SummaryRow label="Lighting" value={roomConfig.timeOfDay === "night" ? "Night" : "Day"} accent={roomConfig.timeOfDay === "night" ? "#38bdf8" : "#f59e0b"} />
                     <SummaryRow
                       label="Bots"
                       value={
@@ -659,7 +764,7 @@ export function Play() {
                     )}
                     {roomConfig.mode === "gungame" && (
                       <>
-                        <SummaryRow label="Weapon Pool" value={roomConfig.gungamePreset === "cqc" ? "Close Quarters" : roomConfig.gungamePreset === "long_range" ? "Long Range" : "All Weapons"} accent="#a855f7" />
+                        <SummaryRow label="Weapon Pool" value={({all:"All Weapons",cqc:"Close Quarters",long_range:"Long Range",assault:"AR Only",smg:"SMG Only",shotgun:"Shotgun Only",dmr:"DMR Only",sniper:"Sniper Only",lmg:"LMG Only"} as const)[roomConfig.gungamePreset]} accent="#a855f7" />
                         <SummaryRow label="Gun Game" value={`${30 * roomConfig.gungameMultiplier} tiers · ${roomConfig.gungameMultiplier} ${roomConfig.gungameMultiplier === 1 ? "cycle" : "cycles"}`} accent="#a855f7" />
                       </>
                     )}
@@ -740,6 +845,12 @@ function RoomBrowser({
   const [teamChoice, setTeamChoice] = useState<"red" | "blue" | "auto">("auto");
 
   const { rooms, status, refresh } = lobby;
+  const [inviteId, setInviteId] = useState(() => typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("room") : null);
+  const invitedRoom = rooms.find(r => r.id === inviteId);
+  const dismissInvite = () => {
+    const url = new URL(window.location.href); url.searchParams.delete("room");
+    window.history.replaceState(null, "", url); setInviteId(null);
+  };
 
   const submitJoin = (room: RoomSummary) => {
     const needsTeam = room.mode === "tdm" || room.mode === "killconfirmed" || room.mode === "ctf";
@@ -763,6 +874,11 @@ function RoomBrowser({
 
   return (
     <div>
+      {inviteId && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 mb-4 space-y-2" role="status">
+        <p className="text-sm text-amber-100">{invitedRoom ? `Room invitation: ${invitedRoom.name}` : status === "connecting" ? "Finding your invited room…" : "This invitation is unavailable: the room may be full, closed, or between rounds. Refresh to try again."}</p>
+        {invitedRoom && <Button onClick={() => { submitJoin(invitedRoom); dismissInvite(); }}>Join invited room</Button>}
+        <Button variant="ghost" onClick={dismissInvite}>Dismiss</Button>
+      </div>}
       {/* status bar */}
       <div className="flex items-center gap-3 mb-4">
         <div className="flex items-center gap-2 text-xs">
@@ -820,8 +936,8 @@ function RoomBrowser({
           {pending?.needsTeam && (
             <div className="grid grid-cols-3 gap-2">
               {([
-                { id: "red" as const, label: "Red Team", color: "#ef4444", desc: "Crimson squad" },
-                { id: "blue" as const, label: "Blue Team", color: "#06b6d4", desc: "Cyan squad" },
+                { id: "red" as const, label: TEAM_IDENTITIES.red.label, color: TEAM_IDENTITIES.red.hex, desc: "Alpha squad" },
+                { id: "blue" as const, label: TEAM_IDENTITIES.blue.label, color: TEAM_IDENTITIES.blue.hex, desc: "Bravo squad" },
                 { id: "auto" as const, label: "Auto", color: "#facc15", desc: "Balanced pick" },
               ]).map((t) => {
                 const sel = teamChoice === t.id;
@@ -876,9 +992,8 @@ function RoomBrowser({
 function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
   const cfg = MATCH_MODES[room.mode];
   const mapDef = MAP_LIST.find((m) => m.id === room.mapId);
-  const MapGlyph = getMapIcon(room.mapId);
   const full = room.humans >= room.capacity;
-  const Icon = room.mode === "ffa" ? Users : (room.mode === "tdm" || room.mode === "killconfirmed" || room.mode === "ctf") ? Shield : room.mode === "gungame" ? Swords : Skull;
+  const Icon = room.operationId ? Swords : room.mode === "ffa" ? Users : (room.mode === "tdm" || room.mode === "killconfirmed" || room.mode === "ctf") ? Shield : room.mode === "gungame" ? Swords : Skull;
   const inLobby = room.state === "lobby";
 
   return (
@@ -912,13 +1027,25 @@ function RoomCard({ room, onJoin }: { room: RoomSummary; onJoin: () => void }) {
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] mb-3">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/40 border border-white/5 text-white/60">
-            <MapGlyph className="w-3 h-3" style={{ color: mapDef?.accentColor }} /> {displayMapLabel(mapDef?.name ?? room.mapName ?? room.mapId)}
+            {createElement(getMapIcon(room.mapId), { className: "w-3 h-3", style: { color: mapDef?.accentColor } })} {contentLabel("map", mapDef?.id ?? room.mapId)}
           </span>
-          {room.mode === "survival" && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200">
-              {SURVIVAL_TIER_INFO[room.survivalTier ?? "default"].label} · {room.survivalTier === "default" || !room.survivalTier ? "30 rounds" : "Endless"}
+          {room.timeOfDay && (
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
+              room.timeOfDay === "night"
+                ? "bg-cyan-500/10 border-cyan-500/25 text-cyan-200"
+                : "bg-amber-500/10 border-amber-500/25 text-amber-200"
+            }`}>
+              {room.timeOfDay === "night" ? <Moon className="w-3 h-3" /> : <Sun className="w-3 h-3" />}
+              {room.timeOfDay === "night" ? "Night" : "Day"}
             </span>
           )}
+          {room.operationId ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200">Operations campaign</span>
+          ) : room.mode === "survival" ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200">
+              <>{SURVIVAL_TIER_INFO[room.survivalTier ?? "default"].label} · {room.survivalTier === "default" || !room.survivalTier ? "30 rounds" : "Endless"}</>
+            </span>
+          ) : null}
           {room.mode !== "survival" && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/40 border border-white/5 text-white/60">
               <Users className="w-3 h-3" /> {room.mode === "ffa" || room.mode === "gungame" ? `${room.capacity} slots` : `${room.teamSize}v${room.teamSize}`}
@@ -992,7 +1119,7 @@ function SummaryRow({ label, value, accent }: { label: string; value: string; ac
 
 function ModePickCard({ mode, selected, onSelect }: { mode: GameMode; selected: boolean; onSelect: (m: GameMode) => void }) {
   const cfg = MATCH_MODES[mode];
-  const Icon = mode === "ffa" ? Users : mode === "tdm" || mode === "ctf" ? Shield : mode === "killconfirmed" ? Target : mode === "survival" ? Skull : Swords;
+  const Icon = mode === "ffa" ? Users : mode === "tdm" || mode === "ctf" || mode === "hardpoint" ? Shield : mode === "killconfirmed" || mode === "searchdestroy" ? Target : mode === "survival" ? Skull : Swords;
   return (
     <button
       onClick={() => onSelect(mode)}

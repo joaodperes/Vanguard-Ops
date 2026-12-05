@@ -1,3 +1,5 @@
+import { combatIdentity } from "./combat-identity";
+import { BASTION_FRONT_BLADE_HEIGHT } from "./bastion-revolver-rig";
 /** Distinct, procedural FIRST-PERSON weapon receivers, furniture and silhouettes.
  * Uses visible profile geometry, not merely a tint or a small attachment.
  * All positions are camera-local (the muzzle points toward negative Z).
@@ -58,9 +60,9 @@ export const WEAPON_VISUALS: Record<string, Profile> = {
   shotgun_combat:  { receiver: [.14,.16,.39],  guardLength:.32, barrelLength:.24, bore:.035, stock:"folding",   magazine:"box",      body:"ribbed",  features:["vent","rail"],signature:0x70a8ba },
   rifle_dm:        { receiver: [.123,.13,.57], guardLength:.42, barrelLength:.34, bore:.025, stock:"precision", magazine:"straight", body:"slim",   features:["scope","rail"],signature:0xb48a60 },
   dmr_scout:       { receiver: [.105,.115,.39],guardLength:.36, barrelLength:.36, bore:.021, stock:"wire",      magazine:"straight", body:"tapered",features:["rail"],signature:0x70a66c },
-  dmr_heavy:       { receiver: [.17,.17,.65],  guardLength:.48, barrelLength:.42, bore:.035, stock:"heavy",     magazine:"box",      body:"block", features:["scope","bipod","brake"],signature:0x657dd2 },
+  dmr_heavy:       { receiver: [.15,.155,.62],guardLength:.43, barrelLength:.44, bore:.030, stock:"fixed",     magazine:"none",     body:"tapered",features:[],signature:0x657dd2 },
   sniper_lr:       { receiver: [.115,.13,.60], guardLength:.46, barrelLength:.56, bore:.025, stock:"precision", magazine:"straight", body:"slim",features:["scope","bipod"],signature:0x678da1 },
-  sniper_scout:    { receiver: [.095,.105,.40],guardLength:.25, barrelLength:.38, bore:.019, stock:"wire",      magazine:"straight", body:"tapered", features:["scope"],signature:0x78ac9f },
+  sniper_scout:    { receiver: [.105,.115,.47],guardLength:.34, barrelLength:.42, bore:.020, stock:"fixed",     magazine:"straight",body:"tapered",features:[],signature:0x78ac9f },
   sniper_heavy:    { receiver: [.205,.21,.75], guardLength:.48, barrelLength:.66, bore:.048, stock:"heavy",     magazine:"box",      body:"block",features:["scope","bipod","brake","vent"],signature:0xc0704a },
   lmg_hv:          { receiver: [.165,.18,.55], guardLength:.39, barrelLength:.32, bore:.037, stock:"heavy",     magazine:"belt",     body:"block",features:["carry","bipod","vent"],signature:0xa99f68 },
   lmg_light:       { receiver: [.12,.14,.40],  guardLength:.32, barrelLength:.27, bore:.026, stock:"wire",      magazine:"curved",   body:"slim",features:["rail","bipod"],signature:0x83bd74 },
@@ -71,7 +73,7 @@ export const WEAPON_VISUALS: Record<string, Profile> = {
   pistol_machine:  { receiver: [.105,.115,.29],guardLength:.13, barrelLength:.13, bore:.022, stock:"wire",      magazine:"straight", body:"block",features:["guard","rail"],signature:0xc85c5c },
   launcher_rocket: { receiver: [.23,.24,.61],  guardLength:.26, barrelLength:.70, bore:.115, stock:"none",      magazine:"rocket",   body:"block",features:["shield","carry","muzzle"],signature:0x93aa67 },
   pistol_ghost:    { receiver: [.087,.088,.18],guardLength:.04, barrelLength:.07,bore:.016, stock:"none",magazine:"grip",body:"slim",features:[],signature:0x8fe7bf },
-  pistol_bastion:  { receiver: [.125,.14,.25],guardLength:.065,barrelLength:.28,bore:.038,stock:"none",magazine:"revolver",body:"tapered",features:["muzzle"],signature:0xcaa07a },
+  pistol_bastion:  { receiver: [.112,.14,.25],guardLength:.065,barrelLength:.28,bore:.038,stock:"none",magazine:"revolver",body:"tapered",features:["muzzle"],signature:0xcaa07a },
   pdw_mamba:       { receiver: [.112,.115,.25],guardLength:.075,barrelLength:.09,bore:.018, stock:"none",magazine:"straight",body:"ribbed",features:["vent","muzzle"],signature:0xd5db4a },
   pdw_sentinel:    { receiver: [.13,.125,.29],guardLength:.12, barrelLength:.13,bore:.026, stock:"wire",magazine:"straight",body:"block",features:["rail","guard"],signature:0x6fe2b7 },
   launcher_breach: { receiver: [.25,.22,.48],guardLength:.20, barrelLength:.46,bore:.105, stock:"none",magazine:"rocket",body:"angular",features:["shield","muzzle"],signature:0xb48b53 },
@@ -228,7 +230,7 @@ export function buildBastionIronSights(material: THREE.Material) {
   component(.010,.035,.018,-.037,.002);
   component(.010,.035,.018, .037,.002);
   component(.083,.008,.020,0,-.024);
-  const front=new THREE.Mesh(new THREE.BoxGeometry(.009,.055,.012),material);
+  const front=new THREE.Mesh(new THREE.BoxGeometry(.009,BASTION_FRONT_BLADE_HEIGHT,.012),material);
   front.name="bastion_front_blade";
   return {rear,front};
 }
@@ -274,7 +276,7 @@ export function buildFirstPersonWeapon(
     const rubber=new THREE.Mesh(new THREE.BoxGeometry(tablet?.35:.18,tablet?.035:.025,.07),darkMat);
     rubber.rotation.x=-.22;add(rubber,0,-.16,-.115);
     const display=new THREE.Mesh(new THREE.BoxGeometry(tablet?.255:.105,tablet?.155:.12,.008),
-      new THREE.MeshBasicMaterial({color:chrono?0x796be4:tablet?0x2d7f8c:0x5cb2b4}));
+      new THREE.MeshBasicMaterial({color:combatIdentity(id).color}));
     display.name="wonder_controller_display";display.rotation.x=-.22;
     add(display,0,-.017,-.17);
     if(tablet){
@@ -304,7 +306,7 @@ export function buildFirstPersonWeapon(
     const grip = new THREE.Mesh(new THREE.BoxGeometry(.10,.16,.11),darkMat);
     add(grip,0,-.19,-.03);
     // Unskinned utilitarian remote; only a plain status stripe is visible.
-    const indicator = new THREE.Mesh(new THREE.BoxGeometry(.12,.015,.17),new THREE.MeshBasicMaterial({color:id==="wonder_harbinger"?0x4de1c4:0x6b8190}));
+    const indicator = new THREE.Mesh(new THREE.BoxGeometry(.12,.015,.17),new THREE.MeshBasicMaterial({color:combatIdentity(id).color}));
     add(indicator,0,.0,-.13);
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.21,8),darkMat);
     add(antenna,.08,.045,-.23);
@@ -322,10 +324,24 @@ export function buildFirstPersonWeapon(
   // colored signature inserts, dark rails, magazine trim and energy details.
   // Non-default skins recolor every signature insert (stock butt, magazine foot
   // and rail badges), avoiding the original weapon's gold/yellow accent bleeding through.
-  const sig = fullSkinMaterial ?? signatureMaterial ?? new THREE.MeshBasicMaterial({ color: p.signature });
-  const metal = fullSkinMaterial ?? new THREE.MeshBasicMaterial({ color: 0x29313b });
-  const edge = fullSkinMaterial ?? new THREE.MeshBasicMaterial({ color: 0x69737e });
-  const box = (x:number,y:number,z:number,ww:number,hh:number,ll:number,material:THREE.Material=bodyMat) => {
+  // Traditional sporting and service rifles use recognisable timber furniture.
+  const woodenFurniture = id === "sniper_scout" || id === "dmr_heavy" || id === "shotgun_br";
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x80502d, roughness: 0.82, metalness: 0.02 });
+  const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x55331f, roughness: 0.88, metalness: 0.01 });
+  // The Bastion uses a light satin-steel finish with restrained specular response.
+  // Keeping metalness moderate preserves the grey base under the game lighting
+  // instead of relying on environment reflections that can make it read black.
+  const bastion = id === "pistol_bastion";
+  const bastionSteel = new THREE.MeshStandardMaterial({ color: 0xaeb2af, roughness: 0.36, metalness: 0.28 });
+  const bastionDarkSteel = new THREE.MeshStandardMaterial({ color: 0x737875, roughness: 0.43, metalness: 0.24 });
+  const bastionWornSteel = new THREE.MeshStandardMaterial({ color: 0xd2d3cc, roughness: 0.30, metalness: 0.32 });
+  const sig = fullSkinMaterial ?? signatureMaterial ?? (bastion ? bastionDarkSteel : new THREE.MeshBasicMaterial({ color: p.signature }));
+  const metal = fullSkinMaterial ?? (bastion ? bastionSteel : new THREE.MeshBasicMaterial({ color: 0x29313b }));
+  const edge = fullSkinMaterial ?? (bastion ? bastionWornSteel : new THREE.MeshBasicMaterial({ color: 0x69737e }));
+  // Wooden receivers are the visible body shell, not merely a timber fore-end.
+  const receiverMat = woodenFurniture ? woodMat : (bastion ? bastionSteel : bodyMat);
+  const frameMat = bastion ? bastionSteel : bodyMat;
+  const box = (x:number,y:number,z:number,ww:number,hh:number,ll:number,material:THREE.Material=receiverMat) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(ww,hh,ll),material);
     add(m,x,y,z);
     return m;
@@ -352,7 +368,7 @@ export function buildFirstPersonWeapon(
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape,{depth:w, bevelEnabled:true, bevelThickness:.006, bevelSize:.006, bevelSegments:1,steps:1});
   geo.rotateY(Math.PI/2); // polygon's local x becomes -Z; extrusion depth becomes +X
-  const receiver = new THREE.Mesh(geo,bodyMat);
+  const receiver = new THREE.Mesh(geo,receiverMat);
   receiver.name = "weapon_receiver";
   // A conventional pistol's extruded receiver fills the cylinder aperture
   // and hides the rounded chamber profile. Bastion instead uses an OPEN,
@@ -361,7 +377,7 @@ export function buildFirstPersonWeapon(
   else geo.dispose();
   if(id==="pistol_bastion"){
     const top=box(BASTION_TOPSTRAP.x,BASTION_TOPSTRAP.y,BASTION_TOPSTRAP.z,
-      BASTION_TOPSTRAP.width,BASTION_TOPSTRAP.height,BASTION_TOPSTRAP.length,bodyMat);
+      BASTION_TOPSTRAP.width,BASTION_TOPSTRAP.height,BASTION_TOPSTRAP.length,frameMat);
     top.name="bastion_topstrap";
     // A revolver needs an actual REAR FRAME, not just a top rail and six
     // floating chambers. The previous tiny square recoil-shield ended before
@@ -370,18 +386,18 @@ export function buildFirstPersonWeapon(
     // (rear of cylinder: z=-.099; front of shield: z=-.096), while remaining
     // fixed to the frame when the cylinder swings sideways for reloading.
     const recoilShield=new THREE.Mesh(
-      new THREE.CylinderGeometry(.089,.084,.066,24),bodyMat);
+      new THREE.CylinderGeometry(.081,.078,.060,24),frameMat);
     recoilShield.name="bastion_recoil_shield";
     recoilShield.rotation.x=Math.PI/2; // circular XY silhouette, barrel-parallel axis
     add(recoilShield,0,-.027,-.063);
     // Continuous rounded backstrap connects the upper frame, recoil shield,
     // hammer housing and wooden grip. Unlike the removed generic receiver,
     // this fills the rear void WITHOUT swallowing the exposed cylinder.
-    const backstrap=new THREE.Mesh(new THREE.CapsuleGeometry(.054,.126,8,16),bodyMat);
+    const backstrap=new THREE.Mesh(new THREE.CapsuleGeometry(.049,.120,8,16),frameMat);
     backstrap.name="bastion_solid_backstrap";
     backstrap.rotation.x=-.18;
     add(backstrap,0,-.128,-.006);
-    const lowerBridge=box(0,-.126,-.091,.075,.030,.112,bodyMat);
+    const lowerBridge=box(0,-.126,-.091,.068,.030,.108,frameMat);
     lowerBridge.name="bastion_lower_frame_bridge";
     // Cast side cheeks are thick, closed plates, not skinny wire outlines.
     // They overlap the round recoil shield and topstrap at their upper edge,
@@ -398,31 +414,52 @@ export function buildFirstPersonWeapon(
       for(const [z,y] of cheekOutline.slice(1))shape.lineTo(-z,y);
       shape.closePath();
       const geo=new THREE.ExtrudeGeometry(shape,{
-        depth:.022,bevelEnabled:true,bevelThickness:.004,
-        bevelSize:.003,bevelSegments:2,steps:1,
+        depth:.017,bevelEnabled:true,bevelThickness:.003,
+        bevelSize:.0025,bevelSegments:2,steps:1,
       });
       geo.rotateY(Math.PI/2); // authored z/y outline -> weapon Z/Y, extrude along X
-      const cheek=new THREE.Mesh(geo,bodyMat);
+      const cheek=new THREE.Mesh(geo,frameMat);
       cheek.name=side>0?"bastion_right_frame_cheek":"bastion_left_frame_cheek";
-      add(cheek,side>0?.049:-.071,0,0);
+      add(cheek,side>0?.045:-.062,0,0);
       // Barrel-to-frame yoke rails curve around the cylinder and terminate IN
       // the recoil shield instead of ending as disconnected, floating arcs.
       const arc=new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side*.032,.050,-.324),
-        new THREE.Vector3(side*.071,.018,-.291),
-        new THREE.Vector3(side*.084,-.069,-.263),
-        new THREE.Vector3(side*.081,-.122,-.204),
-        new THREE.Vector3(side*.079,-.117,-.128),
-        new THREE.Vector3(side*.065,-.057,-.068),
+        new THREE.Vector3(side*.028,.050,-.324),
+        new THREE.Vector3(side*.062,.018,-.291),
+        new THREE.Vector3(side*.074,-.069,-.263),
+        new THREE.Vector3(side*.072,-.122,-.204),
+        new THREE.Vector3(side*.070,-.117,-.128),
+        new THREE.Vector3(side*.058,-.057,-.068),
       ]);
-      const rail=new THREE.Mesh(new THREE.TubeGeometry(arc,24,.012,8,false),edge);
+      const rail=new THREE.Mesh(new THREE.TubeGeometry(arc,24,.010,8,false),edge);
       rail.name="bastion_curved_frame_rail";
       add(rail,0,0,0);
     }
-    const grip=new THREE.Mesh(new THREE.CapsuleGeometry(.045,.13,6,14),darkMat);
+    const grip=new THREE.Mesh(new THREE.CapsuleGeometry(.039,.13,6,14),bastion ? bastionDarkSteel : darkMat);
     grip.name="bastion_rounded_grip";
     grip.rotation.x=-.22;
     add(grip,0,-.183,.025);
+    // Exposed pin heads, cylinder latch and worn frame highlights give the
+    // revolver the hand-fitted, hard-used character of an old frontier sidearm.
+    for (const side of [-1,1]) {
+      for (const [z,y,r] of [[-.205,-.035,.010],[-.105,-.145,.008],[.005,-.115,.007]] as const) {
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(r,r,.006,12),bastionWornSteel);
+        pin.rotation.z=Math.PI/2;
+        add(pin,side*.062,y,z);
+      }
+      const latch = new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,.012,12),bastionDarkSteel);
+      latch.rotation.z=Math.PI/2;
+      add(latch,side*.066,.005,-.105);
+      // Small rubbed edges on the frame, deliberately subtle rather than chrome.
+      const wear = box(side*.061,-.075,-.205,.003,.012,.045,bastionWornSteel);
+      wear.name = "bastion_worn_frame_edge";
+    }
+    // A slightly darker satin-steel cylinder separates from the brighter frame;
+    // its reduced outer web keeps the cylinder proportionate to the slimmer body.
+    const cylinderBand = new THREE.Mesh(new THREE.TorusGeometry(.068,.004,6,24),bastionWornSteel);
+    cylinderBand.name = "bastion_cylinder_wear_band";
+    cylinderBand.rotation.x=Math.PI/2;
+    add(cylinderBand,0,-.027,-.151);
     // A separately curved trigger guard connects the frame to the grip.
     const triggerLoop=new THREE.CatmullRomCurve3([
       new THREE.Vector3(-.012,-.115,-.115),
@@ -434,16 +471,16 @@ export function buildFirstPersonWeapon(
     add(new THREE.Mesh(new THREE.TubeGeometry(triggerLoop,20,.007,7,false),metal),0,0,0);
     // Slim contrasting oval grip panels reinforce the hammer-fired silhouette.
     for(const side of [-1,1]){
-      const inlay=new THREE.Mesh(new THREE.CapsuleGeometry(.019,.075,4,10),metal);
+      const inlay=new THREE.Mesh(new THREE.CapsuleGeometry(.016,.075,4,10),metal);
       inlay.rotation.x=-.22;
-      add(inlay,side*.040,-.198,.031);
+      add(inlay,side*.035,-.198,.031);
     }
   }
   // Grips, firing controls, rails and side-mounted panels are large enough to read in hip-fire.
   if(p.magazine!=="rocket"&&id!=="pistol_bastion") {
     const pistol = id.startsWith("pistol_") || id === "launcher_rocket";
     const gripZ = pistol ? c+.08 : c + .20;
-    const grip = box(0,-.105,gripZ,.068,.16,.095,darkMat);
+    const grip = box(0,-.105,gripZ,.068,.16,.095,woodenFurniture ? woodMat : darkMat);
     grip.name = "weapon_grip";
     grip.rotation.x = -.27;
     // Compact receivers end ahead of the standard trigger/grip anchor.
@@ -457,8 +494,8 @@ export function buildFirstPersonWeapon(
       const tang = box(0,-.085,(start + end) / 2,.065,.095,end-start,darkMat);
       tang.name = "weapon_grip_tang";
     }
-    box(w/2+.009,.012,c,.018,h*.60,l*.55,darkMat); // left/right receiver plate
-    box(-w/2-.009,.012,c,.018,h*.60,l*.55,darkMat);
+    box(w/2+.009,.012,c,.018,h*.60,l*.55,woodenFurniture ? woodDarkMat : (bastion ? bastionDarkSteel : darkMat)); // left/right receiver plate
+    box(-w/2-.009,.012,c,.018,h*.60,l*.55,woodenFurniture ? woodDarkMat : (bastion ? bastionDarkSteel : darkMat));
     box(w/2+.020,.025,c-.025,.008,.025,l*.25,sig);
     // Trigger-guard silhouette under the grip/receiver.
     box(0,-.112,gripZ-.08,.013,.014,.16,edge);
@@ -469,9 +506,9 @@ export function buildFirstPersonWeapon(
     if(id==="pistol_bastion"){
       // The short round forcing cone meets the six-shot drum at the front;
       // rectangular pistol-style handguards would conceal the chamber rim.
-      tube(0,-.004,guardZ,.048,p.guardLength+.035,bodyMat,18);
+      tube(0,-.004,guardZ,.048,p.guardLength+.035,frameMat,18);
     }else{
-      const handguard = box(0,-.006,guardZ,w*.88,h*.88,p.guardLength,bodyMat);
+      const handguard = box(0,-.006,guardZ,w*.88,h*.88,p.guardLength,woodenFurniture ? woodMat : bodyMat);
       handguard.name = "weapon_handguard";
       const vents = id.includes("heavy") || p.features.includes("vent") ? 5 : 3;
       for(let i=0;i<vents;i++) {
@@ -492,17 +529,34 @@ export function buildFirstPersonWeapon(
     // with another 4 cm gap before the outer ring.
     const core=tube(0,.0,c-.37,p.bore,1.11,bodyMat,18);
     core.name = "weapon_launcher_tube";
-    tube(0,.0,c+.14,.134,.11,darkMat,18); // rear exhaust
-    const collar=tube(0,.0,c-.80,.128,.055,sig,18);
+    // Rear exhaust bell. The Swarm-3's bell was wider than its own sight rail,
+    // so the launcher body sat on the eye line and filled the ADS view; the
+    // bell now stays inside the tube's own silhouette on that platform.
+    // Round 23: the Breacher's bell was 12.6 mm shy of its own sight axis, so
+    // its own body filled the middle of the ADS picture. Every launcher collar
+    // now stays a sight-clearance (2 cm) under the axis instead of a hairline.
+    const bell = id === "launcher_swarm" ? p.bore * 1.28 : id === "launcher_breach" ? .118 : .134;
+    tube(0,.0,c+.14,bell,.11,darkMat,18); // rear exhaust
+    // Collars are wider than the tube but stay inside the sight line: a ring
+    // that reaches above the axis draws a circle around the crosshair.
+    const collar=tube(0,.0,c-.80,.104,.055,sig,18);
     collar.name = "weapon_launcher_front_ring";
-    box(0,.16,c-.22,.11,.03,.38,darkMat);
+    // Top rail: a platform UNDER the optic mount, not above it. It used to sit
+    // 3 cm higher than the sight plane, so the launcher's own rail crossed the
+    // middle of the Breach-2 and Swarm-3 sight pictures and left a slot too
+    // small to read a crosshair in.
+    const railTop = h*.47+.025-.006;
+    // Named before `add` so the sight-clearance probe can find it by name.
+    const launcherRail = new THREE.Mesh(new THREE.BoxGeometry(.11,.03,.38),darkMat);
+    launcherRail.name = "weapon_launcher_rail";
+    add(launcherRail,0,railTop-.015,c-.22);
     box(0,-.20,c+.09,.09,.17,.12,darkMat);
     // Oversized fluted launch tube, shoulder cheek rest and side safety housing.
     for (let i=0;i<4;i++) box(.16,.035,c-.57+i*.12,.035,.075,.052,darkMat);
     box(-.135,.03,c-.26,.045,.14,.28,sig);
     box(.135,-.075,c-.08,.052,.125,.23,darkMat);
-    tube(0,.0,c-.66,.125,.05,edge,18);
-    const muzzleCollar=tube(0,.0,c-.89,.115,.045,metal,18);
+    tube(0,.0,c-.66,.102,.05,edge,18);
+    const muzzleCollar=tube(0,.0,c-.89,.100,.045,metal,18);
     muzzleCollar.name = "weapon_launcher_muzzle_ring";
     return c-.91;
   }
@@ -511,7 +565,7 @@ export function buildFirstPersonWeapon(
   tube(0,.0,muzzle+.02,p.bore*1.22,.06,edge,14);
   if(id==="pistol_bastion"){
     // Thick, circular heavy-revolver barrel shroud (not a square slide).
-    const shroud=tube(0,-.003,barrelCenter,.052,barrelLength*.92,bodyMat,20);
+    const shroud=tube(0,-.003,barrelCenter,.052,barrelLength*.92,frameMat,20);
     shroud.name="bastion_round_barrel_shroud";
     const rim=new THREE.Mesh(new THREE.TorusGeometry(.052,.007,7,20),edge);
     rim.name="bastion_barrel_collar";
@@ -519,6 +573,9 @@ export function buildFirstPersonWeapon(
     // Low front sight foot actually TOUCHES the round barrel shroud.
     box(0,.046,muzzle+.08,.021,.020,.034,metal);
   }
+  // Executioner DMR uses the shared sight system. Its former raised receiver
+  // bridge/aperture block sat in the ADS sightline and obstructed both iron
+  // sights and mounted optics, so no extra top-mounted sight housing is added.
   // Three experimental weapon platforms. All meshes use the normal `add`
   // callback so the FPS engine can animate them and dispose them on swap.
   if (id === "rifle_electron") {
@@ -561,7 +618,7 @@ export function buildFirstPersonWeapon(
     for (const s of [-1,1]) box(s*.024,.061,c+.065,.045,.012,.06,green);
   } else if (id === "pistol_bastion") {
     // Offset exposed hammer and narrow ejector rod, clear of the rear notch.
-    const hammer=new THREE.Mesh(new THREE.CapsuleGeometry(.014,.015,4,8),darkMat);
+    const hammer=new THREE.Mesh(new THREE.CapsuleGeometry(.014,.015,4,8),bastion ? bastionDarkSteel : darkMat);
     hammer.rotation.x=-.38;
     add(hammer,.046,.067,c+l*.47);
     tube(0,-.057,muzzle+.08,.009,.22,edge,8);
@@ -570,12 +627,16 @@ export function buildFirstPersonWeapon(
     // Concentric emitter coils around an unmistakably wide front capacitor.
     // A continuous emitter shroud ties the three visible coils to the
     // barrel: they are mechanical rings, not free-floating energy effects.
-    const coilSleeve=tube(0,.017,muzzle+.08,.056,.21,darkMat,16);
+    // The coil stack is deliberately slimmer and seated lower than the first
+    // build: at 6.3 cm radius and 1.7 cm above the bore centre the rings sat
+    // 9 mm under the sight axis, which put a violet doughnut around the dot in
+    // ADS. Body clearance is measured, not eyeballed (weapon-sight-clearance).
+    const coilSleeve=tube(0,.004,muzzle+.08,.048,.21,darkMat,16);
     coilSleeve.name = "weapon_arc_coil_sleeve";
     for (const z of [muzzle+.015, muzzle+.080, muzzle+.145]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.063,.012,7,20), violet);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.050,.011,7,20), violet);
       ring.name = "weapon_arc_coil";
-      add(ring, 0, .017, z);
+      add(ring, 0, .004, z);
     }
     box(-w*.62,.010,c,.025,.050,.145,violet);
     box(w*.62,.010,c,.025,.050,.145,violet);
@@ -585,13 +646,7 @@ export function buildFirstPersonWeapon(
   // Wonder-only reactor architecture. Each emitter silhouette is physically
   // distinct and uses its own emissive colour on top of the animated body skin.
   if(id.startsWith("wonder_")){
-    const colours:Record<string,number>={
-      wonder_singularity:0x546078,wonder_corrosion:0x46643f,
-      wonder_turret:0x687782,wonder_harbinger:0x4de1c4,wonder_deadlock:0x695b65,
-      wonder_hellfire:0xff6c1c,wonder_stormweaver:0x4defff,
-      wonder_bogfather:0x8dcc31,
-    };
-    const energy=fullSkinMaterial??new THREE.MeshBasicMaterial({color:colours[id]??0xb9f3ff});
+    const energy=fullSkinMaterial??new THREE.MeshBasicMaterial({color:combatIdentity(id).color});
     const orb=(x:number,y:number,z:number,r:number)=>{
       add(new THREE.Mesh(new THREE.IcosahedronGeometry(r,1),energy),x,y,z);
     };
@@ -679,10 +734,32 @@ export function buildFirstPersonWeapon(
   }
   if (p.features.includes("brake")) {
     tube(0,0,muzzle+.005,p.bore*2,.12,metal,12);
-    for(let i=0;i<3;i++) box(w*.04,.030,muzzle-.04+i*.028,.095,.009,.01,edge);
+    // Brake ports are side-mounted instead of decorative top plates. The old
+    // raised plates sat in the ADS sightline on compact pistols (notably the
+    // Burst Pistol) and could also obstruct low-mounted optics on rifles.
+    for (const side of [-1,1]) {
+      for (const zOffset of [-.025,.020]) {
+        box(side*p.bore*1.72,.006,muzzle+zOffset,.012,.024,.026,edge);
+      }
+    }
   }
   if (p.features.includes("muzzle")) tube(0,0,muzzle+.015,p.bore*1.45,.075,sig,14);
-  if (p.features.includes("shield")) box(0,.075,guardZ,.19,.085,p.guardLength*.72,bodyMat);
+  if (p.features.includes("shield")) {
+    // A machined upper shroud, not a floating box. The old version used a fixed
+    // .19 width and a .075 height around the handguard's Z, so on a short
+    // handguard (the Vector) it hung over thin air: wider than both receiver and
+    // handguard, higher than the receiver roof, and directly in the ADS
+    // sightline — the "front of the weapon is too high and looks detached"
+    // report. It now caps the receiver roof, spans the receiver front INTO the
+    // handguard, and stays below the sight plane so nothing crosses the optic.
+    const roofY = -.013 + Math.max(...silhouette.map(([,y]) => y)) * h;
+    const shroudHeight = Math.min(.034, h*.12);
+    const shroudRear = c-l/2+.01;
+    const shroudFront = Math.min(guardZ-guardFront*.35, shroudRear-.06);
+    const shield = box(0, roofY-.002+shroudHeight/2, (shroudRear+shroudFront)/2,
+      w*.95, shroudHeight, Math.max(.05, shroudRear-shroudFront), bodyMat);
+    shield.name = "weapon_top_shield";
+  }
   if (p.features.includes("rail") || p.features.includes("scope")) {
     // The previous h*.64 rail sat ABOVE short/slim receivers with no mount.
     // Seat it against the actual roof of this weapon's polygonal receiver.
@@ -780,7 +857,7 @@ export function buildFirstPersonWeapon(
       drum.name="revolver_cylinder_body";
       drum.rotation.x=Math.PI/2;
       cylinder.add(drum);
-      const frontWeb=new THREE.Mesh(new THREE.CylinderGeometry(id==="pistol_bastion"?.081:.066,id==="pistol_bastion"?.081:.066,.013,16),sig);
+      const frontWeb=new THREE.Mesh(new THREE.CylinderGeometry(id==="pistol_bastion"?.075:.066,id==="pistol_bastion"?.075:.066,.013,16),sig);
       frontWeb.name="revolver_cylinder_front_web";
       frontWeb.rotation.x=Math.PI/2;
       frontWeb.position.z=-BASTION_CYLINDER_HALF_LENGTH+.009;
@@ -839,16 +916,35 @@ export function buildFirstPersonWeapon(
   const rearZ=c+l/2+.05;
   switch (p.stock) {
     case "fixed":{
-      // Preserve the butt position while extending the stock into the receiver.
-      const stem=box(0,-.025,rearZ+.05,.115,.135,.24,darkMat);
-      stem.name="weapon_stock_stem";
-      box(0,.05,rearZ+.07,.085,.02,.17,sig);
+      if (woodenFurniture) {
+        // One-piece walnut-style sporting/service stock with a raised comb,
+        // shaped wrist and dark butt plate. Scout reads as a hunting rifle;
+        // Executioner takes its cues from the M1-era service rifle.
+        const stock=box(0,-.035,rearZ+.055,.132,.155,.245,woodMat);
+        stock.name="wooden_rifle_stock";
+        const cheek=box(0,.043,rearZ+.015,.112,.035,.17,woodMat);
+        cheek.name="wooden_stock_comb";
+        const butt=box(0,-.035,rearZ+.181,.135,.16,.025,woodDarkMat);
+        butt.name="wooden_stock_buttplate";
+        box(0,-.105,c+.205,.074,.115,.145,woodMat);
+        for (const side of [-1,1]) {
+          const inlay=box(side*(w/2+.010),-.047,rearZ+.035,.004,.055,.155,woodDarkMat);
+          inlay.name="wood_stock_side_inlay";
+        }
+      } else {
+        // Keep fixed-stock butt furniture compact so it does not crowd the
+        // rear sight picture on battle-rifle silhouettes.
+        const stem=box(0,-.025,rearZ+.045,.105,.115,.19,darkMat);
+        stem.name="weapon_stock_stem";
+        box(0,.035,rearZ+.055,.075,.018,.135,sig);
+      }
       break;
     }
     case "heavy":{
-      const stem=box(0,-.035,rearZ+.055,w*.96,.18,.23,darkMat);
+      const reaver = id === "rifle_reaver";
+      const stem=box(0,-.035,rearZ+.055,w*(reaver?.68:.96),reaver?.12:.18,reaver?.15:.23,darkMat);
       stem.name="weapon_stock_stem";
-      box(0,-.07,rearZ+.16,w*1.05,.20,.037,sig);
+      box(0,-.07,rearZ+(reaver?.105:.16),w*(reaver?.76:1.05),reaver?.13:.20,reaver?.028:.037,sig);
       break;
     }
     case "wire":
@@ -862,11 +958,25 @@ export function buildFirstPersonWeapon(
       break;
     }
     case "bullpup":{
-      const stem=box(0,.052,rearZ-.035,w*1.05,.12,.19,bodyMat);
+      const compactButt=id==="rifle_burst" || id==="rifle_hydra";
+      const hydra=id==="rifle_hydra";
+      // A bullpup butt sits directly under the eye. Its top line must stay well
+      // below the mechanical sight, otherwise the rear of the gun fills the
+      // sight picture while aiming and hides the target's body. Keep 30 mm of
+      // clearance under the sight axis and grow the butt up to that line.
+      const sightAxis=p.receiver[1]*.47+.038;
+      const buttHeight=Math.min(compactButt?.105:.12,sightAxis-.03);
+      const stem=box(0,buttHeight/2,rearZ-.035,w*(compactButt?.92:1.05),buttHeight,
+        hydra?.125:compactButt?.16:.19,bodyMat);
       stem.name="weapon_stock_stem";
-      const lower=box(0,-.065,rearZ+.075,w*1.08,.08,.12,darkMat);
+      // Reaver BR and Hydra Twin bullpup butts rose into the rear sight
+      // picture. Trim their lower pads while preserving their silhouettes.
+      const lower=box(0,compactButt?-.052:-.065,rearZ+(compactButt?.055:.075),
+        w*(compactButt?.82:1.08),compactButt?.055:.08,
+        hydra?.065:compactButt?.085:.12,darkMat);
       lower.name="weapon_stock_lower";
-      const bridge=box(0,-.015,rearZ+.075,w*.75,.07,.055,bodyMat);
+      const bridge=box(0,-.015,rearZ+.075,w*(compactButt?.58:.75),
+        compactButt?.05:.07,.055,bodyMat);
       bridge.name="weapon_stock_bridge";
       break;
     }

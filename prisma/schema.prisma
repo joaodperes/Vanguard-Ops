@@ -39,6 +39,8 @@ model Player {
   selectedTitle   String   @default("")
   selectedReticle String @default("classic")
   selectedNameplate String @default("standard")
+  /// Bot difficulty preselected in the Create Room form (not a room restriction).
+  defaultBotDifficulty String @default("normal")
   /// Per-weapon charm IDs; server validated against account purchases.
   equippedCharms String @default("{}")
   /// Non-Survival streak record; Survival kill streaks do not award PvP streak achievements.
@@ -56,6 +58,12 @@ model Player {
   bestKillstreak             Int @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  /// Account-linked campaign records and completion request deduplication.
+  operationsProgress String @default("{}")
+  operationsRuns String @default("[]")
+  /// Permanent Operations act-completion reward IDs; independent of browser imports.
+  operationsActRewards String @default("[]")
 
   user            User?
   weaponUnlocks   WeaponUnlock[]
@@ -206,6 +214,7 @@ model MatchRecord {
   durationSec  Int
   weaponId     String   @default("rifle_ar")
   waves        Int      @default(0)   // survival: highest wave reached
+  modeStats    String   @default("{}") // objective-mode summary for Search & Destroy, Hardpoint and Frontier
   playedAt     DateTime @default(now())
   player       Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
 

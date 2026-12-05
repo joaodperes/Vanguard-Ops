@@ -7,6 +7,7 @@ import {MAP_DOCUMENTS} from "./map-documents";
 import type { CoverBox, MapTheme, Vec3 } from "./game-protocol";
 import type { MapBlueprint } from "./map-blueprints";
 import { insideRegions, featureBoxes, type MapFeature } from "./map-blueprints";
+import { stairWellSpan } from "./stair-design";
 import {castleSceneryBoxes,isCastlePropKind} from "./castle-scenery";
 
 import type {MapProp,MapVisualTheme,PropKind,SurfacePattern,SurfaceSlot,SurfaceRecipe} from "./map-theme-contract";
@@ -17,7 +18,7 @@ export type MapSurfaceRecipes = Record<SurfaceSlot,SurfaceRecipe>;
 export const CITY_USE_FACADE_COLORS:Record<string,number>={
   house:0xac866c,cafe:0xb87d58,supermarket:0x548477,
   bakery:0xbf9569,apartments:0x8993a4,office:0x577b9c,
-  hotel:0x9e7396,library:0x8b7862,diner:0xa94d66,
+  hotel:0x9e7396,library:0x8b7862,diner:0xa94d66,church:0x9c8873,
   clinic:0x9abfc2,workshop:0x827d68,gallery:0xb0a3bb,
   florist:0x82a979,gym:0x648d96,
 };
@@ -153,7 +154,7 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
     // Slim 10x13 shopfronts and row homes follow OUTER district walls.
     // They are deliberately added after the large blocks, filling otherwise
     // empty 20m+ roadside gaps while retaining existing spawn clearance.
-    const microUses:NonNullable<MapProp["use"]>[]=["house","bakery","workshop","florist","cafe","house"];
+    const microUses:(typeof purposes)[number][]=["house","bakery","workshop","florist","cafe","house"];
     let fringeIndex=0;
     for(const r of plan.regions){
       const placement=(x:number,z:number)=>{
@@ -222,9 +223,36 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
   // Deterministic visual/physics parity: do not render an actor-blocking
   // structure whose generated hitboxes would be missing or intersect a spawn.
   const solidKinds=new Set<PropKind>(["tree","rock","ruin","temple","shop","building","container","boat","dock",
+  "ancient_statue","stone_obelisk","brazier_pedestal","stone_arch","carved_stela","vine_column",
+  "rail_signal","snow_shed","freight_car","ice_block","plow_blade","buffer_stop","signal_gantry",
+  "cell_block","vault_door","cctv_mast","server_blade","evidence_shelf","decon_shower","pipe_collar",
+  "turbine_housing","penstock","draft_tube","spillway_gate","switchgear","maintenance_crane","flood_siren",
+  "cryo_pod","holo_table","reactor_pylon","cargo_pod","airlock_portal","shield_emitter","sensor_array",
+  "molten_crucible","robotic_arm","cooling_silo","transformer_bank","foundry_hopper",
+  "furnace","conveyor","hydraulic_press","vent_stack","storage_rack","generator","steel_coil",
   "castle_building","castle_well","castle_stall","castle_cart","castle_target","castle_barrel","castle_brazier"]);
   const stairways=result.filter(p=>p.kind==="building"||p.kind==="bandstand")
     .flatMap(p=>(p.kind==="building"?cityBuildingBoxes(p):cityBandstandBoxes(p)).filter(c=>c.kind==="stair"));
+  const radiusOf=(p:MapProp,axis:"x"|"z")=>{
+    if(p.kind==="tree")return 0.5;
+    if(p.kind==="ancient_statue"||p.kind==="stone_obelisk"||p.kind==="brazier_pedestal"||
+       p.kind==="carved_stela"||p.kind==="vine_column"||
+       p.kind==="rail_signal"||p.kind==="snow_shed"||p.kind==="freight_car"||
+       p.kind==="ice_block"||p.kind==="plow_blade"||p.kind==="buffer_stop"||p.kind==="signal_gantry"||
+       p.kind==="cell_block"||p.kind==="vault_door"||p.kind==="cctv_mast"||
+       p.kind==="server_blade"||p.kind==="evidence_shelf"||p.kind==="decon_shower"||p.kind==="pipe_collar"||
+       p.kind==="turbine_housing"||p.kind==="penstock"||p.kind==="draft_tube"||
+       p.kind==="spillway_gate"||p.kind==="switchgear"||p.kind==="maintenance_crane"||p.kind==="flood_siren"||
+       p.kind==="cryo_pod"||p.kind==="holo_table"||p.kind==="reactor_pylon"||
+       p.kind==="cargo_pod"||p.kind==="shield_emitter"||p.kind==="sensor_array"||
+       p.kind==="molten_crucible"||p.kind==="robotic_arm"||p.kind==="cooling_silo"||
+       p.kind==="transformer_bank"||p.kind==="foundry_hopper"||
+       p.kind==="furnace"||p.kind==="conveyor"||p.kind==="hydraulic_press"||
+       p.kind==="vent_stack"||p.kind==="storage_rack"||p.kind==="generator"||p.kind==="steel_coil"){
+      return ((axis==="x"?p.w:p.d)??2.8)/2;
+    }
+    return ((axis==="x"?p.w:p.d)??(p.kind==="rock"?(axis==="x"?4:3):(axis==="x"?8:7)))/2;
+  };
   return result.filter(p=>{
     if(p.kind==="tree"||p.kind==="bush"||p.kind==="bench"){
       if(stairways.some(c=>Math.abs(c.pos[0]-p.x)<c.size[0]+3&&
@@ -244,8 +272,19 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
         s[1]<c.pos[1]+c.size[1]+.3 && s[1]+1.8>c.pos[1]-c.size[1] &&
         Math.abs(s[0]-c.pos[0])<c.size[0]+2.6 &&
         Math.abs(s[2]-c.pos[2])<c.size[2]+2.6));
-    const radiusX=p.kind==="tree"?0.5:(p.w??(p.kind==="rock"?4:8))/2;
-    const radiusZ=p.kind==="tree"?0.5:(p.d??(p.kind==="rock"?3:7))/2;
+    if(p.kind==="stone_arch"||p.kind==="airlock_portal")
+      return !propColliders([p],[]).some(c=>spawns.some(s=>
+        s[1]<c.pos[1]+c.size[1]+.3 && s[1]+1.8>c.pos[1]-c.size[1] &&
+        Math.abs(s[0]-c.pos[0])<c.size[0]+1.8 &&
+        Math.abs(s[2]-c.pos[2])<c.size[2]+1.8));
+    if(p.kind!=="container"&&(p.y??0)>=2.4)
+      return !spawns.some(s=>s[1]+1.8>(p.y??0) && s[1]<(p.y??0)+(p.h??3)+.3 &&
+        Math.abs(s[0]-p.x)<radiusOf(p,"x")+2.4 && Math.abs(s[2]-p.z)<radiusOf(p,"z")+2.4);
+    const coversExistingFeature=p.kind!=="container"&&plan.features.some(f=>f.kind==="cover"&&
+      Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+    if(coversExistingFeature)return true;
+    const radiusX=radiusOf(p,"x");
+    const radiusZ=radiusOf(p,"z");
     return !spawns.some(s=>Math.abs(s[0]-p.x)<radiusX+3&&Math.abs(s[2]-p.z)<radiusZ+3);
   });
 }
@@ -261,11 +300,18 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
 export type CityFixtureStyle = "partition"|"bed"|"sofa"|"table"|"counter"|
   "shelf"|"desk"|"cabinet"|"workbench"|"plant"|"bench"|"display"|
   "locker"|"reception"|"espresso"|"oven"|"checkout"|"treadmill"|
-  "exam_bed"|"sculpture"|"server_rack"|"television";
+  "exam_bed"|"sculpture"|"server_rack"|"television"|"pew"|"altar"|"lectern";
 export interface CityFixture { x:number;z:number;w:number;d:number;h:number;style:CityFixtureStyle }
 export function cityInteriorFixtures(p:MapProp):CityFixture[]{
   const w=p.w??20,d=p.d??20,access=p.roofAccess??true,round=p.shape==="round";
   const out:CityFixture[]=[];
+  if(p.use==="church"){
+    for(const z of [-d*.22,0,d*.22])for(const x of [-w*.18,w*.18])
+      out.push({x,z,w:2.7,d:.9,h:1.05,style:"pew"});
+    out.push({x:0,z:-d*.36,w:4.2,d:1.5,h:1.25,style:"altar"});
+    out.push({x:-2.7,z:-d*.27,w:.9,d:1,h:1.55,style:"lectern"});
+    return out;
+  }
   const wallZ=-d*.15,doorHalf=1.7,left=-w/2+.7,right=access&&!round?w/2-4.25:w/2-.7;
   if(-doorHalf-left>.35)out.push({x:(left-doorHalf)/2,z:wallZ,w:-doorHalf-left,d:.24,h:2.85,style:"partition"});
   if(right-doorHalf>.35)out.push({x:(doorHalf+right)/2,z:wallZ,w:right-doorHalf,d:.24,h:2.85,style:"partition"});
@@ -278,7 +324,7 @@ export function cityInteriorFixtures(p:MapProp):CityFixture[]{
     espresso:[1.65,.85,1.35],oven:[2.0,1.4,1.65],checkout:[1.6,1.0,1.15],
     treadmill:[1.2,2.5,1.25],exam_bed:[1.9,2.3,1.05],
     sculpture:[1.2,1.2,1.65],server_rack:[1.35,1.0,2.15],
-    television:[1.55,.45,1.45],
+    television:[1.55,.45,1.45],pew:[2.7,.9,1.05],altar:[4.2,1.5,1.25],lectern:[.9,1,1.55],
   };
   // Every function has its own fixtures and several different layouts.
   // Seed variations by the lot, not by map ID: day/night remain identical.
@@ -291,6 +337,7 @@ export function cityInteriorFixtures(p:MapProp):CityFixture[]{
     office:["desk","server_rack","desk","cabinet","plant","desk","shelf","reception"],
     hotel:["bed","cabinet","reception","sofa","television","plant","desk","bench"],
     library:["shelf","desk","shelf","bench","shelf","shelf","plant","table"],
+    church:[],
     diner:["counter","table","bench","table","espresso","checkout","bench","cabinet"],
     clinic:["exam_bed","cabinet","reception","bench","desk","shelf","plant","exam_bed"],
     workshop:["workbench","shelf","workbench","cabinet","locker","workbench","shelf","bench"],
@@ -332,11 +379,17 @@ export function cityInteriorFixtures(p:MapProp):CityFixture[]{
 /** Roof openings are only legal when the interior has a reliably climbable
  * stair flight. Narrow/steep structures use an intact roof and exterior
  * fire escape instead of exposing a fatal, unreachable hatch. */
+/** Run reserved for the front wall, the entrance and the well edge inside a
+ *  city block: the flight spans the rest of the building's depth. */
+const CITY_STAIR_RUN_INSET=4.6;
+
 export function cityHasUsableInteriorStairs(p:MapProp):boolean{
   if(p.roofAccess===false||p.shape==="round")return false;
   const odd=(((p.turns??0)%4)+4)%4%2===1;
   const w=odd?(p.d??20):(p.w??20),d=odd?(p.w??20):(p.d??20),h=p.h??6.4;
-  const tread=(d-5.2)/Math.ceil(h/.39);
+  // Same flight the builder will lay out: a tread narrower than the design
+  // minimum is not a staircase, it is a ramp with delusions.
+  const tread=(d-CITY_STAIR_RUN_INSET)/Math.ceil(h/.39);
   return w>=15.5&&d>=16&&tread>=.55&&h<=7.2;
 }
 /** Collision material is an authored gameplay role, not guessed from a facade
@@ -345,8 +398,8 @@ export function cityHasUsableInteriorStairs(p:MapProp):boolean{
  */
 export function cityFixtureMaterial(style:CityFixtureStyle):
   "thin_wood"|"light_cover"|"reinforced" {
-  if(style==="partition"||style==="plant"||style==="sofa"||style==="reception"||
-     style==="display"||style==="exam_bed")return "light_cover";
+  // Ordinary interior decoration is timber and can be destroyed; heavy machinery
+  // remains reinforced. This keeps the same material contract in solo and online play.
   if(["oven","server_rack","treadmill","locker","espresso"].includes(style))return "reinforced";
   return "thin_wood";
 }
@@ -360,7 +413,7 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
   // is constructed in its own coordinates, then quarter-turned as a whole.
   const w=odd?(p.d??20):(p.w??20),d=odd?(p.w??20):(p.d??20),h=p.h??6.4;
   const cosine=[1,0,-1,0][quarter],sine=[0,1,0,-1][quarter];
-  const wall=.42,door=Math.min(5,w*.31),front=(w-door)/2;
+  const wall=.42,door=Math.min(5,w*.31);
   const a:CoverBox[]=[];
   const put=(x:number,y:number,z:number,hx:number,hy:number,hz:number,kind:"cover"|"platform"|"stair"="cover",material:CoverBox["material"]="reinforced",ballisticId?:string)=>{
     if(hx>.01&&hy>.01&&hz>.01)a.push({
@@ -392,42 +445,90 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
     put(0,h/2,-d/2,w/2,h/2,wall);
     put(-w/2,h/2,0,wall,h/2,d/2);
     put(w/2,h/2,0,wall,h/2,d/2);
-    put(-(w+door)/4,h/2,d/2,front/2,h/2,wall);
-    put((w+door)/4,h/2,d/2,front/2,h/2,wall);
-    put(0,(h+2.5)/2,d/2,door/2,(h-2.5)/2,wall);
-    if(cityHasUsableInteriorStairs(p)){
-    // Four real slab sections frame the working internal hatch.
-    const hatchX=w/2-2.8,hatchZ=-d/2+3.4,hatchW=3.6,hatchD=5.2;
-    const ax=hatchX-hatchW/2,bx=hatchX+hatchW/2;
-    const az=hatchZ-hatchD/2,bz=hatchZ+hatchD/2;
-    put((-w/2+ax)/2,h+.16,0,(ax+w/2)/2,.16,d/2,"platform");
-    put((bx+w/2)/2,h+.16,0,(w/2-bx)/2,.16,d/2,"platform");
-    put((ax+bx)/2,h+.16,(-d/2+az)/2,(bx-ax)/2,.16,(az+d/2)/2,"platform");
-    put((ax+bx)/2,h+.16,(bz+d/2)/2,(bx-ax)/2,.16,(d/2-bz)/2,"platform");
-    // Interior flight occupies its own east-side aisle, climbs toward
-    // the back and terminates INSIDE the roof aperture.
-    const count=Math.ceil(h/.39),tread=(d-5.2)/count;
-    const crest=-d/2+3.2;
-    for(let i=0;i<count;i++){
-      const height=h*(i+1)/count,z=crest+(count-1-i)*tread;
-      put(hatchX,height/2,z,1.15,height/2+.001,tread/2+.015,"stair");
+
+    // Keep the street entrance and add a separate entrance aligned with the
+    // interior stair aisle; otherwise the first treads sit behind a solid wall.
+    const interiorStairs=cityHasUsableInteriorStairs(p);
+    const hatchX=w/2-2.8;
+    const openings:[number,number][]=[[-door/2,door/2]];
+    if(interiorStairs)openings.push([hatchX-2.1,hatchX+2.1]);
+    openings.sort((a,b)=>a[0]-b[0]);
+    let cursor=-w/2;
+    for(const [start,end] of openings){
+      if(start>cursor+.01)put((cursor+start)/2,h/2,d/2,(start-cursor)/2,h/2,wall);
+      if(h>2.5)put((start+end)/2,(h+2.5)/2,d/2,(end-start)/2,(h-2.5)/2,wall);
+      cursor=Math.max(cursor,end);
     }
-    put(hatchX,h+.16,crest,1.45,.16,1.2,"platform");
+    if(cursor<w/2-.01)put((cursor+w/2)/2,h/2,d/2,(w/2-cursor)/2,h/2,wall);
+
+    if(interiorStairs){
+      // The stairwell opening is cut from the flight itself. A fixed square
+      // hatch used to leave roof slab hanging over the last steps: the player
+      // then walked into its underside and could never climb out onto the roof.
+      const count=Math.ceil(h/.39),stairRise=h+.32;
+      const crest=-d/2+3.6;
+      const runLength=d-CITY_STAIR_RUN_INSET,tread=runLength/count;
+      // Design limit (src/lib/stair-design.ts): the well is sized from the
+      // flight, so no tread ever ends up under the roof without a player's
+      // height of headroom.
+      const wellRun=stairWellSpan({tread,runLength,rise:stairRise,slabThickness:.32}).run;
+      const wellZ0=crest-.7,wellZ1=crest+wellRun;
+      const ax=hatchX-1.35,bx=hatchX+1.35;
+      const az=Math.max(-d/2,wellZ0),bz=Math.min(d/2,wellZ1);
+      const slab=(x0:number,x1:number,z0:number,z1:number)=>{
+        const hx=(x1-x0)/2,hz=(z1-z0)/2;
+        if(hx<=.02||hz<=.02)return;
+        put((x0+x1)/2,h+.16,(z0+z1)/2,hx,.16,hz,"platform");
+      };
+      slab(-w/2,ax,-d/2,d/2);
+      slab(bx,w/2,-d/2,d/2);
+      slab(ax,bx,-d/2,az);
+      slab(ax,bx,bz,d/2);
+      for(let i=0;i<count;i++){
+        const height=stairRise*(i+1)/count,z=crest+(count-1-i)*tread;
+        put(hatchX,height/2,z,1.15,height/2+.001,tread/2+.015,"stair");
+      }
+      // Small bridge from the top of the flight across the well to the roof.
+      const landingOffset=Math.max(1.15,tread/2+.65);
+      put(hatchX,h+.16,crest+landingOffset,1.3,.16,Math.min(.55,(bz-crest)/2-.05),"platform");
     }else{
       // Sealed roof: no hatch, hidden stairs or fake fire-escape access.
       put(0,h+.16,0,w/2,.16,d/2,"platform");
     }
   }
   if(p.roofAccess??true){
-    // Fire escapes only on designated climbable buildings.
+    // Move the external flight beyond the wall's collision envelope so its
+    // entrance and treads are reachable from the street.
     const side=p.stairSide==="east"?1:-1;
-    const stairX=side*(w/2+1.65),count=Math.ceil(h/.39);
+    const stairX=side*(w/2+1.67),count=Math.ceil(h/.39);
     const tread=(d-5.2)/count,crest=-d/2+3.2;
     for(let i=0;i<count;i++){
       const height=h*(i+1)/count,z=crest+(count-1-i)*tread;
       put(stairX,height/2,z,1.25,height/2+.001,tread/2+.015,"stair");
     }
-    put(side*(w/2+.82),h+.16,crest,1.45,.16,1.5,"platform");
+    // The landing bridge sits at roof level and must not hang over the treads
+    // that lead up to it: a slab centred on the crest leaves 0.75 m of headroom
+    // over the last steps, so the player walks into its underside and can never
+    // climb out. Push it off the crest, towards the roof, to clear the flight.
+    const landingHalf=1.5;
+    put(side*(w/2+.95),h+.16,crest-landingHalf+.35,1.45,.16,landingHalf,"platform");
+
+    // Timber parapets protect the roof perimeter, with one opening at the
+    // external stair landing. Their ballistic IDs replicate destruction online.
+    const roofY=h+.32,parapetHalf=.55,lot=p.lotId??(p.x+":"+p.z);
+    put(0,roofY+parapetHalf,-d/2,w/2,parapetHalf,.18,"cover","thin_wood",`city:roof-parapet:${lot}:north`);
+    put(0,roofY+parapetHalf,d/2,w/2,parapetHalf,.18,"cover","thin_wood",`city:roof-parapet:${lot}:south`);
+    for(const sideSign of [-1,1]){
+      const intervals:[number,number][]=sideSign===side
+        ?[[-d/2,crest-1.8],[crest+1.8,d/2]]
+        :[[-d/2,d/2]];
+      for(let i=0;i<intervals.length;i++){
+        const [start,end]=intervals[i],length=end-start;
+        if(length<=.1)continue;
+        put(sideSign*w/2,roofY+parapetHalf,(start+end)/2,.18,parapetHalf,length/2,
+          "cover","thin_wood",`city:roof-parapet:${lot}:side-${sideSign}:${i}`);
+      }
+    }
   }
   for(const [index,fixture] of cityInteriorFixtures({...p,w,d}).entries()){
     const material=cityFixtureMaterial(fixture.style);
@@ -458,6 +559,35 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       continue;
     }
     const h=p.h??(p.kind==="shop"?7:3);
+    if(p.kind==="ladder"){
+      // Climbable rungs: flagged so the client climbs at LADDER_CLIMB_SPEED and
+      // bots/bullets treat them as empty air. A quarter-turn swaps the rung
+      // footprint so the ladder can rest against any face of its host.
+      const quarter=(((p.turns??0)%4)+4)%4,odd=quarter%2===1;
+      const count=Math.ceil(h/.42),rise=h/count,width=p.w??1.2,depth=Math.max(.16,p.d??.16),base=p.y??0;
+      const halfX=odd?depth/2:width/2,halfZ=odd?width/2:depth/2;
+      for(let i=0;i<count;i++)result.push({kind:"stair",ladder:true,pos:[p.x,base+(i+1)*rise-.07,p.z],size:[halfX,.07,halfZ]});
+      continue;
+    }
+    if(p.kind==="container"&&p.tilt){const count=Math.ceil(h/.42),rise=h/count,stepDepth=(p.w??8)/count;for(let i=0;i<count;i++){const top=(i+1)*rise;result.push({kind:"stair",pos:[p.x-(p.w??8)/2+(i+.5)*stepDepth,top/2,p.z],size:[stepDepth/2,top/2,(p.d??7)/2],material:"reinforced"});}continue;}
+    // Tower crane: lattice mast, boom and the hoist rope column. The rope spans
+    // the hook block to the boom's underside exactly like the rendered model.
+    if(p.kind==="crane"){
+      // The boom, its walk plate and the hoist column all hang off local +x, so a
+      // quarter-turn has to rotate those offsets exactly like the rendered model
+      // (group.rotation.y = quarter*90°). Breakwater's crane is turned 180° about
+      // its mast so the lookout nest faces the climber instead of their back.
+      const cw=p.w??29,quarter=(((p.turns??0)%4)+4)%4,swapped=quarter%2===1;
+      const turn=(dx:number,dz:number):[number,number]=>{
+        switch(quarter){case 1:return [dz,-dx];case 2:return [-dx,-dz];case 3:return [-dz,dx];default:return [dx,dz];}
+      };
+      const [ropeX,ropeZ]=turn(cw*.55,0),[boomX,boomZ]=turn(cw*.15,0);
+      result.push({kind:"solid",pos:[p.x,h*1.3,p.z],size:[.7,h*1.3,.7]});
+      result.push({kind:"solid",pos:[p.x+ropeX,h*1.767,p.z+ropeZ],size:[.12,h*.717,.12]});
+      result.push({kind:"solid",pos:[p.x+boomX,h*2.55,p.z+boomZ],
+        size:[swapped?.4:cw*.95/2,.33,swapped?cw*.95/2:.4]});
+      continue;
+    }
     let size:Vec3|null=null;
     if(p.kind==="tree")size=[0.45,Math.min(3,h)/2,0.45];
     if(p.kind==="rock")size=[(p.w??4)/2,h*.38,(p.d??3)/2];
@@ -483,11 +613,18 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
         ballisticId:mapPropBallisticId(p)});
       continue;
     }
+    if(p.kind==="dock"){
+      // Raised timber deck: the collider is the visible plank body (top .78),
+      // not the authored sign height; mooring posts remain visual. Thick
+      // structural timber is a natural solid in the ballistic vocabulary.
+      result.push({kind:"cover",pos:[p.x,.39,p.z],size:[(p.w??8)/2,.39,(p.d??7)/2],material:"concrete"});
+      continue;
+    }
     if(p.kind==="sarcophagus"){
       // Solid stone burial chests: preserve the exact same footprint in both
       // authoritative collision and the client renderer.
       result.push({kind:"cover",pos:[p.x,(p.y??0)+h/2,p.z],
-        size:[(p.w??2.2)/2,h/2,(p.d??3.1)/2],material:"reinforced"});
+        size:[(p.w??2.2)/2,h/2,(p.d??3.1)/2],material:"concrete"});
       continue;
     }
     if(p.kind==="terminal"){
@@ -496,6 +633,111 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       // (the screen extends to local Z +0.74). Keep this collider in the
       // shared map so movement, bots and bullets agree in solo and online.
       result.push({kind:"cover",pos:[p.x,(p.y??0)+1.1,p.z],size:[1,1.1,.75],material:"reinforced"});
+      continue;
+    }
+    // Walk-through architectural arches, airlocks and gantries.
+    if(p.kind==="signal_gantry"){
+      // High overhead signal gantry: only the two lattice legs stop an actor or
+      // a bullet; the span above the tracks is open sky.
+      const gw=p.w??7.4,gh=p.h??5.6,base=p.y??0,legHalf=Math.min(.55,gw*.07);
+      for(const sx of [-1,1])result.push({kind:"cover",pos:[p.x+sx*gw*.42,base+gh/2,p.z],
+        size:[legHalf,gh/2,Math.min(.55,(p.d??2.4)*.22)],material:"reinforced"});
+      continue;
+    }
+    if(p.kind==="maintenance_crane"){
+      // Overhead travelling crane: the four runway legs carry collision so an
+      // actor and a bullet pass under the girder exactly where the model is open.
+      const cw=p.w??9,cd=p.d??3.2,ch=p.h??6,base=p.y??0;
+      const odd=(((p.turns??0)%4)+4)%4%2===1;
+      const spanX=odd?cd:cw,spanZ=odd?cw:cd;
+      for(const sx of [-1,1])for(const sz of [-1,1])
+        result.push({kind:"cover",material:"reinforced",
+          pos:[p.x+sx*spanX*.42,base+ch*.36,p.z+sz*spanZ*.26],
+          size:[.18,ch*.36,.18]});
+      continue;
+    }
+    if(p.kind==="vault_door"){
+      // Blast door frame plus the locked leaf between its jambs: a solid slab the
+      // player has to walk around, never a hole in the stronghold.
+      const vw=p.w??4.4,vd=p.d??2.2,vh=p.h??4.2,base=p.y??0;
+      result.push({kind:"cover",pos:[p.x,base+vh/2,p.z],size:[vw/2,vh/2,vd/2],material:"reinforced"});
+      continue;
+    }
+    if(p.kind==="stone_arch"||p.kind==="airlock_portal"){
+      const q=(((p.turns??0)%4)+4)%4,odd=q%2===1;
+      const w=odd?(p.d??2.4):(p.w??7),d=odd?(p.w??7):(p.d??2.4);
+      const archH=p.h??4.8;
+      const clearH=Math.max(3.1,archH*(p.kind==="stone_arch"?.68:.74));
+      const pierW=Math.max(.85,w*(p.kind==="stone_arch"?.2:.18));
+      const pierX=w*(p.kind==="stone_arch"?.38:.4);
+      const mat=p.kind==="stone_arch"?"concrete":"reinforced";
+      const cos=[1,0,-1,0][q],sin=[0,1,0,-1][q];
+      const base=p.y??0;
+      const put=(x:number,y:number,z:number,wx:number,hy:number,dz:number)=>{
+        result.push({kind:"cover",material:mat,
+          pos:[p.x+cos*x+sin*z,base+y,p.z-sin*x+cos*z],
+          size:[odd?dz:wx,hy,odd?wx:dz]});
+      };
+      for(const sx of [-1,1])put(sx*pierX,clearH/2,0,pierW/2,clearH/2,d*.44);
+      put(0,clearH+.45,0,w/2,.45,d*.46);
+      continue;
+    }
+    // Verdant Ruins solid carved stone monuments & shrines
+    if(p.kind==="ancient_statue"||p.kind==="stone_obelisk"||p.kind==="brazier_pedestal"||
+       p.kind==="carved_stela"||p.kind==="vine_column"){
+      const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.6,base=p.y??0;
+      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
+        Math.abs(f.x-p.x)<.2&&Math.abs(f.z-p.z)<.2);
+      const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+ph+.3&&
+        Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
+      if(!alreadyCovered&&!hitsSpawn){
+        result.push({kind:"cover",pos:[p.x,base+ph/2,p.z],size:[pw*.44,ph/2,pd*.44],material:"concrete"});
+      }
+      continue;
+    }
+    // Orbital Nexus & Ridgefall solid sci-fi / foundry machinery (skips duplicating when dressing an existing cover feature)
+    if(p.kind==="cryo_pod"||p.kind==="holo_table"||p.kind==="reactor_pylon"||
+       p.kind==="cargo_pod"||p.kind==="shield_emitter"||p.kind==="sensor_array"||
+       p.kind==="molten_crucible"||p.kind==="robotic_arm"||p.kind==="cooling_silo"||
+       p.kind==="transformer_bank"||p.kind==="foundry_hopper"||
+       p.kind==="furnace"||p.kind==="conveyor"||p.kind==="hydraulic_press"||
+       p.kind==="vent_stack"||p.kind==="storage_rack"||p.kind==="generator"||p.kind==="steel_coil"){
+      const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.2,base=p.y??0;
+      const colH=p.kind==="holo_table"?Math.min(1.25,ph*.52):ph;
+      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
+        Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+      const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+colH+.3&&
+        Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
+      if(!alreadyCovered&&!hitsSpawn){
+        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material:"reinforced"});
+      }
+      continue;
+    }
+    // Whiteout Depot alpine rail furniture, Blacksite stronghold fixtures and
+    // Floodgate plant machinery: one honest body per model, raised by p.y, and
+    // skipped when the authored blueprint already owns that footprint.
+    if(p.kind==="rail_signal"||p.kind==="snow_shed"||p.kind==="freight_car"||
+       p.kind==="ice_block"||p.kind==="plow_blade"||p.kind==="buffer_stop"||
+       p.kind==="cell_block"||p.kind==="cctv_mast"||p.kind==="server_blade"||
+       p.kind==="evidence_shelf"||p.kind==="decon_shower"||p.kind==="pipe_collar"||
+       p.kind==="turbine_housing"||p.kind==="penstock"||p.kind==="draft_tube"||
+       p.kind==="spillway_gate"||p.kind==="switchgear"||p.kind==="flood_siren"){
+      const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.4,base=p.y??0;
+      // Lower, honest collision heights for pieces whose visible mass is short.
+      const colH=p.kind==="ice_block"?Math.min(ph,.95*pd)
+        :p.kind==="buffer_stop"?Math.min(ph,1.1)
+        :p.kind==="pipe_collar"?Math.min(ph,2.2)
+        :p.kind==="draft_tube"?Math.min(ph,ph*.86)
+        :ph;
+      const material=p.kind==="ice_block"||p.kind==="rail_signal"||p.kind==="snow_shed"||
+        p.kind==="buffer_stop"||p.kind==="flood_siren"?"concrete":"reinforced";
+      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
+        Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+      const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+colH+.3&&
+        Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
+      if(!alreadyCovered&&!hitsSpawn){
+        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material});
+      }
       continue;
     }
     if(p.kind==="bandstand"){
@@ -521,8 +763,13 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       put(0,h*.8,0,w/2,.325,d*.08);
       continue;
     }
-    result.push({kind:"cover",pos:[p.x,p.y??(size[1]),p.z],size,
-      material:p.kind==="rock"?"concrete":"reinforced"});
+    // Elevated containers use bottom elevation (p.y) in both the visible
+    // model and collision body; centring the collider at p.y made stacked
+    // containers physically offset from their rendered mesh.
+    // Ballistic vocabulary: natural mass and masonry (rock, tree, shop walls)
+    // are "concrete"; plated steel (containers, boat hulls) is "reinforced".
+    result.push({kind:"cover",pos:[p.x,(p.y??0)+size[1],p.z],size,
+      material:p.kind==="container"||p.kind==="boat"?"reinforced":"concrete"});
   }
   return result;
 }

@@ -5,18 +5,20 @@ import type { SfxName } from "./sound";
 export type EquipmentAudioPhase = "release" | "impact" | "placed" | "triggered" | "deploy";
 
 export function equipmentSoundFor(id: EquipmentId, phase: EquipmentAudioPhase): SfxName | null {
-  if (phase === "release") return id === "mine" || id === "cover" ? null : "equipment_throw";
+  if (phase === "release") return id === "mine" || id === "cover" || id === "stim" ? null : "equipment_throw";
   if (phase === "placed") return id === "mine" ? "equipment_mine_arm" : null;
   if (phase === "triggered") return id === "mine" ? "equipment_mine_detonate" : null;
-  if (phase === "deploy") return id === "cover" ? "equipment_cover" : null;
+  if (phase === "deploy") return id === "cover" || id === "stim" ? "equipment_cover" : null;
   switch (id) {
     case "frag": return "equipment_frag";
     case "flashbang": return "equipment_flash";
+    case "smoke": return "equipment_flash";
     case "taser": return "equipment_taser";
     case "knives": return "equipment_impact";
     case "poison_dart": return "equipment_poison";
     case "mine":
-    case "cover": return null;
+    case "cover":
+    case "stim": return null;
   }
 }
 

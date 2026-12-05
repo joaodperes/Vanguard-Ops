@@ -1,12 +1,13 @@
 "use client";
 import { create } from "zustand";
 import type { PlayerProfileView } from "@/lib/player-service";
-import type { GameMode, MapId, TeamSize, CreateRoomConfig, BotDifficulty } from "@/lib/game-protocol";
+import type { GameMode, MapId, TeamSize, CreateRoomConfig, BotDifficulty, TimeOfDay } from "@/lib/game-protocol";
 import { recommendedTeamSize, resolveRoomSelection, mapAllowedForMode, teamSizeAllowed, teamSizesForMap } from "@/lib/game-protocol";
+import { defaultTimeOfDayForMap } from "@/lib/time-of-day";
 import type { ResolvedLoadout } from "@/lib/game-data";
 import type { SurvivalTier } from "@/lib/survival";
 
-export type Screen = "auth" | "menu" | "play" | "armory" | "loadout" | "profile" | "settings" | "tutorial" | "playing" | "results" | "range" | "shop";
+export type Screen = "operations" | "auth" | "menu" | "play" | "armory" | "loadout" | "profile" | "settings" | "tutorial" | "playing" | "results" | "range" | "shop";
 
 export interface PlayConfig {
   mode: GameMode;
@@ -15,7 +16,9 @@ export interface PlayConfig {
   scoreLimit: number;
   timeLimit: number; // minutes
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   botDifficulty: BotDifficulty;
+  operationId?: string;
   survivalTier?: SurvivalTier;
 }
 
@@ -25,16 +28,19 @@ export interface RoomConfig {
   teamSize: TeamSize;
   fillWithBots: boolean;
   mapId: MapId;
+  timeOfDay: TimeOfDay;
   password: string;   // empty = no password
   roomName: string;   // empty = "<host>'s Room"
   botDifficulty: BotDifficulty;
   // Round 19i: Custom match limits (FFA/TDM only).
   scoreLimit: number;  // kills to win
   timeLimit: number;   // seconds (0 = no time limit)
-  tagLifetimeMs: number; // Kill Confirmed dogtag lifetime (milliseconds)
+  tagLifetimeMs: number; // Kill Confirmed dogtag lifetime in ms; -1 means infinite
   ctfFlagResetMs: number; // CTF dropped flag reset timer, -1 = never
   denialScoreEnabled: boolean; // friendly recoveries earn +1 team point
-  gungamePreset: "all" | "cqc" | "long_range";
+  searchDestroyRoundTimeSeconds: number;
+  searchDestroyRoundsToWin: number;
+  gungamePreset: "all" | "cqc" | "long_range" | "assault" | "smg" | "shotgun" | "dmr" | "sniper" | "lmg";
   gungameMultiplier: number;
   survivalPlayers: 1 | 2;
   survivalTier: SurvivalTier;
@@ -58,6 +64,14 @@ export interface SessionInfo {
 }
 
 export interface MatchResultView {
+  modeStats?: {
+    searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number };
+    hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number };
+    frontier?: { ammoRemaining:number };
+  };
+  operation?: import("./operations").OperationState;
+  operationFirstClearRewards?: import("./operations").OperationFirstClearReward[];
+  operationRewardSyncPending?: boolean;
   kills: number; deaths: number; headshots: number; assists?: number; won: boolean; score: number; mode: GameMode;
   standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[];
   rewards?: {
@@ -73,11 +87,13 @@ export interface MatchResultView {
   placement?: number;
   multikills?: number;
   survivalWaves?: number;
+  operationId?: string;
   survivalTier?: SurvivalTier;
   weaponId?: string;
 }
 
 interface GameStore {
+  roundSerial: number;
   playerKey: string;
   profile: PlayerProfileView | null;
   screen: Screen;
@@ -100,8 +116,17 @@ interface GameStore {
   setRoomConfig: (c: Partial<RoomConfig>) => void;
   setRoomConnect: (r: RoomConnect | null) => void;
   setMatchResult: (r: MatchResultView | null) => void;
-  refreshProfile: () => Promise<void>;
+  /** Reload the profile for the current playerKey. Reports *why* it failed so
+   *  the boot path can tell "sign in again" apart from "try again". */
+  refreshProfile: () => Promise<RefreshProfileResult>;
   signOut: () => Promise<void>;
+}
+
+export interface RefreshProfileResult {
+  ok: boolean;
+  /** 401/400: this playerKey belongs to an account and the session is gone. */
+  authRequired?: boolean;
+  status?: number;
 }
 
 function genPlayerKey() {
@@ -120,14 +145,15 @@ function loadPlayerKey(): string {
 }
 
 export const useGame = create<GameStore>((set, get) => ({
+  roundSerial: 0,
   playerKey: typeof window !== "undefined" ? loadPlayerKey() : "p_init",
   profile: null,
   screen: "auth",
   rangeWeaponId: null,
   setRangeWeaponId: (id) => set({ rangeWeaponId: id }),
-  playConfig: { mode: "ffa", botCount: 5, online: false, scoreLimit: 30, timeLimit: 8, mapId: "compound", botDifficulty: "normal" },
+  playConfig: { mode: "ffa", botCount: 5, online: false, scoreLimit: 30, timeLimit: 8, mapId: "compound", timeOfDay: "day", botDifficulty: "normal" },
   matchResult: null,
-  roomConfig: { mode: "tdm", teamSize: 5, fillWithBots: true, mapId: "compound", password: "", roomName: "", botDifficulty: "normal", scoreLimit: 60, timeLimit: 360, tagLifetimeMs: 25000, ctfFlagResetMs: 30000, denialScoreEnabled: false, gungamePreset: "all", gungameMultiplier: 1, survivalPlayers: 1, survivalTier: "default" },
+  roomConfig: { mode: "tdm", teamSize: 5, fillWithBots: true, mapId: "compound", timeOfDay: "day", password: "", roomName: "", botDifficulty: "normal", scoreLimit: 60, timeLimit: 360, tagLifetimeMs: 25000, ctfFlagResetMs: 30000, denialScoreEnabled: false, searchDestroyRoundTimeSeconds: 120, searchDestroyRoundsToWin: 6, gungamePreset: "all", gungameMultiplier: 1, survivalPlayers: 1, survivalTier: "default" },
   roomConnect: null,
   authState: "checking",
   session: null,
@@ -136,7 +162,7 @@ export const useGame = create<GameStore>((set, get) => ({
   setPlayerKey: (k) => set({ playerKey: k }),
   setProfile: (p) => set({ profile: p }),
   setScreen: (s) => set({ screen: s }),
-  setPlayConfig: (c) => set({ playConfig: { ...get().playConfig, ...c } }),
+  setPlayConfig: (c) => set({ playConfig: { ...get().playConfig, ...(c.mode ? {operationId:undefined}:{}), ...c } }),
   setRoomConfig: (c) => set(() => {
     const previous = get().roomConfig;
     const next = { ...previous, ...c };
@@ -156,6 +182,9 @@ export const useGame = create<GameStore>((set, get) => ({
     // A mode change may invalidate the map (e.g. Castle -> CTF), and a
     // map change may invalidate the count. Normalize BOTH atomically.
     const selection = resolveRoomSelection(next.mode, next.mapId, next.teamSize);
+    if (selection.mapId !== previous.mapId && c.timeOfDay === undefined) {
+      next.timeOfDay = defaultTimeOfDayForMap(selection.mapId);
+    }
     return { roomConfig: { ...next, ...selection } };
   }),
   setRoomConnect: (r) => set({ roomConnect: r }),
@@ -167,9 +196,16 @@ export const useGame = create<GameStore>((set, get) => ({
       if (res.ok) {
         const p = await res.json();
         set({ profile: p });
+        return { ok: true, status: res.status };
       }
+      // A guest may not borrow a key that belongs to a password-protected
+      // account, and the server refuses to tell us anything about it.
+      const authRequired = res.status === 401 || res.status === 400;
+      if (!authRequired) console.error("refreshProfile failed", res.status);
+      return { ok: false, authRequired, status: res.status };
     } catch (e) {
       console.error("refreshProfile failed", e);
+      return { ok: false };
     }
   },
   signOut: async () => {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CareerProgress } from "@/components/game/CareerProgress";
 import { useGame } from "@/lib/game-store";
 import { achievementTitle } from "@/lib/achievement-titles";
-import { displayLabel } from "@/lib/display-labels";
+import { displayLabel, contentLabel } from "@/lib/display-labels";
 import { ownsWeapon, ownsOperativeSkin, ownsWeaponSkin } from "@/lib/collection-ownership";
 import { collectorProgress } from "@/lib/collector";
 import { COSMETICS,cosmeticById } from "@/lib/cosmetics";
@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ArrowLeft, Trophy, Target, Skull, Zap, Coins, TrendingUp, Award, Crown, Star, Clock, Crosshair, Flame, Swords, Shield, Users, Sparkles, Calendar, LogOut, UserCircle, GraduationCap } from "lucide-react";
 
 interface MatchRecordView {
-  id: string; mode: string; online: boolean; kills: number; deaths: number;
+  id: string; mode: string; modeStats?: { searchDestroy?: { playerRoundsWon?: number; redRounds:number; blueRounds:number }; hardpoint?: { playerObjectiveSeconds?: number }; frontier?: { ammoRemaining:number } }; online: boolean; kills: number; deaths: number;
   headshots: number; score: number; placement: number; won: boolean;
   durationSec: number; weaponId: string; playedAt: string;
 }
@@ -28,7 +28,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 export function Profile() {
-  const { profile, setScreen, playerKey, refreshProfile, session, signOut } = useGame();
+  const { profile, setScreen, playerKey, refreshProfile, session, setSession, signOut } = useGame();
   const [matches, setMatches] = useState<MatchRecordView[]>([]);
   const [achievements, setAchievements] = useState<AchievementView[]>([]);
   const [titleBusy, setTitleBusy] = useState(false);
@@ -36,6 +36,29 @@ export function Profile() {
   const [cosmeticError,setCosmeticError]=useState("");
   const [titleError, setTitleError] = useState("");
   const [accountBusy, setAccountBusy] = useState(false);
+  const [callsignDraft, setCallsignDraft] = useState(profile?.name ?? "");
+  const [callsignBusy, setCallsignBusy] = useState(false);
+  const [callsignError, setCallsignError] = useState("");
+  const [callsignSuccess, setCallsignSuccess] = useState("");
+  useEffect(() => { if (profile?.name) setCallsignDraft(profile.name); }, [profile?.name]);
+  async function saveCallsign() {
+    const trimmed = callsignDraft.trim();
+    if (!playerKey || callsignBusy) return;
+    if (trimmed.length < 3 || trimmed.length > 20 || !/^[a-zA-Z0-9 _-]+$/.test(trimmed)) {
+      setCallsignError("Use 3–20 characters: letters, numbers, spaces, _ or -."); setCallsignSuccess(""); return;
+    }
+    if (trimmed === profile?.name) { setCallsignError(""); setCallsignSuccess("Your callsign is already set to this name."); return; }
+    setCallsignBusy(true); setCallsignError(""); setCallsignSuccess("");
+    try {
+      const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ playerKey, name: trimmed }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to change callsign.");
+      if (session) setSession({ ...session, name: trimmed });
+      await refreshProfile();
+      setCallsignDraft(trimmed); setCallsignSuccess("Callsign updated successfully.");
+    } catch (error) { setCallsignError(error instanceof Error ? error.message : "Unable to change callsign."); }
+    finally { setCallsignBusy(false); }
+  }
   async function equipTitle(id:string) {
     if (!playerKey || titleBusy) return;
     setTitleBusy(true); setTitleError("");
@@ -240,7 +263,7 @@ export function Profile() {
             {/* collection summary */}
             <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-5 mt-5">
               <h3 className="text-white font-bold tracking-wide uppercase text-sm mb-4 flex items-center gap-2"><Award className="w-4 h-4 text-amber-400" /> Collection Progress · {collector.percent}%</h3>
-              <p className="text-xs text-white/50 mb-3">Collector milestones at 10%, 25%, 50%, 75% and 100%. Wonder weapons and Career Token-exclusive cosmetics are excluded.</p>
+              {/* <p className="text-xs text-white/50 mb-3">Collector milestones at 10%, 25%, 50%, 75% and 100%. Wonder weapons and Career Token-exclusive cosmetics are excluded.</p> */}
               <div className="grid sm:grid-cols-2 gap-4">
                 <Progress label="Weapons" value={ownedW} total={totalWeapons} color="from-rose-500 to-amber-500" />
                 <Progress label="Owned Attachments" value={ownedA} total={totalAttachmentPairs} color="from-amber-500 to-yellow-500" sub="Owned per-weapon" />
@@ -252,6 +275,16 @@ export function Profile() {
 
           <TabsContent value="customization" className="mt-5">
             <section aria-label="Profile customization" className="rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
+              <div className="mb-5 rounded-xl border border-cyan-500/20 bg-black/30 p-4">
+                <h2 className="text-white font-bold text-sm mb-1">Callsign</h2>
+                <p className="text-xs text-white/45 mb-3">Change the name displayed in your profile and matches. 3–20 characters.</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input aria-label="New callsign" value={callsignDraft} maxLength={20} disabled={callsignBusy} onChange={e => { setCallsignDraft(e.target.value); setCallsignError(""); setCallsignSuccess(""); }} className="min-w-0 flex-1 rounded-lg border border-cyan-500/30 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:outline-none focus:ring-1 focus:ring-cyan-500/50" />
+                  <Button onClick={() => void saveCallsign()} disabled={callsignBusy || callsignDraft.trim() === profile.name} className="bg-cyan-700 hover:bg-cyan-600 text-white">{callsignBusy ? "Saving…" : "Save Callsign"}</Button>
+                </div>
+                {callsignError && <p role="alert" className="mt-2 text-xs text-rose-400">{callsignError}</p>}
+                {callsignSuccess && <p role="status" className="mt-2 text-xs text-emerald-400">{callsignSuccess}</p>}
+              </div>
               <h2 className="text-white font-bold text-sm mb-4">Title &amp; Nameplate</h2>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <label htmlFor="equipped-mastery-title" className="text-xs text-amber-300">Match nameplate title</label>
@@ -273,7 +306,6 @@ export function Profile() {
                 </select>
                 {cosmeticError&&<span role="alert" className="text-xs text-rose-400">{cosmeticError}</span>}
               </div>
-
             </section>
           </TabsContent>
           <TabsContent value="career" className="mt-5">
@@ -485,16 +517,19 @@ export function Profile() {
                   </thead>
                   <tbody>
                     {matches.map((m) => {
-                      const Icon = m.mode === "tdm" ? Shield : m.mode === "survival" ? Skull : m.mode === "gungame" ? Swords : Users;
+                      const Icon = m.mode === "tdm" ? Shield : m.mode === "survival" ? Skull : m.mode === "gungame" || m.mode === "frontier" ? Swords : m.mode === "searchdestroy" ? Target : m.mode === "hardpoint" ? Crosshair : Users;
                       const w = weaponById(m.weaponId);
                       const ago = formatAgo(new Date(m.playedAt));
-                      const modeLabel = m.mode === "tdm" ? "TDM" : m.mode === "survival" ? "SURV" : m.mode === "gungame" ? "GUN" : m.mode === "killconfirmed" ? "KC" : m.mode === "ffa" ? "FFA" : displayLabel(m.mode);
+                      const modeLabel = contentLabel("mode", m.mode);
                       return (
                         <tr key={m.id} className="border-t border-white/5 hover:bg-white/5">
                           <td className="px-4 py-2">
                             <span className="inline-flex items-center gap-1.5 text-white/80">
                               <Icon className={`w-3.5 h-3.5 ${m.mode === "tdm" ? "text-blue-400" : m.mode === "survival" ? "text-amber-400" : m.mode === "gungame" ? "text-purple-400" : "text-rose-400"}`} />
                               <span className="uppercase text-xs">{modeLabel}</span>
+                              {m.modeStats?.searchDestroy&&<span className="text-[9px] text-amber-300">ROUNDS {m.modeStats.searchDestroy.playerRoundsWon??0}</span>}
+                              {m.modeStats?.hardpoint&&<span className="text-[9px] text-emerald-300">HILL {m.modeStats.hardpoint.playerObjectiveSeconds??0}s</span>}
+                              {m.modeStats?.frontier&&<span className="text-[9px] text-amber-200">AMMO {m.modeStats.frontier.ammoRemaining}</span>}
                               {m.online && <span className="text-[9px] text-emerald-400 px-1 rounded bg-emerald-500/10">ONLINE</span>}
                             </span>
                           </td>

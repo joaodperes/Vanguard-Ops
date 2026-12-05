@@ -54,7 +54,7 @@ export interface MatchResultInput {
   headshots: number;
   assists?: number;
   won: boolean;
-  mode: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf";
+  mode: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
   score: number;
   // Personal Kill Confirmed objective stats (separate from kills).
   confirmations?: number;
@@ -93,6 +93,11 @@ export interface MatchResultInput {
   perWeaponActions?: Record<string, Partial<WeaponConditionStats>>;
   mapId?: string;
   perAttachmentKills?: Record<string, number>;
+  modeStats?: {
+    searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number; plants?:number; defuses?:number };
+    hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number };
+    frontier?: { ammoRemaining:number };
+  };
 }
 
 /** Older hosted SQLite files predate the dedicated Wonder slot.
@@ -101,6 +106,48 @@ export interface MatchResultInput {
  * No owned weapons, named presets or progression rows are dropped here.
  */
 let wonderSlotSchemaReady:Promise<void>|null=null;
+let defaultBotDifficultySchemaReady:Promise<void>|null=null;
+let matchModeStatsSchemaReady:Promise<void>|null=null;
+let operationsSchemaReady:Promise<void>|null=null;
+
+/** Add the profile room-preference column to older SQLite deployments safely. */
+export function ensureDefaultBotDifficultyColumn():Promise<void>{
+  if(!defaultBotDifficultySchemaReady){
+    defaultBotDifficultySchemaReady=(async()=>{
+      const columns=await db.$queryRawUnsafe<Array<{name:string}>>('PRAGMA table_info("Player")');
+      if(columns.length&&!columns.some(column=>column.name==="defaultBotDifficulty"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "defaultBotDifficulty" TEXT NOT NULL DEFAULT \'normal\'');
+    })().catch(error=>{defaultBotDifficultySchemaReady=null;throw error});
+  }
+  return defaultBotDifficultySchemaReady;
+}
+/** Add Operations campaign persistence columns to older SQLite deployments safely. */
+export function ensureOperationsColumns():Promise<void>{
+  if(!operationsSchemaReady){
+    operationsSchemaReady=(async()=>{
+      const columns=await db.$queryRawUnsafe<Array<{name:string}>>('PRAGMA table_info("Player")');
+      if(!columns.length)return;
+      const existing=new Set(columns.map(column=>column.name));
+      if(!existing.has("operationsProgress"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsProgress" TEXT NOT NULL DEFAULT \'{}\'');
+      if(!existing.has("operationsRuns"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsRuns" TEXT NOT NULL DEFAULT \'[]\'');
+      if(!existing.has("operationsActRewards"))
+        await db.$executeRawUnsafe('ALTER TABLE "Player" ADD COLUMN "operationsActRewards" TEXT NOT NULL DEFAULT \'[]\'');
+    })().catch(error=>{operationsSchemaReady=null;throw error});
+  }
+  return operationsSchemaReady;
+}
+async function ensureMatchModeStatsColumn():Promise<void>{
+  if(!matchModeStatsSchemaReady){
+    matchModeStatsSchemaReady=(async()=>{
+      const columns=await db.$queryRawUnsafe<Array<{name:string}>>('PRAGMA table_info("MatchRecord")');
+      if(columns.length&&!columns.some(column=>column.name==="modeStats"))
+        await db.$executeRawUnsafe('ALTER TABLE "MatchRecord" ADD COLUMN "modeStats" TEXT NOT NULL DEFAULT \'{}\'');
+    })().catch(error=>{matchModeStatsSchemaReady=null;throw error});
+  }
+  return matchModeStatsSchemaReady;
+}
 export function ensureWonderSlotColumn():Promise<void>{
   if(!wonderSlotSchemaReady){
     wonderSlotSchemaReady=(async()=>{
@@ -114,7 +161,11 @@ export function ensureWonderSlotColumn():Promise<void>{
 }
 
 export async function getOrCreatePlayer(playerKey: string, name?: string) {
-  await ensureWonderSlotColumn();
+  await Promise.all([
+    ensureDefaultBotDifficultyColumn(),
+    ensureOperationsColumns(),
+    ensureWonderSlotColumn(),
+  ]);
   let player = await db.player.findUnique({
     where: { playerKey },
     include: {
@@ -360,11 +411,13 @@ export interface PlayerProfileView {
   selectedSkin: string;
   selectedTitle: string;
   selectedNameplate: string;
+  defaultBotDifficulty: "easy" | "normal" | "hard" | "veteran" | "mixed";
   ownedCosmetics: string[];
   unlockedTitles: { id: string; title: string }[];
   xpProgress: { current: number; needed: number; level: number };
   unlocks: {
     weapons: string[];
+    perks?: string[];
     // Flat lists — preserved for backward-compat with the Profile collection grid.
     weaponSkins: string[];
     playerSkins: string[];
@@ -482,8 +535,12 @@ export async function buildProfileView(playerKey: string): Promise<PlayerProfile
   const unlockedSkinsForWeapon = skinsByWeapon[primaryId] ?? ["default"];
   const unlockedSkinsForSecondary = skinsByWeapon[secondaryId] ?? ["default"];
   const unlockedSkinsForMelee = skinsByWeapon[meleeId] ?? ["default"];
+  const storedOperationRewards = (() => { try { const value=JSON.parse(p.operationsActRewards); return Array.isArray(value)?value.filter((id:unknown):id is string=>typeof id==="string"):[]; } catch { return []; } })();
+  const savedPerk = PERKS.find(perk=>perk.id===(p.loadout?.perkId ?? "battle_hardened"));
+  const resolvedPerkId = savedPerk && (savedPerk.unlockLevel<=level || (savedPerk.id==="wonder_weapon"&&storedOperationRewards.includes("act1_wonder_weapon_perk")))
+    ? savedPerk.id : "battle_hardened";
   const loadout = resolveLoadout({
-    perkId: p.loadout?.perkId ?? "battle_hardened",
+    perkId: resolvedPerkId,
     wonderWeaponId: p.loadout?.wonderWeaponId ?? "",
     primaryWeapon: primaryId,
     secondaryWeapon: secondaryId,
@@ -570,10 +627,13 @@ export async function buildProfileView(playerKey: string): Promise<PlayerProfile
     selectedSkin: p.selectedSkin,
     selectedTitle,
     selectedNameplate,ownedCosmetics,
+    defaultBotDifficulty: ["easy","normal","hard","veteran","mixed"].includes(p.defaultBotDifficulty)
+      ? p.defaultBotDifficulty as PlayerProfileView["defaultBotDifficulty"] : "normal",
     unlockedTitles,
     xpProgress: xpProgressInLevel(p.xp),
     unlocks: {
       weapons: [...p.weaponUnlocks.map((u) => u.weaponId), ...wonderWeapons],
+      perks: (() => { try { const rewards=JSON.parse(p.operationsActRewards); return Array.isArray(rewards)&&rewards.includes("act1_wonder_weapon_perk")?["wonder_weapon"]:[]; } catch { return []; } })(),
       weaponSkins: flatSkins,
       playerSkins: Array.from(new Set(["default", p.selectedSkin, ...p.playerSkinUnlocks.map(u => u.skinId), ...autoUnlockedItems(level).playerSkins])),
       attachments: flatAttachments,
@@ -647,6 +707,13 @@ function metricDelta(metric: ChallengeMetric, m: MatchResultInput): number {
     case "ctf_captures": return m.mode === "ctf" ? m.score : 0;
     case "ctf_flag_returns": return m.mode === "ctf" ? (m.flagReturns ?? 0) : 0;
     case "ctf_defense_kills": return m.mode === "ctf" ? (m.defenseKills ?? 0) : 0;
+    case "searchdestroy_objectives": return m.mode === "searchdestroy" ? ((m.modeStats?.searchDestroy?.plants ?? 0) + (m.modeStats?.searchDestroy?.defuses ?? 0)) : 0;
+    case "searchdestroy_rounds_won": return m.mode === "searchdestroy" ? (m.modeStats?.searchDestroy?.playerRoundsWon ?? 0) : 0;
+    case "hardpoint_objective_seconds": return m.mode === "hardpoint" ? (m.modeStats?.hardpoint?.playerObjectiveSeconds ?? 0) : 0;
+    case "hardpoint_kills": return m.mode === "hardpoint" ? m.kills : 0;
+    case "hardpoint_wins": return m.mode === "hardpoint" && m.won ? 1 : 0;
+    case "frontier_kills": return m.mode === "frontier" ? m.kills : 0;
+    case "frontier_wins": return m.mode === "frontier" && m.won ? 1 : 0;
     case "headshots": return m.headshots;
     case "wins": return m.won ? 1 : 0;
     case "matches": return 1;
@@ -749,6 +816,7 @@ export async function getSurvivalProgress(playerKey:string):Promise<SurvivalProg
 }
 
 export async function applyMatchResult(input: MatchResultInput): Promise<AwardResult> {
+  await ensureMatchModeStatsColumn();
   const survivalTier = normalizeSurvivalTier(input.survivalTier);
   const survivalProgressBefore = input.mode === "survival" ? await getSurvivalProgress(input.playerKey) : null;
   if (input.mode === "survival") input.won = survivalTier === "default" && !!input.won && (input.survivalWaves ?? 0) >= 30;
@@ -1167,6 +1235,7 @@ export async function applyMatchResult(input: MatchResultInput): Promise<AwardRe
         durationSec: input.durationSec ?? 0,
         weaponId: input.weaponId ?? "rifle_ar",
         waves: survivalWaves,
+        modeStats: JSON.stringify(input.modeStats ?? {}),
       },
     });
     // Active Career Contracts advance atomically with this completed match.
@@ -1184,6 +1253,7 @@ export async function applyMatchResult(input: MatchResultInput): Promise<AwardRe
 // --- Profile enrichment: recent matches, achievements, daily challenge progress ---
 export interface MatchRecordView {
   id: string;
+  modeStats?: MatchResultInput["modeStats"];
   mode: string;
   online: boolean;
   kills: number;
@@ -1231,6 +1301,7 @@ export interface AchievementView {
 }
 
 export async function getRecentMatches(playerKey: string, limit = 20): Promise<MatchRecordView[]> {
+  await ensureMatchModeStatsColumn();
   const player = await getOrCreatePlayer(playerKey);
   const records = await db.matchRecord.findMany({
     where: { playerId: player.id },
@@ -1238,7 +1309,7 @@ export async function getRecentMatches(playerKey: string, limit = 20): Promise<M
     take: limit,
   });
   return records.map((r) => ({
-    id: r.id, mode: r.mode, online: r.online, kills: r.kills, deaths: r.deaths,
+    id: r.id, mode: r.mode, modeStats: (()=>{try{return JSON.parse(r.modeStats||"{}")}catch{return {}}})(), online: r.online, kills: r.kills, deaths: r.deaths,
     headshots: r.headshots, score: r.score, placement: r.placement, won: r.won,
     durationSec: r.durationSec, weaponId: r.weaponId, waves: r.waves, playedAt: r.playedAt.toISOString(),
   }));
@@ -1373,8 +1444,12 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
   const byId = new Map(rows.map((r) => [r.challengeId, r]));
   // Lifetime stats — computed from the player + match record aggregates (same
   // pattern as getAchievementsView).
-  const headshotAgg = await db.matchRecord.aggregate({ where: { playerId: player.id }, _sum: { headshots: true } });
+  const [headshotAgg, ctfAgg] = await Promise.all([
+    db.matchRecord.aggregate({ where: { playerId: player.id }, _sum: { headshots: true } }),
+    db.matchRecord.aggregate({ where: { playerId: player.id, mode: "ctf" }, _sum: { score: true } }),
+  ]);
   const lifetimeHeadshots = headshotAgg._sum.headshots ?? 0;
+  const lifetimeCtfCaptures = ctfAgg._sum.score ?? 0;
   const level = levelForXp(player.xp);
   const statFor = (metric: ChallengeMetric): number => {
     switch (metric) {
@@ -1384,6 +1459,7 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
       case "matches": return player.matchesPlayed;
       case "level": return level;
       case "survival_waves": return player.survivalBestWave;
+      case "ctf_captures": return lifetimeCtfCaptures;
       default: return 0;
     }
   };

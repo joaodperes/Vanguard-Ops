@@ -4,7 +4,7 @@ import type { GameMode } from "./game-protocol";
 // The PvP briefing must cover every GameMode except Survival. Keep this
 // exhaustive when a new mode is added; tests also compare with the catalog.
 export type CompetitiveModeId = Exclude<GameMode, "survival">;
-export const COMPETITIVE_MODE_IDS = ["ffa", "tdm", "gungame", "killconfirmed", "ctf"] as const satisfies readonly CompetitiveModeId[];
+export const COMPETITIVE_MODE_IDS = ["ffa", "tdm", "gungame", "killconfirmed", "ctf", "searchdestroy", "hardpoint", "frontier"] as const satisfies readonly CompetitiveModeId[];
 export const COMPETITIVE_MODE_GUIDES = {
   ffa: {
     label: "Free-For-All",
@@ -31,11 +31,48 @@ export const COMPETITIVE_MODE_GUIDES = {
     objective: "Steal the enemy flag and bring it to your base while your own flag is home. The team with the required captures wins.",
     tip: "Escort your carrier, defend your flag and return it when stolen.",
   },
+  searchdestroy: {
+    label: "Search & Destroy",
+    objective: "Attackers carry the bomb to site A or B, hold E for five seconds to plant it, then protect it through the 40-second fuse. Defenders can stop the plant, eliminate the attackers before a plant, or hold E beside the planted bomb for seven seconds to defuse. Operatives do not respawn during a round.",
+    tip: "Attackers: move together, hold E to plant or pick up a dropped bomb, and press B to drop it deliberately. Defenders: stop the plant or defuse before the fuse expires. The bomb timer keeps running even if every attacker is eliminated.",
+  },
+  hardpoint: {
+    label: "Hardpoint",
+    objective: "Capture the active hill and keep it uncontested to earn one point per second. Five hill locations rotate in a randomized order each match; the HUD shows the current hill's status and location, with a countdown during the final ten seconds.",
+    tip: "Use the zone label (NW, NE, CENTER, SW or SE) to orient toward the active hill. Rotate before it moves; one teammate should hold the zone while others deny enemy approaches.",
+  },
+  frontier: {
+    label: "Frontier",
+    objective: "Frontier is a Dustwater gunfight with hunting rifles, DMRs, revolvers, shotguns and the Reclaimer Crossbow. Choose one of four preset kits (Scout, Breacher, Hunter or Gunslinger); Gunslinger carries dual Bastion revolvers and no primary. Ammo is scarce: your magazine and reserve are one shared supply, so reloading moves rounds from reserve into the active magazine rather than creating ammo.",
+    tip: "Use E to dodge, take advantage of the enhanced sprint and jump, and move between boardwalks and interiors. Gunslinger tracks left and right cylinders separately—fire one gun at a time to conserve rounds and reload when you need to refill.",
+  },
 } as const satisfies Record<CompetitiveModeId, { label: string; objective: string; tip: string }>;
 
 
+/** Map briefing shown in the guide. Descriptions live here rather than in the
+ * lobby's map cards: the cards stay compact, the guide explains the arena. */
+export const MAP_GUIDES = [
+  { id:"dustwater", label:"Dustwater", pace:"Compact", text:"A western boomtown. Connected interiors, rooftop routes and a water-tower overlook; short lanes favour SMGs and shotguns." },
+  { id:"compound", label:"Verdant Ruins", pace:"Balanced", text:"Jungle courtyards around a mossy temple. Mid-range sightlines with rock and wall flanks, and no dominant high ground." },
+  { id:"forest_warfare", label:"Greenwood", pace:"Balanced", text:"A long woodland valley with mirrored cover and climbable forest giants. The widest sightlines in rotation; bring reach." },
+  { id:"bunker", label:"Blacksite", pace:"Compact", text:"Tight vault rooms and rapid circular flanks. Corners decide fights, so clear rooms with tacticals before you enter." },
+  { id:"skybridge", label:"Ridgefall", pace:"Tactical", text:"An enclosed steelworks with machinery lanes, freight bays and elevated gantries. Vertical pushes rewarded; watch crossfires." },
+  { id:"shipyard", label:"Breakwater", pace:"Compact", text:"A container wharf with stacked freight routes, loading alleys and a climbable crane lookout that dominates open ground." },
+  { id:"emberhold", label:"Emberhold Castle", pace:"Tactical", text:"A stone keep with four crossings over a lethal lava moat. Falling in is fatal; fight for crossings rather than around them." },
+  { id:"whiteout_depot", label:"Whiteout Depot", pace:"Balanced", text:"Snowbound freight sheds, covered rail platforms and a sheltered service gallery. Periodic blizzards cut long-range vision." },
+  { id:"floodgate", label:"Floodgate", pace:"Tactical", text:"A hydroelectric hall with a covered turbine room, spillway pressure purges and maintenance-yard flanks. A permanent dam breach opens new routes." },
+  { id:"orbital_nexus", label:"Orbital Nexus", pace:"Balanced", text:"Mirrored flag vaults around a reactor deck, with jet launch pads and three assault lanes made for Capture the Flag." },
+] as const;
+
+/** Day and night are two authored editions of Afterlight City; the toggle in
+ * Play switches the same arena between them instead of changing its layout. */
+export const TIME_OF_DAY_GUIDE = {
+  day: {label:"Day",text:"Bright, even lighting. Long sightlines and clean silhouettes; standard optics are enough."},
+  night: {label:"Night",text:"Dim lighting trims how far bots can see you. NVG, Thermal, Threat Reflex sights and Suppressors are strongest here."},
+} as const;
+
 export const TUTORIAL_VERSION = 1;
-export const TUTORIAL_PHASES = ["welcome", "practice", "loadout", "ballistics", "modes", "progression", "ready"] as const;
+export const TUTORIAL_PHASES = ["welcome", "practice", "loadout", "ballistics", "modes", "maps", "progression", "ready"] as const;
 export type TutorialPhase = typeof TUTORIAL_PHASES[number];
 
 /** Shared chapter catalog drives both the full guide and live-practice picker.
@@ -49,6 +86,7 @@ export const TUTORIAL_CHAPTERS: readonly {
   {id:"loadout",label:"Equipment",description:"Weapons and loadouts"},
   {id:"ballistics",label:"Penetration",description:"Bullets and materials"},
   {id:"modes",label:"Game modes",description:"Rules and objectives"},
+  {id:"maps",label:"Maps & lighting",description:"Arenas and day/night"},
   {id:"progression",label:"Progression",description:"Ranks, mastery and rewards"},
   {id:"ready",label:"Quick start",description:"Where to play next"},
 ];

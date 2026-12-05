@@ -154,6 +154,48 @@ function patternCanvas(pattern:SurfacePattern,color:number):HTMLCanvasElement {
   }
   return c;
 }
+/** Relief strength per motif: mortar joints and planks read as deep, snow and
+ * asphalt barely at all. Scaled for 128px tiles at the authored world sizes. */
+export function surfaceBumpScale(pattern:SurfacePattern):number {
+  switch(pattern){
+    case "brick":case "stone":case "pavers":return .5;
+    case "planks":return .38;
+    case "grate":case "metal":case "rust":return .3;
+    case "concrete":return .2;
+    case "moss":return .28;
+    case "grass":return .22;
+    case "asphalt":return .14;
+    case "snow":return .12;
+  }
+}
+/** Luminance of the colour tile becomes height: mortar, seams and chips sink,
+ * raised faces catch the light. Gives the retro tiles relief under the
+ * directional sun without a second hand-painted map per surface. */
+function bumpCanvasFrom(source:HTMLCanvasElement):HTMLCanvasElement|null {
+  const g=source.getContext("2d");
+  if(!g)return null;
+  let data:ImageData;
+  try{data=g.getImageData(0,0,source.width,source.height);}catch{return null;}
+  const out=document.createElement("canvas");out.width=source.width;out.height=source.height;
+  const og=out.getContext("2d");
+  if(!og)return null;
+  const img=og.createImageData(source.width,source.height);
+  for(let i=0;i<data.data.length;i+=4){
+    const l=data.data[i]*.299+data.data[i+1]*.587+data.data[i+2]*.114;
+    img.data[i]=img.data[i+1]=img.data[i+2]=l;img.data[i+3]=255;
+  }
+  og.putImageData(img,0,0);
+  return out;
+}
+function attachBump(material:THREE.MeshStandardMaterial,canvas:HTMLCanvasElement,pattern:SurfaceRecipe["pattern"]){
+  const bump=bumpCanvasFrom(canvas);
+  if(!bump)return;
+  const map=new THREE.CanvasTexture(bump);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.magFilter=THREE.NearestFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  material.bumpMap=map;material.bumpScale=surfaceBumpScale(pattern);
+}
 export function createPatternedMaterial(color:number,recipe:SurfaceRecipe):THREE.MeshStandardMaterial {
   const canvas=patternCanvas(recipe.pattern,color);
   const tex=new THREE.CanvasTexture(canvas);
@@ -170,11 +212,13 @@ export function createPatternedMaterial(color:number,recipe:SurfaceRecipe):THREE
   tex.colorSpace=THREE.SRGBColorSpace;
   tex.magFilter=THREE.NearestFilter;
   tex.minFilter=THREE.LinearMipmapLinearFilter;
-  tex.anisotropy=4;
-  return new THREE.MeshStandardMaterial({
+  tex.anisotropy=8;
+  const material=new THREE.MeshStandardMaterial({
     map:tex,color:0xffffff,roughness:recipe.roughness,
     metalness:["metal","rust","grate"].includes(recipe.pattern)?.20:0,
   });
+  attachBump(material,canvas,recipe.pattern);
+  return material;
 }
 export function createMapSurfaceMaterials(map:MapDef):MapSurfaceMaterials{
   const colors:Record<SurfaceSlot,number>={
@@ -206,4 +250,37 @@ export function mapBoxUV(geometry:THREE.BoxGeometry,centerX:number,centerZ:numbe
     else uv.setXY(i,x/tileSize,y/tileSize);
   }
   uv.needsUpdate=true;
+}
+
+/** Blotchy, semi-transparent lichen/moss decal for castle masonry and rocks.
+ * Alpha-tested (not blended) so patches never sort against the wall behind
+ * them; the polygon offset keeps the decal winning the depth test without a
+ * visible gap. Browser-only like the rest of this module. */
+export function createMossDecalMaterial(color=0x5f7d3a):THREE.MeshStandardMaterial {
+  const c=document.createElement("canvas");c.width=64;c.height=64;
+  const g=c.getContext("2d");
+  if(g){
+    const r=rand(hash("moss-decal:"+color.toString(16)));
+    g.clearRect(0,0,64,64);
+    const base=tone(color,-.04),light=tone(color,.14),dark=tone(color,-.16);
+    for(let i=0;i<46;i++){
+      const x=8+r()*48,y=8+r()*48,rx=3+r()*9,ry=2.5+r()*7;
+      g.globalAlpha=.55+r()*.45;g.fillStyle=[base,light,dark][Math.floor(r()*3)];
+      g.beginPath();g.ellipse(x,y,rx,ry,r()*Math.PI,0,Math.PI*2);g.fill();
+    }
+    for(let i=0;i<70;i++){
+      g.globalAlpha=.5+r()*.5;g.fillStyle=r()>.5?light:dark;
+      g.fillRect(6+r()*52,6+r()*52,1+r()*2,1+r()*2);
+    }
+    g.globalAlpha=1;
+  }
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;
+  // Opaque alpha-cutout (not transparent) so the decals merge into the static
+  // wall batches; polygonOffset keeps them in front of the masonry they dress.
+  return new THREE.MeshStandardMaterial({
+    map:tex,alphaTest:.42,roughness:1,side:THREE.DoubleSide,
+    polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+  });
 }

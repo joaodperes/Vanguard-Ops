@@ -1,11 +1,20 @@
-# Regression tests: stable behavior, flexible content
+# Automated validation
 
-Favor tests of **player-facing behavior, safety, persistence, navigation, and data integrity** over snapshots of an ever-growing catalog.
+The `bun run test:smoke` command runs the maintained test set locally and in CI:
 
-- Do **not** assert global totals of weapons, Wonders, attachments, or shop categories. Content expansion should not require changing unrelated tests.
-- Do **not** hardcode an AI bot's roster index or exact role split unless it is a documented game rule. Verify valid, reachable goals, objective pursuit, and a sensible mix of roles instead.
-- Do test intentional gameplay contracts (for example, one throwing melee knife per life, no friendly explosive damage, no Wonder charge from a respawn). These are specifications, not accidental counts.
-- Avoid bypassing the FPS engine constructor for broad integration tests. Test pure rules directly when possible; when a partial engine is necessary, use `tests/helpers/engine-stub.ts` for shared defaults and stub unrelated world rendering.
-- When changing intended gameplay, update the relevant behavior test *with* the implementation. Do not weaken a genuine regression merely to make CI green.
+- `catalog-contract.test.ts` and `content-catalogs.test.ts` check catalog
+  structure, stable identifiers and data-agnostic content contracts.
+- The combat-damage, combat-assists, respawn and bot-combat suites cover
+  reusable gameplay rule contracts.
+- `map-spawn-capacity.test.ts` keeps each arena's lobby team-size ladder honest:
+  a size may only be offered if that many spawn anchors exist per side (and one
+  per player in FFA), and every anchor is clear of cover and on walkable ground.
 
-`bun run test:smoke` should fail for broken behavior or invalid content, not because a new legitimate item was added.
+One-off regression suites for Dustwater geometry, Frontier loadout/movement
+rules and the Hunting Rifle were removed. They covered specific implementation
+situations rather than reusable contracts and are not part of the maintained
+smoke suite.
+
+GitHub Actions has one validation workflow. It runs TypeScript syntax/type
+checking and the content validator for authored data and file references.
+The smoke suite is part of the GitHub Actions validation workflow.

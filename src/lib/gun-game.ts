@@ -1,21 +1,22 @@
-import { WEAPONS } from "./game-data";
+import { WEAPONS, compatibleAttachments } from "./game-data";
 import { GUN_GAME_TYPE_PROGRESSION, GUN_GAME_PROGRESSION } from "./game-protocol";
-export type GunGamePreset = "all" | "cqc" | "long_range";
+export type GunGamePreset = "all" | "cqc" | "long_range" | "assault" | "smg" | "shotgun" | "dmr" | "sniper" | "lmg";
 export const GUN_GAME_BASE_TIERS = 30;
 export const GUN_GAME_MAX_MULTIPLIER = 5;
 export function normalizeGunGameConfig(preset?: string, multiplier?: number) {
   return {
-    preset: (preset === "cqc" || preset === "long_range" ? preset : "all") as GunGamePreset,
+    preset: (["cqc", "long_range", "assault", "smg", "shotgun", "dmr", "sniper", "lmg"].includes(preset ?? "") ? preset : "all") as GunGamePreset,
     multiplier: Number.isInteger(multiplier) ? Math.max(1, Math.min(GUN_GAME_MAX_MULTIPLIER, multiplier!)) : 1,
   };
 }
 const CQC = new Set(["pistol", "pdw", "smg", "shotgun"]);
 const LONG = new Set(["assault", "dmr", "sniper", "lmg"]);
+const PRIMARY_CATEGORIES = new Set(["assault", "smg", "shotgun", "dmr", "sniper", "lmg"]);
 const sample = <T>(values: T[], random: () => number): T =>
   values[Math.min(values.length - 1, Math.floor(Math.max(0, Math.min(.999999,random())) * values.length))];
-/** 28 distinct firearms, a standard launcher, and standard melee. Never duplicate a weapon ID
- * within a cycle. Range presets are preferred where available, then filled
- * with other guns; no 28-item CQC-only or long-range-only catalog yet exists.
+/** Builds each 30-tier cycle from 28 firearms, a standard launcher, and standard melee.
+ * Broad presets avoid repeats when possible; category-only presets repeat within
+ * their selected type when the catalog contains fewer than 28 matching weapons.
  */
 export function buildGunGameWeapons(preset?: string, multiplier?: number, random: () => number = Math.random): string[] {
   const config = normalizeGunGameConfig(preset, multiplier);
@@ -30,7 +31,15 @@ export function buildGunGameWeapons(preset?: string, multiplier?: number, random
     const cycleWeapons: string[] = [];
     for (let tier = 0; tier < GUN_GAME_BASE_TIERS - 2; tier++) {
       let choices = ranged.filter(w => !used.has(w.id));
-      if (config.preset !== "all") {
+      if (PRIMARY_CATEGORIES.has(config.preset)) {
+        // Category-specific pools stay exclusive. If a category has fewer than
+        // 28 distinct weapons, cycle through that category rather than silently
+        // introducing weapons from another type.
+        const categoryChoices = ranged.filter(w => w.category === config.preset);
+        if (!categoryChoices.length) throw new Error("Gun Game has no weapons in the " + config.preset + " category");
+        choices = choices.filter(w => w.category === config.preset);
+        if (!choices.length) choices = categoryChoices;
+      } else if (config.preset !== "all") {
         const allowed = config.preset === "cqc" ? CQC : LONG;
         const preferred = choices.filter(w => allowed.has(w.category));
         if (preferred.length) choices = preferred;
@@ -69,4 +78,55 @@ export function gunGameMeleeShortcutWeapon(
   const active = WEAPONS.find(w => w.id === activeWeaponId);
   return active && active.category === "melee" && !active.wonder && !active.disabled
     ? active.id : null;
+}
+
+/**
+ * Per-match Gun Game attachment kit.
+ *
+ * Attachments are drawn once when the match starts and handed to every player,
+ * so the whole lobby sees the same gun on the same tier. The kit is authored
+ * per weapon id because compatibility differs: a sniper's sight list is not an
+ * SMG's, and a heat weapon takes cooling hardware instead of magazines.
+ * Only attachment slots the weapon really supports are filled, and every id is
+ * re-validated through compatibleAttachments before it is used.
+ */
+/**
+ * Hardware that must never appear on a Gun Game tier.
+ *
+ * Every tier is a gun you have to be able to *keep shooting*: if a kit turns the
+ * tier weapon into a one-shot dead end, that player is stuck on that tier until
+ * someone kills them. Heavy Arrows is exactly that case — it disables
+ * conventional reloading and expects you to walk over and reclaim fired arrows,
+ * which a shared Gun Game tier cannot rely on. The launcher/hyperburst swaps are
+ * excluded for the same reason: they quietly change what the tier *is*.
+ */
+export const GUN_GAME_EXCLUDED_ATTACHMENTS: ReadonlySet<string> = new Set([
+  "barrel_mgl_falcon", "barrel_smoke_launcher", "barrel_hyperburst",
+  "barrel_flash_breacher", "grip_overdrive", "grip_fan_hammer", "grip_akimbo",
+  "mag_bolt_heavy",
+]);
+
+/** Attachments a Gun Game tier may roll for one weapon + slot. */
+export function gunGameAttachmentPool(weaponId: string, slot: "sight" | "barrel" | "grip" | "magazine"): string[] {
+  return compatibleAttachments(weaponId, slot)
+    .filter(optionId => !GUN_GAME_EXCLUDED_ATTACHMENTS.has(optionId));
+}
+
+export function buildGunGameAttachments(
+  weaponIds: readonly string[],
+  random: () => number = Math.random,
+): Record<string, { sight: string | null; barrel: string | null; grip: string | null; magazine: string | null }> {
+  const kit: Record<string, { sight: string | null; barrel: string | null; grip: string | null; magazine: string | null }> = {};
+  for (const id of weaponIds) {
+    const weapon = WEAPONS.find(w => w.id === id);
+    if (!weapon || weapon.wonder || weapon.category === "melee") continue;
+    const pick = (slot: "sight" | "barrel" | "grip" | "magazine") => {
+      // Game-ending conversion hardware and dead-end magazines stay out of Gun
+      // Game (see GUN_GAME_EXCLUDED_ATTACHMENTS).
+      const filtered = gunGameAttachmentPool(id, slot);
+      return filtered.length ? sample(filtered, random) : null;
+    };
+    kit[id] = { sight: pick("sight"), barrel: pick("barrel"), grip: pick("grip"), magazine: pick("magazine") };
+  }
+  return kit;
 }

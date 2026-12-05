@@ -576,8 +576,8 @@
       }
     },
     "terminal": {
-      "name": "Afterlight City (Day)",
-      "shortName": "DAY",
+      "name": "Afterlight City",
+      "shortName": "CITY",
       "description": "Sunlit city streets, shops and accessible rooftops.",
       "pace": "tactical",
       "regions": [

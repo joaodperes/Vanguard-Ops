@@ -70,8 +70,9 @@ export function activeMeleeWeaponId(id: string | null | undefined): string {
 }
 /** Mounting charms is only supported for ordinary ranged firearms.
  * Wonders have no charm slot, including their controller and melee variants. */
-export function weaponSupportsCharm(weapon: Pick<WeaponDef, "wonder" | "category">): boolean {
-  return !weapon.wonder && weapon.category !== "melee";
+export function weaponSupportsCharm(weapon: Pick<WeaponDef, "id" | "wonder" | "category">): boolean {
+  // The Bastion's exposed cylinder/frame silhouette is intentionally kept clean.
+  return weapon.id !== "pistol_bastion" && !weapon.wonder && weapon.category !== "melee";
 }
 /** Shield Wonders use a normal P-9 magazine; ownership is still Wonder-only. */
 export function usesWonderCharges(weapon: WeaponDef): boolean { return !!weapon.wonder && weapon.wonder.kind !== "shield"; }
@@ -182,9 +183,56 @@ export function attachmentEffectsForWeapon(att: AttachmentDef, weapon: WeaponDef
 
 /** Heat upgrades are defined by mechanic rather than weapon ID, so subsequent
  * heat weapons inherit the same cooling hardware and authoritative handling. */
+/** Vent time for a heat weapon scales with how hot it actually got. Baking a
+ * single flat ventSeconds into the reload made a barely-warm Electron and a
+ * fully overheated one identical, and made every vent feel equally long.
+ * `heatFraction` is heat/overheatAt (>=1 means it overheated), and a weapon with
+ * the Precision Charge emitter vents noticeably slower because the charged
+ * coils hold their temperature. */
+export function heatVentDurationMs(
+  config: HeatConfig, heatFraction: number, opts?: {precisionCharge?: boolean; perkMultiplier?: number },
+): number {
+  const fraction = Math.max(0, Math.min(1.25, heatFraction));
+  const overheatPenalty = fraction >= 1 ? 1.85 : 1;      // overheat = real punishment
+  const heatScale = 0.9 + 0.8 * fraction;                // cold vents 90%, full 170%
+  const precision = opts?.precisionCharge ? 1.35 : 1;    // charged coils cool slower
+  const perk = opts?.perkMultiplier ?? 1;
+  const baseMs = config.ventSeconds * 1000 * heatScale * overheatPenalty * precision * perk;
+  // Keep the whole range readable: never instant, never a hard lockout wall.
+  return Math.max(600, Math.min(6500, baseMs));
+}
+
+/** Heat weapons keep a real magazine in the catalog; their "reload" is the vent.
+ * With a heat conversion equipped (Hailstrom + Overdrive, Electron + Precision
+ * Charge) every catalog reload is a vent, so the belt is refilled on vent
+ * completion instead of pretending a magazine that can never run dry. */
+export function heatConversionReloadIsVent(
+  weapon: WeaponDef, atts: Partial<Record<AttachmentSlot,string|null>>,
+): boolean {
+  return weapon.special?.kind !== "heat" && effectiveHeatConfig(weapon, atts) !== null;
+}
+
 export function effectiveHeatConfig(weapon: WeaponDef, atts: Partial<Record<AttachmentSlot,string|null>>): HeatConfig | null {
-  const special = weapon.special;
-  if (special?.kind !== "heat") return null;
+  const attachmentHeat = weapon.id === "lmg_hv" && atts.grip === "grip_overdrive" &&
+    compatibleAttachments(weapon.id,"grip").includes("grip_overdrive");
+  // Overdrive heats SLOWER than the stock Hailstorm gauge: a conversion that
+  // only added fire rate while heating at the old rate made the attachment
+  // strictly worse than running the bare weapon. It still overheats, just with
+  // headroom for the faster cadence.
+  //
+  // coolDelayMs is the reward window: the gauge only starts falling once the
+  // trigger has been released for that long, so stopping inside it keeps the
+  // belt below the vent threshold. Overdrive gets a SHORTER delay than a plain
+  // Hailstrom (340 ms vs 680 ms) so a controlled burst cools measurably faster
+  // than it would on the stock gun, while holding the trigger still climbs.
+  // Measured at 10 rounds/s: held fire vents twice in 20 s (115 rounds), an
+  // eight-round burst pattern never vents and lands ~112 rounds in the same
+  // window — the trade is stability and no vent animation for raw dump rate.
+  const special: HeatConfig | null = weapon.special?.kind === "heat" ? weapon.special : attachmentHeat ? {
+    kind: "heat", heatPerShot: 2.4, coolPerSecond: 58, coolDelayMs: 340,
+    overheatAt: 100, resumeAt: 48, ventSeconds: 1.2,
+  } : null;
+  if (!special) return null;
   const mods: Record<string, number> = {};
   for (const slot of ALL_ATTACHMENT_SLOTS) {
     const id = atts[slot];
@@ -237,7 +285,20 @@ export type WeaponChallengeMetric = import("./catalog-contract").CatalogWeaponCh
 
 export type WeaponChallengeDef = import("./catalog-contract").WeaponChallengeCatalogDef;
 
-export const WEAPON_CHALLENGES: WeaponChallengeDef[] = weaponChallengesData as unknown as WeaponChallengeDef[];
+/** Build challenge copy from stable metric/weapon IDs, so catalog renames stay reflected. */
+export function weaponChallengeDescription(challenge: Pick<WeaponChallengeDef, "metric" | "goal">, weaponName: string): string {
+  switch (challenge.metric) {
+    case "kills": return `Get ${challenge.goal} kills with the ${weaponName}.`;
+    case "headshots": return `Land ${challenge.goal} headshots with the ${weaponName}.`;
+    case "close_range_kills": return `Get ${challenge.goal} melee eliminations with the ${weaponName} at 10m or closer.`;
+    case "double_kills_without_reload": return `Get 2 kills with the ${weaponName} without reloading, ${challenge.goal} times.`;
+    default: return `Complete ${challenge.goal} ${challenge.metric.replace(/_/g, " ")} with the ${weaponName}.`;
+  }
+}
+export const WEAPON_CHALLENGES: WeaponChallengeDef[] = (weaponChallengesData as unknown as WeaponChallengeDef[]).map(challenge => {
+  const weapon = WEAPONS.find(item => item.id === challenge.weaponId) ?? (challenge.weaponId === ORBITAL_REAPER_ID ? ORBITAL_REAPER : undefined);
+  return weapon ? { ...challenge, description: weaponChallengeDescription(challenge, weapon.name) } : challenge;
+});
 
 // Helper: list all challenges for a given weapon.
 export function challengesForWeapon(weaponId: string): WeaponChallengeDef[] {
@@ -379,6 +440,10 @@ export interface EffectiveStats extends WeaponStats {
   magSize: number;
   // The resolved sight type for this loadout (engine reads this for zoom/reticle).
   sightType: SightType;
+  /** Reaver BR + Hyperburst: accelerated intra-burst cadence. */
+  hyperburst?: boolean;
+  /** Electron + Precision Charge grip: heat gauge doubles as a damage charge. */
+  precisionCharge?: boolean;
 }
 
 /** Burst magazines must contain whole trigger pulls even after modifiers. */
@@ -388,11 +453,17 @@ export function burstAlignedMagSize(capacity: number, burst: number | undefined)
   return group === 1 ? rounds : Math.max(group, Math.round(rounds / group) * group);
 }
 
-export function computeEffectiveStats(weapon: WeaponDef, atts: Record<AttachmentSlot, string | null>): EffectiveStats {
+export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<AttachmentSlot, string | null>> | null): EffectiveStats {
+  // Bot/legacy loadouts may omit attachment maps. Normalize to a complete empty
+  // map so stat computation cannot crash match startup (notably Frontier bots).
+  const attachments: Record<AttachmentSlot, string | null> = {
+    sight: atts?.sight ?? null, barrel: atts?.barrel ?? null,
+    grip: atts?.grip ?? null, magazine: atts?.magazine ?? null,
+  };
   const base = { ...weapon.stats };
   const acc: Record<string, number> = {};
   for (const slot of ["sight", "barrel", "grip", "magazine"] as AttachmentSlot[]) {
-    const id = atts[slot];
+    const id = attachments[slot];
     if (!id) continue;
     const def = attachmentById(id);
     if (!def || !compatibleAttachments(weapon.id,slot).includes(id)) continue;
@@ -403,15 +474,22 @@ export function computeEffectiveStats(weapon: WeaponDef, atts: Record<Attachment
   const pct = (val: number, key: string) => base[key as keyof WeaponStats] as number * (1 + (acc[key] ?? 0) / 100);
   // This attachment changes the firing action. Enforce the exact allowlist
   // so illegal/forged secondary attachments cannot activate fanning.
-  const fanHammer = isFanHammer(weapon.id, atts.grip) &&
+  const fanHammer = isFanHammer(weapon.id, attachments.grip) &&
     compatibleAttachments(weapon.id,"grip").includes("grip_fan_hammer");
-  const akimbo = isAkimboWeapon(weapon.id,atts.grip) &&
+  const akimbo = isAkimboWeapon(weapon.id,attachments.grip) &&
     compatibleAttachments(weapon.id,"grip").includes("grip_akimbo");
+  const precisionCharge = weapon.id==="rifle_electron" && attachments.grip==="grip_precision_charge" &&
+    compatibleAttachments(weapon.id,"grip").includes("grip_precision_charge");
+  // Hyperburst keeps the Reaver BR's three-round group but fires it far faster
+  // than the stock cadence. It is resolved here so the HUD, offline client and
+  // authoritative server all read the same intra-burst interval.
+  const hyperburst = weapon.id==="rifle_burst" && attachments.barrel==="barrel_hyperburst" &&
+    compatibleAttachments(weapon.id,"barrel").includes("barrel_hyperburst");
   // Shell choice is a magazine attachment but alters projectile behavior. All
   // these values go through EffectiveStats so offline and server agree.
-  const ammoAttachment = attachmentById(atts.magazine ?? "");
+  const ammoAttachment = attachmentById(attachments.magazine ?? "");
   // Magazine ammo effects are opt-in and must be legal for this exact weapon.
-  const barrelAttachment = attachmentById(atts.barrel ?? "");
+  const barrelAttachment = attachmentById(attachments.barrel ?? "");
   const piercingAmmo = [ammoAttachment,barrelAttachment].find(a =>
     a?.bodyPenetration && compatibleAttachments(weapon.id,a.slot).includes(a.id))?.bodyPenetration;
   const bodyPenetration = !piercingAmmo ? base.bodyPenetration
@@ -429,11 +507,11 @@ export function computeEffectiveStats(weapon: WeaponDef, atts: Record<Attachment
   const shell = weapon.category === "shotgun" && ammoAttachment &&
     compatibleAttachments(weapon.id,"magazine").includes(ammoAttachment.id) ? ammoAttachment.shotgunAmmo : undefined;
   // A slug is a single dense projectile, not a spray of low-energy pellets.
-  const coverPenetration = Math.min(6,(base.coverPenetration ?? 0) +
+  const coverPenetration = Math.min(6,(base.coverPenetration ?? 0) + (acc.coverPenetration ?? 0) +
     (piercingAmmo && ammoAttachment?.id === "mag_penetrator" ? .6 : 0) + (shell === "slug" ? .9 : 0));
-  const shellTuning = shell === "slug" ? { pellets: 1, damageMul: 3.3, spreadMul: .18, rangeMul: 2.2, rateMul: .8 } :
+  const shellTuning = shell === "slug" ? { pellets: 1, damageMul: 5.0, spreadMul: .18, rangeMul: 2.2, rateMul: .8 } :
     shell === "dragons_breath" ? { pellets: 6, damageMul: .75, spreadMul: 1.25, rangeMul: .95, rateMul: .9 } :
-    shell === "pellets" ? { pellets: Math.round((base.pellets ?? 8) * 1.75), damageMul: .70, spreadMul: 1.8, rangeMul: .75, rateMul: 1 } :
+    shell === "pellets" ? { pellets: Math.round((base.pellets ?? 8) * 1.75), damageMul: .55, spreadMul: 1.8, rangeMul: .75, rateMul: 1 } :
     shell === "beanbag" ? { pellets: 5, damageMul: .85, spreadMul: .72, rangeMul: .9, rateMul: 1.35 } :
     null;
     const magBonus = acc.magSize ?? 0;
@@ -441,11 +519,11 @@ export function computeEffectiveStats(weapon: WeaponDef, atts: Record<Attachment
   // per hand BEFORE doubling so odd combined totals cannot lose a cartridge.
   const akimboCapacity = akimbo ? 2*Math.max(1,Math.round(base.magSize*(1+(magBonus-100)/100))) : 0;
   // Resolve sight type from the equipped sight attachment (iron if none).
-  const sightDef = sightDefForAttachments(atts, weapon.baseSightType);
+  const sightDef = sightDefForAttachments(attachments, weapon.baseSightType);
   // Percentage-only ADS spread penalties have no effect on zero-spread snipers.
   // Low-magnification optics can enforce a small absolute precision penalty.
   // Ignore floors from sights that aren't compatible with this weapon.
-  const sightSpreadFloor = !atts.sight || compatibleAttachments(weapon.id, "sight").includes(atts.sight)
+  const sightSpreadFloor = !attachments.sight || compatibleAttachments(weapon.id, "sight").includes(attachments.sight)
     ? (sightDef.adsSpreadFloor ?? 0) : 0;
   const aimedSpreadBase = Math.max(base.adsSpread, sightSpreadFloor);
   return {
@@ -453,8 +531,8 @@ export function computeEffectiveStats(weapon: WeaponDef, atts: Record<Attachment
     bodyPenetration,
     coverPenetration: coverPenetration > 0 ? coverPenetration : undefined,
     shotgunAmmo: shell,
-    auto: fanHammer || (weapon.id === "crossbow_reclaimer" && atts.magazine === "mag_bolt_quiver" &&
-      compatibleAttachments(weapon.id,"magazine").includes("mag_bolt_quiver")) ? true : base.auto,
+    auto: fanHammer || (weapon.id === "crossbow_reclaimer" && attachments.magazine === "mag_bolt_quiver" &&
+      compatibleAttachments(weapon.id,"magazine").includes("mag_bolt_quiver")) ? true : precisionCharge ? false : base.auto,
     pellets: shellTuning?.pellets ?? base.pellets,
     fireRate: pct(base.fireRate, "fireRate") * (shellTuning?.rateMul ?? 1) * (fanHammer ? FAN_HAMMER_RATE_MULTIPLIER : 1),
     damage: Math.round(pct(base.damage, "damage") * (shellTuning?.damageMul ?? 1)),
@@ -471,6 +549,8 @@ export function computeEffectiveStats(weapon: WeaponDef, atts: Record<Attachment
     magSize: weapon.id === "sniper_heavy" ? 1 : akimbo ? akimboCapacity :
       burstAlignedMagSize(base.magSize * (1 + magBonus / 100), base.burst),
     sightType: sightDef.type,
+    hyperburst,
+    precisionCharge,
   };
 }
 
@@ -680,7 +760,7 @@ export const ACHIEVEMENT_TIER_COLORS: Record<string, string> = achievementColors
 // MATCH SETTINGS — configurable per-match options.
 // ============================================================================
 export interface MatchModeConfig {
-  id: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf";
+  id: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
   label: string;
   description: string;
   icon: string;

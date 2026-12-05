@@ -11,17 +11,19 @@ import { detectLegacyStairFlights } from "./legacy-stair-flights";
 import { expandCitySpawnPositions } from "./city-spawn-layout";
 
 import {legacyObjectiveMap} from "./map-objectives";
+import { openStairCorridors, openStairWells } from "./stair-design";
 
 export type MapPace = "compact" | "balanced" | "tactical";
 export const MAP_FOOTPRINT: Record<MapId, { scale: number; pace: MapPace; description: string }> = {
   emberhold: {scale:1,pace:"balanced",description:"A stone keep with four crossings over a lethal lava moat"},
+  dustwater: {scale:1,pace:"balanced",description:"A western boomtown with connected interiors, rooftop routes and a water-tower overlook"},
   whiteout_depot: {scale:1,pace:"balanced",description:"Snowbound freight sheds, covered rail platforms and a sheltered service gallery"},
   floodgate: {scale:1,pace:"tactical",description:"16v16 CTF · covered turbine hall, spillway pressure purges and maintenance-yard flanks"},
   orbital_nexus: {scale:1,pace:"balanced",description:"Mirrored flag vaults, reactor deck, jet launch pads and three assault lanes"},
   bunker: {scale:0.72,pace:"compact",description:"Tight vault rooms and rapid circular flanks"},
-  shipyard: {scale:0.88,pace:"compact",description:"Short dockside brawls around crane and market cover"},
+  shipyard: {scale:0.88,pace:"balanced",description:"Container wharf with stacked freight routes, loading alleys and a climbable crane lookout"},
   compound: {scale:0.98,pace:"balanced",description:"Mossy jungle courtyards, rocks and temple flanks"},
-  terminal: {scale:1.02,pace:"tactical",description:"Afterlight City shared neighborhood in natural daylight"},
+  terminal: {scale:1.02,pace:"tactical",description:"Afterlight City shared neighborhood, lit by the room setting"},
   skybridge: {scale:1.07,pace:"tactical",description:"Enclosed steelworks with machinery lanes, freight bays and elevated gantries"},
   arena_neon: {scale:1.02,pace:"tactical",description:"Downtown markets, vibrant shopfronts and rooftop fighting"},
   forest_warfare: {scale:1,pace:"balanced",description:"Long woodland valley with mirrored cover and climbable forest giants"},
@@ -77,10 +79,20 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // already provides neighbourhood spawns; retain only its legacy OUTER
   // fallbacks, not the obsolete central arena positions.
   const isAfterlight=base.id==="arena_neon"||base.id==="terminal";
+  // Whiteout Depot, Blacksite and Floodgate are fully authored in their JSON
+  // documents too. Their obsolete arena-era spawn rings (a legacy of the small
+  // pre-district layouts) used to silently delete authored props placed metres
+  // away from them; the spawn balancer already refuses anchors that a compiled
+  // prop body covers, so prop placement no longer has to work around them.
+  const fullyAuthored=base.id==="dustwater"||base.id==="shipyard"||base.id==="skybridge"||
+    base.id==="whiteout_depot"||base.id==="bunker"||base.id==="floodgate";
   const activeLegacySpawns={
-    ffa:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
-    red:isAfterlight?scaledBase.spawns.red.slice(-3):scaledBase.spawns.red,
-    blue:isAfterlight?scaledBase.spawns.blue.slice(-3):scaledBase.spawns.blue,
+    // Dustwater, Breakwater and Ridgefall are fully authored: their obsolete
+    // arena spawns must not clear props around the old coordinate set, which
+    // silently deleted a third of the freight in the container yard.
+    ffa:fullyAuthored?[]:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
+    red:fullyAuthored?[]:isAfterlight?scaledBase.spawns.red.slice(-3):scaledBase.spawns.red,
+    blue:fullyAuthored?[]:isAfterlight?scaledBase.spawns.blue.slice(-3):scaledBase.spawns.blue,
   };
   const allSpawns=[...activeLegacySpawns.ffa,...activeLegacySpawns.red,...activeLegacySpawns.blue,
     ...plan.spawns.ffa,...plan.spawns.red,...plan.spawns.blue];
@@ -104,11 +116,13 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // Preserve the source outer-ring entries as the final entries for diagnostics.
   const addSpawns=(team:"ffa"|"red"|"blue")=>{
     const old=scaledBase.spawns[team], outerLen=team==="ffa"?6:3;
-    if(base.id==="skybridge")return plan.spawns[team].map(p=>[...p] as Vec3);
+    if(base.id==="skybridge"||base.id==="dustwater")return plan.spawns[team].map(p=>[...p] as Vec3);
     if(isAfterlight)return [...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
     return [...old.slice(0,-outerLen),...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
   };
-  const legacyCoverSource=scaledBase.cover.filter(c=>{
+  // Breakwater is now fully authored in its JSON document. Retire the old
+  // legacy pile of broad stairs, loose planks and generic container boxes.
+  const legacyCoverSource=(base.id==="dustwater"||base.id==="shipyard"?[]:scaledBase.cover).filter(c=>{
     if(base.id!=="shipyard"||c.kind!=="cover")return true;
     const stairs=scaledBase.cover.filter(b=>b.kind==="stair"&&
       (Math.abs(b.pos[0])>24||Math.abs(b.pos[2])>24));
@@ -132,14 +146,14 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // Ridgefall replaces the old skybridge arena. The inherited breakable wall
   // at (0,-28) sat inside the new central staircase, could absorb shots and
   // was not a usable doorway. Keep only authored factory hazards instead.
-  const legacyEnvironmentSource=base.id==="skybridge"
+  const legacyEnvironmentSource=(base.id==="dustwater"||base.id==="shipyard")?[]:base.id==="skybridge"
     ?(scaledBase.environment??[]).filter(o=>o.id!=="skybridge_wall")
     :scaledBase.environment??[];
   const legacyEnvironment=compileVisibleLegacyBoxes(
     legacyEnvironmentSource,plan.legacyEnvironmentDisabled,plan.legacyEnvironmentOverrides);
   const fullCover = [...legacyCover,...flankFeatures.flatMap(featureBoxes),
     ...propColliders(props,allSpawns,flankFeatures),
-    ...regionBoundary(regions,base.id==="shipyard"?1.2:base.id==="skybridge"?18:11)];
+    ...regionBoundary(regions,base.id==="shipyard"?20:base.id==="skybridge"?18:11)];
   const initialSpawns = { ffa:addSpawns("ffa"),red:addSpawns("red"),blue:addSpawns("blue") };
   const expandedSpawns = isAfterlight ? {
     ffa: expandCitySpawnPositions(initialSpawns.ffa,regions,fullCover,32,props),
@@ -156,7 +170,10 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
     size:Math.max(scaledBase.size,Math.ceil(halfExtent)),wallHeight:base.id==="skybridge"?18:Math.max(base.wallHeight,11),
     regions,
     environment:[...legacyEnvironment,...(plan.hazards??[]).map(authoredHazardEnvironment)],
-    cover:fullCover,
+    // Design limit: no compiled map may ship a flight that is capped by a
+    // slab, deck, mezzanine or railing. Builders size their own openings; this
+    // pass also covers hand-authored geometry (see stair-design.ts).
+    cover:openStairCorridors(openStairWells(fullCover)),
     spawns:expandedSpawns,
     props,biome:visuals.biome,surfaces:visuals.surfaces,accentColor:visuals.palette.accent,
     theme:{...paletteToGameTheme(visuals,scaledBase.theme),fogNear:Math.max(35,scaledBase.theme.fogNear),

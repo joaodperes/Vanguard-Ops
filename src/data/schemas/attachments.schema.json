@@ -89,7 +89,10 @@
           "thermal",
           "nvg",
           "laser",
-          "sniper_scope"
+          "sniper_scope",
+          "rangefinder",
+          "threat_reflex",
+          "hybrid"
         ]
       },
       "shotgunAmmo": {
@@ -100,6 +103,10 @@
           "dragons_breath",
           "beanbag"
         ]
+      },
+      "specialTag": {
+        "type": "string",
+        "const": "Special"
       },
       "bodyPenetration": {
         "type": "object",
@@ -136,6 +143,9 @@
             "type": "number"
           },
           "spread": {
+            "type": "number"
+          },
+          "coverPenetration": {
             "type": "number"
           },
           "adsSpread": {
@@ -182,6 +192,9 @@
             "spread": {
               "type": "number"
             },
+            "coverPenetration": {
+              "type": "number"
+            },
             "adsSpread": {
               "type": "number"
             },
@@ -222,6 +235,9 @@
               "type": "number"
             },
             "spread": {
+              "type": "number"
+            },
+            "coverPenetration": {
               "type": "number"
             },
             "adsSpread": {

@@ -3,57 +3,129 @@ import {formatCredits} from "@/lib/format-credits";
 
 import { achievementTitle, achievementRequirement, titledDisplayName } from "@/lib/achievement-titles";
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useGame } from "@/lib/game-store";
 import { Auth } from "@/components/screens/Auth";
 import { MainMenu } from "@/components/screens/MainMenu";
 import { SiteNav } from "@/components/game/SiteNav";
-import { Play } from "@/components/screens/Play";
-import { Armory } from "@/components/screens/Armory";
-import { FiringRange } from "@/components/screens/FiringRange";
-import { Profile } from "@/components/screens/Profile";
-import { Shop } from "@/components/screens/Shop";
-import { Settings } from "@/components/screens/Settings";
-import { Results } from "@/components/screens/Results";
-import { Tutorial } from "@/components/screens/Tutorial";
+import { saveAccountOperation } from "@/lib/operations-client";
 import { loadTutorialProgress, shouldOfferTutorial } from "@/lib/tutorial";
-import { GameCanvas } from "@/components/game/GameCanvas";
 import type { LoadoutWire } from "@/lib/game-protocol";
 import { perkById } from "@/lib/perks";
 import { isPrimaryWeaponCategory, weaponById } from "@/lib/game-data";
 import type { MatchEndResult } from "@/lib/fps-engine";
 import { toast } from "sonner";
 
+import { releaseRoomSession, roomSend } from "@/lib/room-session";
+import { resolveAuthBoot, type ProfileProbe, type SessionProbe } from "@/lib/auth-boot";
+
+const ScreenLoading = () => (
+  <div className="min-h-[60vh] flex items-center justify-center text-white/50 text-sm tracking-widest uppercase">
+    Loading…
+  </div>
+);
+
+const Operations = dynamic(() => import("@/components/screens/Operations").then((m) => m.Operations), { ssr: false, loading: ScreenLoading });
+const Play = dynamic(() => import("@/components/screens/Play").then((m) => m.Play), { ssr: false, loading: ScreenLoading });
+const Armory = dynamic(() => import("@/components/screens/Armory").then((m) => m.Armory), { ssr: false, loading: ScreenLoading });
+const FiringRange = dynamic(() => import("@/components/screens/FiringRange").then((m) => m.FiringRange), { ssr: false, loading: ScreenLoading });
+const Profile = dynamic(() => import("@/components/screens/Profile").then((m) => m.Profile), { ssr: false, loading: ScreenLoading });
+const Shop = dynamic(() => import("@/components/screens/Shop").then((m) => m.Shop), { ssr: false, loading: ScreenLoading });
+const Settings = dynamic(() => import("@/components/screens/Settings").then((m) => m.Settings), { ssr: false, loading: ScreenLoading });
+const Results = dynamic(() => import("@/components/screens/Results").then((m) => m.Results), { ssr: false, loading: ScreenLoading });
+const Tutorial = dynamic(() => import("@/components/screens/Tutorial").then((m) => m.Tutorial), { ssr: false, loading: ScreenLoading });
+const GameCanvas = dynamic(() => import("@/components/game/GameCanvas").then((m) => m.GameCanvas), { ssr: false, loading: ScreenLoading });
+
 export default function Page() {
   const { screen, profile, refreshProfile, playerKey, playConfig, setScreen, setMatchResult, matchResult, authState, setSession, setAuthState, setPlayerKey, roomConnect, setRoomConnect } = useGame();
+  const roundSerial = useGame(s => s.roundSerial);
+  useEffect(() => {
+    if (screen !== "playing" && screen !== "results") releaseRoomSession();
+  }, [screen]);
   const [booted, setBooted] = useState(false);
   const tutorialOffered = useRef(new Set<string>());
+  const inviteHandled = useRef(false);
+  useEffect(() => {
+    if (inviteHandled.current || !booted || !profile || profile.playerKey !== playerKey || screen === "auth") return;
+    if (new URLSearchParams(window.location.search).get("room")) {
+      inviteHandled.current = true;
+      setScreen("play");
+    }
+  }, [booted, profile, playerKey, screen, setScreen]);
 
   useEffect(() => {
-    // Check for an existing account session first.
+    // Boot: resolve the session, then prove the profile behind it exists. The
+    // first paint is the sign-in screen unless BOTH succeed — a hub with a
+    // blank profile is never shown, and a guest never lands in the game
+    // without choosing to.
     (async () => {
+      let session: SessionProbe = "error";
+      let profile: ProfileProbe = "skipped";
+      let account: { playerKey: string; email: string; name: string } | null = null;
       try {
         const res = await fetch("/api/auth/me");
-        if (res.ok) {
-          const data = await res.json();
-          if (data.authenticated) {
-            // Switch to the account's persisted playerKey.
-            try { localStorage.setItem("vanguard_player_key", data.playerKey); } catch {}
-            setPlayerKey(data.playerKey);
-            setSession({ email: data.email, name: data.name, playerKey: data.playerKey });
-            setAuthState("authenticated");
-            setScreen("menu");
-          } else {
-            setAuthState("guest");
-          }
-        } else {
-          setAuthState("guest");
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.authenticated) {
+          session = "authenticated";
+          account = { playerKey: data.playerKey, email: data.email, name: data.name };
+        } else if (data?.expired) {
+          session = "expired";
+        } else if (res.ok || res.status === 401) {
+          session = "guest";
         }
       } catch {
-        setAuthState("guest");
+        session = "error";
       }
+
+      if (session === "authenticated" && account) {
+        // Adopt the account's playerKey, then load its profile before the hub.
+        try { localStorage.setItem("vanguard_player_key", account.playerKey); } catch {}
+        setPlayerKey(account.playerKey);
+        setSession(account);
+        const loaded = await refreshProfile();
+        profile = loaded.ok ? "loaded" : loaded.authRequired ? "authRequired" : "error";
+      }
+
+      const decision = resolveAuthBoot({ session, profile });
+      if (decision.discardSession) {
+        // The cookie cannot be trusted: clear it on the server and drop the
+        // account key so a guest can never read someone else's profile.
+        void fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+        const guestKey = `p_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36).slice(-4)}`;
+        try { localStorage.setItem("vanguard_player_key", guestKey); } catch {}
+        setPlayerKey(guestKey);
+      }
+      setAuthState(decision.authState);
+      setScreen(decision.screen);
+      if (decision.notice) toast.error(decision.notice);
       setBooted(true);
     })();
   }, []);
+
+  // The hub is never painted without a profile, so if one goes missing while
+  // the game is up (dropped session, DB restart) retry briefly and then hand
+  // the player back to the sign-in screen instead of leaving them in an empty
+  // shell.
+  useEffect(() => {
+    if (!booted || screen === "auth" || profile) return;
+    let cancelled = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const attempt = async () => {
+      if (cancelled) return;
+      const res = await refreshProfile();
+      if (cancelled || res.ok) return;
+      if (++tries >= 3) {
+        setAuthState("guest");
+        setScreen("auth");
+        toast.error("We could not load your profile — please sign in again.");
+        return;
+      }
+      timer = setTimeout(attempt, 1200 * tries);
+    };
+    timer = setTimeout(attempt, 500);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [booted, screen, profile, playerKey, refreshProfile, setAuthState, setScreen]);
 
   // Ensure a player profile exists once auth is resolved (account or guest).
   useEffect(() => {
@@ -71,16 +143,28 @@ export default function Page() {
     if (screen === "tutorial") { tutorialOffered.current.add(playerKey); return; }
     if (!booted || screen !== "menu" || !profile || profile.playerKey !== playerKey || tutorialOffered.current.has(playerKey)) return;
     tutorialOffered.current.add(playerKey);
-    if (shouldOfferTutorial(profile, loadTutorialProgress(playerKey))) setScreen("tutorial");
+    if (!new URLSearchParams(window.location.search).has("room") && shouldOfferTutorial(profile, loadTutorialProgress(playerKey))) setScreen("tutorial");
   }, [booted, screen, profile, playerKey, setScreen]);
 
   const handleMatchEnd = async (r: MatchEndResult) => {
+    if(r.operation){
+      let operationFirstClearRewards:Awaited<ReturnType<typeof saveAccountOperation>>=[];
+      let operationRewardSyncPending=false;
+      if(r.won&&r.completed){
+        try{operationFirstClearRewards=await saveAccountOperation(playerKey,r.operation,r.deaths);await refreshProfile();}
+        catch(error){operationRewardSyncPending=true;toast.error(error instanceof Error?error.message:"Unable to sync campaign progress.");}
+      }
+      setMatchResult({...r,operationFirstClearRewards,operationRewardSyncPending});setScreen("results");roomSend({t:"readyNextRound"});return;
+    }
     try {
       const res = await fetch("/api/match/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          playerKey, kills: r.kills, deaths: r.deaths, headshots: r.headshots, assists:r.assists??0,
+          playerKey,
+          matchRunId: r.matchRunId,
+          onlineMatchToken: r.onlineMatchToken,
+          kills: r.kills, deaths: r.deaths, headshots: r.headshots, assists:r.assists??0,
           won: r.won, mode: r.mode, score: r.score,
           online: playConfig.online,
           completed: r.completed === true,
@@ -105,6 +189,7 @@ export default function Page() {
           perWeaponKills: r.perWeaponKills,
           perWeaponActions: r.perWeaponActions,
           perAttachmentKills: r.perAttachmentKills,
+          modeStats: r.modeStats,
           mapId: r.mapId,
         }),
       });
@@ -135,10 +220,12 @@ export default function Page() {
     } catch {
       setMatchResult({ ...r });
       setScreen("results");
+    } finally {
+      roomSend({ t: "readyNextRound" });
     }
   };
 
-  if (!booted || authState === "checking") {
+  if (!booted || authState === "checking" || (!profile && screen !== "auth")) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a]">
         <div className="text-center">
@@ -212,6 +299,7 @@ export default function Page() {
       {screen !== "playing" && <SiteNav />}
       {screen === "menu" && <MainMenu />}
       {screen === "play" && <Play />}
+      {screen === "operations" && <Operations />}
       {screen === "armory" && <Armory />}
       {screen === "range" && <FiringRange />}
       {screen === "profile" && <Profile />}
@@ -221,10 +309,12 @@ export default function Page() {
       {screen === "results" && <Results />}
       {screen === "playing" && loadoutWire && profile && (
         <GameCanvas
+          key={roundSerial}
           loadout={loadoutWire}
           mode={playConfig.mode}
           botCount={playConfig.botCount}
           botDifficulty={playConfig.botDifficulty}
+          operationId={playConfig.operationId}
           survivalTier={playConfig.survivalTier ?? "default"}
           online={playConfig.online}
           playerName={titledDisplayName(profile.name,profile.selectedTitle)}
@@ -232,10 +322,11 @@ export default function Page() {
           scoreLimit={playConfig.scoreLimit}
           timeLimitMin={playConfig.timeLimit}
           mapId={playConfig.mapId}
+          timeOfDay={playConfig.timeOfDay}
           roomConnect={roomConnect}
           onMatchEnd={handleMatchEnd}
           onExitWithStats={handleMatchEnd}
-          onExit={() => { setRoomConnect(null); setScreen("play"); }}
+          onExit={() => { setRoomConnect(null); setScreen(playConfig.operationId ? "operations" : "play"); }}
         />
       )}
       {screen === "playing" && !loadoutWire && (

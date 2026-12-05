@@ -8,18 +8,29 @@
 import { z } from "zod";
 import { MAP_TEXTURES } from "./map-textures";
 import {CASTLE_PROP_KINDS,CASTLE_SERVICES} from "./castle-scenery";
+import {VERDANT_PROP_KINDS} from "./verdant-scenery";
+import {ORBITAL_PROP_KINDS} from "./orbital-scenery";
+import {WHITEOUT_PROP_KINDS} from "./snowfield-scenery";
+import {BLACKSITE_PROP_KINDS} from "./blacksite-scenery";
+import {FLOODGATE_PROP_KINDS} from "./floodgate-powerhouse";
 
 export const MAP_PROP_KINDS = [
   "tree","bush","rock","ruin","temple","shop","lamp","container","crane",
-  "terminal","sign","antenna","building","boat","dock","garden","bench",
+  "terminal","sign","dynamite","antenna","ladder","building","boat","dock","garden","bench",
   "bandstand","sarcophagus","furnace","conveyor","hydraulic_press","generator",
   "storage_rack","vent_stack","industrial_pipe","steel_coil","cargo_pallet",
+  "molten_crucible","robotic_arm","cooling_silo","transformer_bank","foundry_hopper",
+  ...VERDANT_PROP_KINDS,
+  ...ORBITAL_PROP_KINDS,
+  ...WHITEOUT_PROP_KINDS,
+  ...BLACKSITE_PROP_KINDS,
+  ...FLOODGATE_PROP_KINDS,
   ...CASTLE_PROP_KINDS,
 ] as const;
 
 export const CITY_BUILDING_USES = [
   "house","cafe","supermarket","bakery","apartments","office","hotel",
-  "library","diner","clinic","workshop","gallery","florist","gym",
+  "library","diner","church","clinic","workshop","gallery","florist","gym",
 ] as const;
 export const CITY_BUILDING_SHAPES = ["rect","narrow","round"] as const;
 export const CITY_BUILDING_FACADES = ["brick","stucco","concrete","glass","timber","industrial"] as const;
@@ -50,6 +61,7 @@ export const MAP_PROP_SCHEMA = z.strictObject({
   facade:z.enum(CITY_BUILDING_FACADES).optional(),
   lotId:z.string().regex(/^city:-?[0-9]+:-?[0-9]+$/).optional(),
   turns:z.union([z.literal(0),z.literal(1),z.literal(2),z.literal(3)]).optional(),
+  tilt:number.optional(),
   castleUse:z.enum(CASTLE_SERVICES).optional(),
 });
 const surface = z.strictObject({

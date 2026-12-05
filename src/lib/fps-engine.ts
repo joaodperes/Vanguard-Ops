@@ -1,13 +1,28 @@
+import {DEFAULT_CONTROLS,canonicalKey,stick,type ControlSettings} from "./control-settings";
+import { isStealthBarrel } from "./weapon-fire-rules";
+import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
+import { canRequestRespawn, resolveRespawnPromptState, resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
+import { accumulateDamageContribution, isAssistContributionEligible } from "./combat-assists";
+import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
+import { resolveBotPursuitSpeed } from "./bot-movement-rules";
+import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
+import { frontierLoadoutForPreset } from "./frontier-loadouts";
+import { FRONTIER_LOADOUTS } from "./frontier-loadouts";
+import {squadIntent} from "./squad-coordination";
+import { operationById, createOperationState, tickOperation, operationEncounter, operationConfigValid, operationTarget, operationSite, operationAwarenessMultiplier, operationFeedbackEvents, syncOperationCartCollider, type OperationState } from "./operations";
+import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, survivalObjectiveSite, survivalObjectiveText, SURVIVAL_ROLE_INFO, type SurvivalRole, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
+import { combatIdentity, tracerIdentity } from "./combat-identity";
+import { combatThreats, type CombatHazard, type CombatThreat } from "./combat-threats";
 import { blastCanDamage, blastDistance, blastExposureDistance, blastUnobstructed } from "./explosion-damage-rules";
 import {wonderModuleEffects,wonderFinishById} from "./wonder-expansion";
 import {createWonderFinishTexture,updateWonderFinishTexture,createWonderKillVisual,type WonderKillVisual} from "./wonder-cosmetic-visuals";
 import {wonderMechModel,wonderAircraftModel,wonderHologramModel,wonderDroneModel,type WonderWorldVisual,JUGGERNAUT_VISUAL_PALETTE} from "./wonder-models";
 import {harbingerTuning,harbingerTargets,harbingerPlacement,HARBINGER_INTERVAL_MS,HARBINGER_SCAN_INTERVAL_MS} from "./harbinger-drone";
-import {wonderConeHit,seismicPulseHit,seismicPushPosition,ripperSegments,juggernautDropPoint,crushesAtLanding,mechTuning,phantomSpawnPosition,phantomTravelPosition,CHRONO_ANCHOR_MS,PHANTOM_DURATION_MS,CRYO_SLOW_MS,CRYO_SLOW_FACTOR,JUGGERNAUT_DROP_MS,JUGGERNAUT_ACTIVE_MS,JUGGERNAUT_MINIGUN_RATE,JUGGERNAUT_SHOTGUN_RATE,JUGGERNAUT_SWARM_RATE} from "./wonder-abilities";
+import {wonderConeHit,seismicPulseHit,seismicPushPosition,ripperSegments,juggernautDropPoint,crushesAtLanding,mechTuning,phantomSpawnPosition,phantomTravelPosition,CHRONO_ANCHOR_MS,PHANTOM_DURATION_MS,CRYO_SLOW_MS,CRYO_SLOW_FACTOR,JUGGERNAUT_CRUSH_RADIUS,JUGGERNAUT_DROP_MS,JUGGERNAUT_ACTIVE_MS,JUGGERNAUT_MINIGUN_RATE,JUGGERNAUT_SHOTGUN_RATE,JUGGERNAUT_SWARM_RATE} from "./wonder-abilities";
 import { syncFirstPersonCameraFov } from "./camera-projection";
 import { NvgScopePass, nvgScopeBlend } from "./nvg-scope-pass";
 import { coverPanels, coverPlacement, coverIdForBox, coverNextHp, coverExplosionDamage, coverBlastContact, DEPLOY_COVER_HP, DEPLOY_COVER_LIFETIME_MS, DEPLOY_COVER_PREFIX, type DeployedCover } from "./deployable-cover";
-import { rechargeTactical, spendTactical } from "./perks";
+import { rechargeTactical, spendTactical, tacticianRechargeProgress } from "./perks";
 import { SURVIVAL_BOT_WEAPONS, botPerkForMode, botPrimaryForMode, botWonderForMode, botSecondaryPrimary, botMovementPerkMultiplier, botAwarenessPerkMultiplier, botAttachmentsForMode, botActiveAttachments, botMagazineCapacity, emptyBotAttachments, type BotAttachmentMap } from "./bot-loadouts";
 import {addOperativeSkinDetails} from "./operative-appearance";
 import { captureThirdPersonDeathPose, applyThirdPersonDeathPose, resetThirdPersonDeathPose, type ThirdPersonDeathPoseStart } from "./third-person-death-pose";
@@ -25,17 +40,37 @@ import {buildWhiteoutSnow,updateWhiteoutSnow} from "./whiteout-weather";
 // ============================================================================
 import { clusterShots, clusterPositionAt, clusterDamage, clusterLifetime, CLUSTER_ID, CLUSTER_MAX_DAMAGE, type ClusterVolley } from "./cluster-grenades";
 import { RIOT_SHIELD_ID, RIOT_SHIELD_HP, RIOT_SHIELD_RECHARGE_MS, rayRiotShield, damageRiotShield, shieldBlocksFire, hitRiotShield, tickRiotShield, accelerateRiotShield, riotShieldCooldownMs, riotBashProfile, RIOT_BASH_KNOCKBACK } from "./riot-shield";
-import { usesWonderCharges } from "./game-data";
+import { usesWonderCharges, heatVentDurationMs, heatConversionReloadIsVent } from "./game-data";
 import { createRiotShieldModel, applyRiotShieldDamageVisual } from "./riot-shield-model";
 import { shieldPanel } from "./riot-shield";
 import * as THREE from "three";
 import { ExplosionEffects } from "./explosion-effects";
 import { regionRectangles } from "./map-blueprints";
-import { cityInteriorFixtures, cityFixtureMaterial, cityFixtureBallisticId, CITY_USE_FACADE_COLORS, CITY_FACADE_TINTS, mapPropBallisticId } from "./map-visuals";
+import { teamIdentity } from "./team-identity";
+import { cityInteriorFixtures, cityFixtureMaterial, cityFixtureBallisticId, CITY_USE_FACADE_COLORS, CITY_FACADE_TINTS, mapPropBallisticId, type SurfaceRecipe } from "./map-visuals";
 import {isCastlePropKind,castleFixtureBoxes} from "./castle-scenery";
 import {buildCastleScenery} from "./castle-prop-model";
-import { containerSideStripes } from "./container-details";
-import {buildFactoryMachinery,isFactoryMachineKind} from "./factory-machinery";
+
+import {buildFactoryMachinery,buildFactoryInteriorArchitecture,isFactoryMachineKind} from "./factory-machinery";
+import {
+  buildDetailedJungleTempleOrRuin,
+  buildJungleBush,
+  buildJungleRock,
+  buildJungleTree,
+  buildVerdantMasonryDressing,
+  buildVerdantProp,
+  isVerdantPropKind,
+} from "./verdant-scenery";
+import {
+  buildDetailedLamp,
+  buildDetailedTerminal,
+  buildOrbitalArchitectureAndVista,
+  buildOrbitalProp,
+  isOrbitalPropKind,
+} from "./orbital-scenery";
+import {buildWhiteoutProp,buildWhiteoutRailDressing,isWhiteoutPropKind} from "./snowfield-scenery";
+import {buildBlacksiteProp,buildBlacksiteInteriorDressing,isBlacksitePropKind} from "./blacksite-scenery";
+import {buildFloodgateProp,buildFloodgatePowerhouseDressing,isFloodgatePropKind} from "./floodgate-powerhouse";
 import {buildSteamVent,updateSteamVent} from "./steam-vent-visuals";
 import {whiteoutWeatherStatus,type MapEventStatus} from "./map-event-status";
 import {ctfDeliveryMarker} from "./ctf-map-visuals";
@@ -43,11 +78,12 @@ import {buildFloodgateBackdrop,setFloodgateBreachVisual,setFloodgatePurgeVisual,
 import {buildFloodgateColorDressing} from "./floodgate-color-dressing";
 import {buildFloodgateFreight,updateFloodgateFreight,setFloodgateFreightStage,floodgatePathHazards} from "./floodgate-topple";
 import {buildFloodgateDamCracks,updateFloodgateDamCracks} from "./floodgate-dam-cracks";
-import { createMapSurfaceMaterials, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
-import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
+import { createMapSurfaceMaterials, createMossDecalMaterial, createPatternedMaterial, mapBoxUV, mapFloorUV, type MapSurfaceMaterials } from "./map-materials";
+import { coolHeat, addHeat, freshHeat, nextArcTarget, burstShotIntervalMs, FEEDBACK_LOOP_TASER_MS, arcChainsEnabled, FLASH_BREACHER_FLASH_MS, CDP_PULSE_RADIUS, CDP_FLASH_MS, advanceCdpHitCount, DRILLCHARGE_BLAST_RADIUS, DRILLCHARGE_BLAST_DAMAGE, drillchargeSplashDamage, EXPLOSIVE_PAYLOAD_BLAST_RADIUS, EXPLOSIVE_PAYLOAD_BLAST_DAMAGE, explosivePayloadSplashDamage, precisionChargeProgress, precisionChargeMultiplier, precisionChargeConsumesLockout, precisionChargeHeatForHold, PRECISION_CHARGE_SHOT_HEAT, PRECISION_CHARGE_FULL_HEAT, FLASH_BREACHER_REARM_MS, PRECISION_CHARGE_LOCKOUT_MS, shotWouldOverheat, HEAT_CONVERSION_VENT_DELAY_MS, type HeatState, type ArcCandidate } from "@/lib/weapon-mechanics";
 import { io as ioClient } from "socket.io-client";
 import { resolveGameServerConnection } from "@/lib/game-network";
-import { equipmentById, type EquipmentId } from "@/lib/equipment";
+import { resolveMapLighting, normalizeTimeOfDay, timeOfDayBotVisionMultiplier, type TimeOfDay, type ResolvedMapLighting } from "@/lib/time-of-day";
+import { equipmentById, tacticalSupplyAfterKitChange, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER, type EquipmentId } from "@/lib/equipment";
 import { equipmentSoundFor, equipmentSoundVolume, type EquipmentAudioPhase } from "@/lib/equipment-audio";
 import { tacticalProjectileVisual } from "@/lib/tactical-projectile-visuals";
 import { TASER_ADS_BLOCK_MS, TASER_HIPFIRE_SPREAD_MULTIPLIER, isTaserAdsBlocked, taserMovementJitter, flashFacingExposure, MINE_TRIGGER_RADIUS, MINE_SPLASH_RADIUS, groundMineImpact, mineContactPoint, closestShotMine, mineOwnerActive, fragDamage, flashDurationMs, flashAudioGain, mineSplashDamage, tacticalDirectDamage, survivalNonLethalTaserDamage } from "./tactical-balance";
@@ -64,10 +100,13 @@ import { rayCombatantHit } from "./combat-hitboxes";
 import { selectBodyPenetrationHits, type BodyRayContact } from "./body-penetration";
 import { resolveMaterialPenetrationShot, traceCoverPenetration } from "./cover-penetration";
 import { authoredBallisticCover, applyConfirmedCoverImpact, coverMaxIntegrity, damageBallisticCoverOnShot, damageBallisticCoverFromExplosion, reconcileBallisticCover } from "./material-cover-damage";
-import type { MaterialCoverImpact } from "./game-protocol";
+import type { MaterialCoverImpact, GunGameAttachmentKits } from "./game-protocol";
 import { launcherSplashFactor, launcherBlastVisibilityOrigin, launcherSplashContact } from "./launcher-effects";
-import { meleeSwingPose } from "./melee-styles";
+import { meleeHoldPose, meleeSwingMs, meleeSwingPose, meleeUsesTwoHands } from "./melee-styles";
 import { adsClearance } from "./viewmodel-clearance";
+import { combatantMarkers, friendlyMarkerVisible } from "./combatant-markers";
+import { sightRiserHeight } from "./viewmodel-sight-clearance";
+import { decayViewmodelKick, viewmodelKickPerShot } from "./viewmodel-motion";
 import { buildMeleeWeaponParts } from "./melee-model";
 import { automaticBloom } from "./automatic-spread";
 import { fullWonderCharges, drainedWonderCharges, tickWonderCharges, spendWonderCharge, spendHellfireFuelOnShot, accelerateWonderCharge, refundWonderCharge, wonderCooldownMs, type WonderChargeRules, type WonderChargeState } from "./wonder-charge";
@@ -75,15 +114,15 @@ import { selectSmartTarget, selectSmartTargets, SMART_MAX_TAGS, SMART_TAG_MS, HE
 import { botTactics, botDetectionRange, botWantsCombatJump, botCornerScan } from "./bot-difficulty";
 import { botAirStep, botHasJumpClearance } from "./bot-physics";
 import { botMoveMultiplier, botDecisionDelay, botReactionDelay, botTurnLerp, botAimDriftMultiplier } from "./bot-difficulty";
-import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier, recoilMultiplier, swayMultiplier, scavengerAmmoAmount, SCAVENGER_PICKUP_RADIUS, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_ARM_MS } from "@/lib/perks";
+import { perkById, reloadDurationMultiplier, regenDelayMs, sprintDrainMultiplier, recoilMultiplier, swayMultiplier, explosiveDamageMultiplier, tacticalDebuffMultiplier, isExplosiveDamageSource, scavengerAmmoAmount, SCAVENGER_PICKUP_RADIUS, SCAVENGER_DROP_LIFETIME_MS, SCAVENGER_PICKUP_ARM_MS } from "@/lib/perks";
 import { calculateThrowPath, type ThrowPath } from "@/lib/throw-trajectory";
 import { weaponLaserRay } from "./weapon-laser";
 import { sampleReloadMotion, sampleDeployMotion, sampleWeaponSwapMotion, sampleRiotShieldSwapMotion, WEAPON_SWAP_VISUAL_MS, WEAPON_SWAP_HANDOFF, reloadMotionFor, equipmentMotionFor, deployDurationMs, supportHandRestMode, supportActionWeight, usesCompactSupportArm, supportElbowPosition, animatedSupportArm, calibratedSupportArm, visualReloadRecoveryActive, supportArmFraming, usesLongSupportArm, SUPPORT_LONG_UPPER_ARM_LENGTH, SUPPORT_LONG_FOREARM_LENGTH, SUPPORT_UPPER_ARM_LENGTH, SUPPORT_FOREARM_LENGTH, SUPPORT_SIDEARM_UPPER_LENGTH, SUPPORT_SIDEARM_FOREARM_LENGTH, type DeployMotion, type ReloadMotion, type ActionPose, type ShellReloadSequence } from "@/lib/first-person-animation";
-import { buildGunGameWeapons, canCompleteGunGame, gunGameMeleeShortcutWeapon } from "@/lib/gun-game";
+import { buildGunGameWeapons, buildGunGameAttachments, canCompleteGunGame, gunGameMeleeShortcutWeapon } from "@/lib/gun-game";
 import { chooseBotPatrolPoint, botPatrolDistance } from "@/lib/bot-patrol";
 import { botNextWaypoint, botHighGroundWaypoint, botEntersHazard, botMapRouteGoal } from "@/lib/bot-routing";
 import { BotRouteBudget, botRouteJitter } from "./bot-performance-budget";
-import { botAnimationIntervalMs, cityDetailDistance, partitionCoverIntoRenderCells, pixelRatioCap, type RenderQuality } from "./render-performance";
+import { botAnimationIntervalMs, cityDetailDistance, pixelRatioCap, type RenderQuality } from "./render-performance";
 import { batchStaticPropMeshes, batchStaticMapMeshes } from "./static-prop-batching";
 import { CoverSpatialIndex } from "@/lib/cover-spatial-index";
 import { mapCoverIndex, invalidateMapCoverIndex } from "./map-cover-index";
@@ -91,52 +130,76 @@ import { ActorSpatialIndex } from "./actor-spatial-index";
 import { MovementSendBudget } from "./movement-send-budget";
 import { PerformanceSamples } from "./performance-samples";
 import { WorldLightBudget } from "./world-light-budget";
-import {cityHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
+import {cityHighGroundGoals,surfaceHighGroundGoals,mergeHighGroundGoals,chooseCityHighGroundGoal,cityHighGroundStep,type HighGroundGoal} from "@/lib/city-high-ground";
 import { cityCoverKey, hiddenCityColliderKeys } from "./city-render-colliders";
+import { MAP_BLUEPRINTS } from "./map-blueprints";
+import { castleWallDressing } from "./castle-wall-dressing";
+import { BALLISTIC_MATERIAL_LOOKS, HARD_MATERIAL_TREATMENT, hasBallisticLook, occludesShots,
+  type BallisticLook } from "./ballistic-material-visuals";
+import type { BallisticMaterial } from "./cover-penetration";
 import { turretCanTrack, turretCanAttack, turretDeployPosition, TURRET_DAMAGE, TURRET_INTERVAL_MS, TURRET_LIFETIME_MS, TURRET_MUZZLE_HEIGHT, TURRET_HP } from "./turret-rules";
 import { buildBulletSpitterModel } from "./bullet-spitter-model";
 import { createFiringRangeMap, RANGE_TARGETS, RANGE_MOVING_TARGETS, RANGE_MATERIAL_STATIONS, RANGE_MATERIAL_SHOOT_Z, movingRangeTargetPosition } from "./firing-range";
 import { gravityTravelMs, gravityPullOffset, gravityBlastDamage, gravityImpact, gravityTargetDistance, gravityClientTime, GRAVITY_WELL_DURATION_MS, GRAVITY_WELL_RADIUS } from "./gravity-well";
 import { dragonBreathIgnition,dragonBreathVisualUntil } from "./incendiary-status";
 import { corrosionImpactDamage, corrosionTickDamage, corrosionImpactDistance, CORROSION_DURATION_MS, CORROSION_TICK_MS } from "./corrosion-damage";
-import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineInReach, stormEnemy, stormTargetPoint, nextStormChainTarget, STORM_MINE_ARM_MS, STORM_MINE_LIFETIME_MS, STORM_MAX_MINES_PER_OWNER, STORM_MINE_TARGET_COOLDOWN_MS, STORM_MAX_DIRECT_HITS_PER_TARGET, STORM_DIRECT_DAMAGE, STORM_MINE_DAMAGE, STORM_CHAIN_JUMPS, STORM_MINE_JUMPS, STORM_CHAIN_DECAY, STORM_MINE_CHAIN_RADIUS, type StormVictim } from "./stormweaver";
+import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineInReach, stormEnemy, stormTargetPoint, nextStormChainTarget, STORM_MINE_TRIGGER_RADIUS, STORM_MINE_ARM_MS, STORM_MINE_LIFETIME_MS, STORM_MAX_MINES_PER_OWNER, STORM_MINE_TARGET_COOLDOWN_MS, STORM_MAX_DIRECT_HITS_PER_TARGET, STORM_DIRECT_DAMAGE, STORM_MINE_DAMAGE, STORM_CHAIN_JUMPS, STORM_MINE_JUMPS, STORM_CHAIN_DECAY, STORM_MINE_CHAIN_RADIUS, type StormVictim } from "./stormweaver";
 import { advanceKillChain, type KillChainState } from "./kill-chain";
+import { frontierWeaponIdAllowed, frontierReserveAmmo, searchDestroySitesForMap, insideSearchDestroySite, SEARCH_DESTROY_RULES, hardpointZonesForMap } from "./game-mode-rules";
 import { isFlagDefenseKill, largestScoreDeficit } from "./match-bonus-tracking";
 import { advanceIncrementalReload } from "./incremental-reload";
+import { botReloadDurationMs, incrementalReloadStepMs, shouldBotSmartReload, weaponReloadDurationMs } from "./weapon-reload-rules";
+import { weaponFireIntervalMs, weaponShotReady } from "./weapon-fire-rules";
 import { shotSpread, shotBloomIncrease, recoilKickRadians, sustainedRecoilMultiplier, firingMotionFactor, spreadShotDirection } from "./weapon-accuracy";
 import { shotgunPelletDirection, shotgunConeRadians } from "./shotgun-pattern";
 import { normalizeSurvivalTier, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds, type SurvivalTier } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalOutgoingMultiplier, survivalIncomingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalMovementMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeId, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks } from "./survival-upgrades";
 import { botCombatDecision, botPatrolSprint, botShotSpread } from "./bot-combat-posture";
+import { scoreBotTarget } from "./bot-target-selection";
 import { botRememberSighting, botInvestigation, botCanHearNoise, botRememberNoise, botRememberHit, botAlertInvestigation, type BotNoise, type BotAlert, type BotSighting } from "./bot-awareness";
-import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
-import { MOVEMENT, SPRINT_STAMINA, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
-import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPETS, forestLogCoverId } from "./forest-warfare";
+import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, FRONTIER_BOT_PRESET_BY_ARCHETYPE, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
+import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
+import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPETS,
+  FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, FOREST_CANOPY_TREE_COVER,
+  FOREST_BASE_TREES, FOREST_CANOPY_TREES, FOREST_CANOPY_BRIDGES, forestCoverRenderedByProxy,
+  forestLadderOffset, forestTreeHatch, type ForestGiant,
+  FOREST_LADDER_Z_HALF, forestLogCoverId } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
-import { CTF_SPEED_MULTIPLIER, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
+import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import {
-  getMap, MAP_LIST, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS,
+  getMap, MAP_LIST, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS, LADDER_CLIMB_SPEED,
   SURVIVAL_RESPAWN_MS, survivalWaveBotCount, survivalWaveHealthMul, survivalWaveDamageMul,
-  GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, KC_TAG_LIFETIME_MS, KC_PICKUP_RADIUS, killConfirmedPickupPoints,
+  GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, KC_TAG_LIFETIME_MS, KC_PICKUP_RADIUS, killConfirmedPickupPoints, killConfirmedTagExpiresAt,
   type C2S, type Vec3, type LoadoutWire, type GameMode, type MapId, type MapDef, type SnapshotPlayer, type S2C, type KillFeedEntry, type CoverBox, type BotDifficulty, type KillDifficulty, type KillConfirmedTag,
 } from "@/lib/game-protocol";
 import {
-  weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
-  SIGHT_DEFS, sightDefForType, hasMountedSight, weaponSlot, WEAPONS, weaponAttachmentSlots, weaponSupportsCharm,
+  ATTACHMENTS, attachmentById, weaponById, weaponSkinById, playerSkinById, computeEffectiveStats, effectiveHeatConfig, damageAtRange, maxWeaponHitRange, projectileSplashRadius,
+  sightDefForType, hasMountedSight, weaponSlot, WEAPONS, weaponAttachmentSlots, weaponSupportsCharm,
   type AttachmentSlot, type EffectiveStats, type SightType, type SightDef,
   type WeaponSlot, type WeaponDef, type WeaponCategory, type WeaponConditionMetric,
 } from "@/lib/game-data";
+import { searchDestroyInteractionFor } from "@/lib/search-destroy-interaction";
 import { SoundManager } from "@/lib/sound";
+import { recordMagazineKill, resetMagazineKillCount } from "@/lib/magazine-kill-tracking";
 import { ctfFeedback, type CtfAction } from "./ctf-feedback";
 import { WeaponAudio, weaponAcousticSpace, type WeaponSoundCategory } from "@/lib/weapon-audio";
 import { audioGainLevels, DEFAULT_AUDIO_MIX } from "./audio-mix";
 import { buildFirstPersonWeapon, buildBastionIronSights, weaponHoldPoints, firstPersonSupportGrip, firstPersonShellContacts, WEAPON_VISUALS, firstPersonPresentationScale, firstPersonHipPull, FIRST_PERSON_COMPACT_SCALE, WORLD_WEAPON_VISUAL_SCALE } from "@/lib/weapon-models";
 import { hideFirstPersonRigOnDeath, syncFirstPersonSupportArmVisibility } from "./first-person-rig-visibility";
-import { BASTION_CARTRIDGE_SEATED_Z, BASTION_CARTRIDGE_TRAVEL_Z, BASTION_CYLINDER_OPEN_X, BASTION_REAR_SIGHT, BASTION_FRONT_SIGHT_Y, bastionReloadFrame } from "@/lib/bastion-revolver-rig";
+import { ironAimLineLocal, IRON_POST_WIDTH, IRON_POST_HEIGHT, IRON_POST_DEPTH, IRON_POST_RISE, IRON_POST_Z, IRON_EAR_WIDTH, IRON_EAR_HEIGHT, IRON_EAR_DEPTH, IRON_EAR_X, IRON_EAR_Y, IRON_BRIDGE_WIDTH, IRON_BRIDGE_HEIGHT, IRON_BRIDGE_DEPTH, IRON_BRIDGE_Y, ADS_CAMERA_DISTANCE } from "@/lib/viewmodel-iron-sight";
+import { BASTION_CARTRIDGE_SEATED_Z, BASTION_CARTRIDGE_TRAVEL_Z, BASTION_CYLINDER_OPEN_X, BASTION_REAR_SIGHT, BASTION_FRONT_SIGHT_Y, BASTION_FRONT_BLADE_HEIGHT, bastionReloadFrame } from "@/lib/bastion-revolver-rig";
 import { placeFirstPersonActionTarget } from "./first-person-action-target";
+import {
+  NO_ATTACHMENTS, attachmentMap, equippedWeapon,
+  needsFreshBoltChamber, needsFullKnifePouch, type AttachmentMap, type EquippedWeapon,
+} from "./equipped-weapon";
+import {
+  ALTERNATE_FIRE_ATTACHMENTS, alternateFireAttachment, firesProjectileRound, hasAlternateFire,
+  usesBoltCharges,
+} from "./weapon-behaviour";
 import { createWeaponCharm, swingWeaponCharm, weaponCharmMountPoint } from "@/lib/weapon-charms";
-import { canStartWeaponReload, crossbowReloadCycleMs, crossbowReloadControlsCadence, isFanHammer, isAkimboWeapon, akimboHandCapacity, akimboPumpStroke, akimboHandReady, akimboReloadDip, akimboCrossDrawAmount, type AkimboHand } from "@/lib/weapon-mechanics";
+import { canStartWeaponReload, crossbowReloadCycleMs, crossbowReloadControlsCadence, isFanHammer, isAkimboWeapon, akimboHandCapacity, akimboPumpStroke, akimboHandReady, akimboReloadDip, akimboCrossDrawAmount, FAN_HAMMER_FIRE_RATE, FAN_HAMMER_SPREAD_MULTIPLIER, type AkimboHand } from "@/lib/weapon-mechanics";
 import { cosmeticById } from "@/lib/cosmetics";
 import { coatsAllWeaponParts } from "@/lib/weapon-finish";
 import {
@@ -146,19 +209,23 @@ import {
 import { buildLavaSurface } from "./lava-surface";
 import {
   BOT_STEP_HEIGHT, botGroundHeight, botMoveBlocked as blocksBotMotion,
-  resolveBotOverlap, botNextFeetY,
+  resolveBotOverlap, botNextFeetY, botLadderClimb,
 } from "@/lib/bot-physics";
+
+import { useGame } from "./game-store";
+import { acquireRoomSocket, releaseRoomSession, getRoomStatus } from "./room-session";
 
 export interface LobbyState {
   active: boolean;        // true while the room is in the "lobby" phase (pre-match)
   isHost: boolean;        // whether the local player is the room host (can start)
   players: SnapshotPlayer[];  // current lobby roster (humans only — no bots in lobby)
   roomName: string;
+  hostSocketId?: string;
 }
 
 export interface EngineOptions {
   mode: GameMode;
-  gungamePreset?: "all" | "cqc" | "long_range";
+  gungamePreset?: "all" | "cqc" | "long_range" | "assault" | "smg" | "shotgun" | "dmr" | "sniper" | "lmg";
   gungameMultiplier?: number;
   botCount: number;
   online: boolean;
@@ -172,6 +239,7 @@ export interface EngineOptions {
   team: "red" | "blue" | "ffa";
   socketPort: number;
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   onHud: (hud: HudState) => void;
   onKillFeed: (e: KillFeedEntry) => void;
   onMatchEnd: (r: MatchEndResult) => void;
@@ -188,6 +256,7 @@ export interface EngineOptions {
   startedAt?: number;          // performance.now() at match start
   autoAdsOnFire?: boolean;     // automatically ADS when firing (default false)
   invertY?: boolean;           // invert vertical look (default false)
+  operationId?: string;
   survivalTier?: SurvivalTier;
   botDifficulty?: BotDifficulty;  // scales bot skill ("mixed" rolls per bot), default "normal"
   renderQuality?: RenderQuality; // presentation only; never alters simulation or collision
@@ -196,7 +265,9 @@ export interface EngineOptions {
   weaponVolume?: number;       // 0..100, gunfire, reloads, weapon handling
   combatVolume?: number;       // 0..100, hits, eliminations and damage
   uiVolume?: number;           // 0..100, countdown and match/objective alerts
-  // Room lobby: when set, the engine sends createRoom/joinRoom instead of joinMatch.
+  musicVolume?: number;        // 0..100, background music and map ambience
+  voiceVolume?: number;        // 0..100, tactical voice lines and radio comms
+  // Online play requires an explicit room creation or room-browser selection.
   roomConnect?: {
     kind: "create" | "join";
     config?: import("./game-protocol").CreateRoomConfig;
@@ -205,6 +276,20 @@ export interface EngineOptions {
     roomName?: string;
     team?: "red" | "blue" | "auto";  // requested team for joinRoom (TDM only)
   };
+}
+
+/** How long a launcher shot verdict stays on the Gun Game HUD, and how long the
+ *  client waits for the server's shotFx echo before calling the shot rejected. */
+export const LAUNCHER_REPORT_MS = 6000;
+export const LAUNCHER_REPORT_SETTLE_MS = 900;
+
+export interface GungameLauncherReport {
+  /** Display name of the launcher that fired. */
+  weapon: string;
+  /** The server echoed an accepted shotFx for it. */
+  confirmed: boolean;
+  /** The echo window elapsed with nothing back: the shot was dropped. */
+  rejected: boolean;
 }
 
 export interface HudState {
@@ -218,6 +303,12 @@ export interface HudState {
   akimboHandMagSize?: number;
   reloading: boolean;
   heat?: number;
+  /** Precision Charge shares the heat bar: 0..1 while ADS-charging. */
+  precisionCharge?: number;
+  /** Remaining cooldown after a full-charge (lethal) shot, in ms. */
+  precisionChargeCooldownMs?: number;
+  /** A fully charged Electron shot is available right now. */
+  precisionChargeReady?: boolean;
   overheated?: boolean;
   boltCharges?: number;
   knifeRechargeMs?: number;
@@ -228,21 +319,63 @@ export interface HudState {
   scavengerPacksNearby?: number;
   matchEnding?: string;
   quickMeleeAt?: number;
+  equipmentId?: string;
   equipmentName?: string;
   equipmentCharges?: number;
   equipmentRechargeMs?: number;
+  /** 0..1 progress of the Tactician perk's next charge (0 when not recharging).
+   *  Drives the reloading pie around the tactical icon instead of a timer. */
+  equipmentRechargeProgress?: number;
   flashRemainingMs?: number;
   taserRemainingMs?: number;
+  suppressionRemainingMs?: number;
+  /** Stable catalog id of the special action bound to V, if any. */
+  specialActionId?: string;
+  /** Multi-line description of special hardware kept off the tactical cluster. */
+  specialAttachmentName?: string;
+  /** Gun Game only: the attachments the current tier's weapon rolled, by display
+   *  name, in slot order. The roll is optional — a tier can arrive bare, with one
+   *  slot filled or with all four — so this is a list of what is fitted right
+   *  now, never a fixed loadout. The HUD keeps it on screen for the whole tier,
+   *  so the player always knows what the current gun actually has fitted. */
+  gungameAttachmentNames?: string[];
+  /** Gun Game only: verdict on the last launcher shot. The client draws its own
+   *  rocket the instant the trigger is pressed, so a visible warhead does not
+   *  prove the server accepted the shot. `rejected` means no shotFx echoed back
+   *  in time: the server dropped the shot, so no splash was ever resolved. */
+  gungameLauncherReport?: GungameLauncherReport;
+  specialActionLabel?: string;
+  specialMode?: boolean;
+  specialAmmo?: number;
+  /** Flash Breacher rearm timer (ms) and whether its flash is on cooldown. */
+  flashBreacherRearmMs?: number;
+  /** 0..1 recharge completed, for the V icon's cooldown pie. Used by the
+   *  bayonet charge (which has no charges, only a 6 s cooldown). */
+  specialCooldownProgress?: number;
   weaponName: string;
   weaponId: string;
   alive: boolean;
   respawnIn: number;
+  /** True once the respawn timer has elapsed: the HUD swaps the countdown for
+   *  the click-to-respawn prompt instead of reviving the player. */
+  respawnReady?: boolean;
   kills: number;
   deaths: number;
   score: number;
   teamScores: { red: number; blue: number };
+  teamAlive?: { red: number; blue: number };
   playerTeam?: string; // authoritative viewer team, also available before scoreboard synchronization
   ctfFlags?: CtfFlags;
+  hardpoint?: import("./game-mode-rules").HardpointState;
+  searchDestroy?: import("./game-mode-rules").SearchDestroyState;
+  searchDestroyCarrierAlert?: boolean;
+  /** S&D prompt + hold state. `progress` is 0..100 for plant AND defuse. */
+  searchDestroyInteraction?: import("./search-destroy-interaction").SearchDestroyInteractionView;
+  searchDestroyRoundNotice?: { text: string; at: number };
+  searchDestroyCarrierName?: string;
+  searchDestroyBombDistance?: number;
+  isBombCarrier?: boolean;
+  frontierAmmoRemaining?: number;
   orbitalCharge?: number;
   orbitalKillsRequired?:number;
   orbitalReaper?: boolean;
@@ -265,16 +398,25 @@ export interface HudState {
   scoreboard: ScoreRow[];
   killFeed: KillFeedEntry[];
   lastDeath?: { killer:string; weaponId:string; attachments:string[] };
+  spectatorTargetName?: string;
+  spectatorTargetHealth?: number;
+  spectatorTargetMaxHealth?: number;
+  spectatorTargetWeaponId?: string;
+  spectatorTargetAmmo?: number;
+  spectatorTargetIndex?: number;
+  spectatorTargetCount?: number;
   lastElimination?: { at: number; victim: string; headshot: boolean };
   hitMarker: number;     // timestamp of last hit
   headshotMarker?: number;  // Round 20g: timestamp of last headshot hit (distinct visual)
   damageFlash: number;   // timestamp of last damage taken
   riotShieldHitFlash?: number; // softer impact cue when Bulwark absorbs a bullet
   pointerLocked: boolean;
+  controllerScoreboard?:boolean;
   ping: number;
   // killstreak callout (timestamp + label) — set when player achieves multi-kill
   killstreak?: { at: number; label: string; color: string; icon: string };
   // damage direction indicator (radians, 0 = front)
+  combatThreats?: CombatThreat[];
   damageDir?: number;
   damageDirAt?: number;
   // map info for HUD
@@ -291,7 +433,7 @@ export interface HudState {
   scoped: boolean;
   // Round 20h: Local player spawn protection (for first-person shield overlay).
   selfSpawnProtected?: boolean;
-  radar?: { size: number; playerX: number; playerZ: number; yaw: number; regions?: { x: number; z: number; w: number; h: number }[]; lava?: { x: number; z: number; w: number; h: number }[]; cover: { x: number; z: number; w: number; h: number }[]; markers: { id: string; x: number; z: number; kind: "ally" | "fire" }[] };
+  radar?: { size: number; playerX: number; playerZ: number; yaw: number; regions?: { x: number; z: number; w: number; h: number }[]; lava?: { x: number; z: number; w: number; h: number }[]; cover: { x: number; z: number; w: number; h: number }[]; markers: { id: string; x: number; z: number; kind: "ally" | "fire" }[]; hardpoint?: { x: number; z: number; nextX?: number; nextZ?: number; owner?: "red" | "blue" | "contested" | "neutral" } };
   // Dynamic crosshair spread: 0 = tight, 1 = max bloom. Driven by movement,
   // sprinting, jumping, firing — the HUD uses this to size the crosshair gap.
   spreadFactor: number;
@@ -306,11 +448,13 @@ export interface HudState {
   // when not sprinting (like health regen, but faster). At 0 stamina, sprint is
   // blocked until stamina regens above a small threshold.
   stamina: number;
-  staminaCooldownMs: number;  // 0 when regen is active, > 0 while waiting
+  staminaCooldownMs: number;
+  weaponPickupPrompt?: string;
   // Equipped weapon slot. Drives the HUD's weapon-slot indicator (1/2/3).
   weaponSlot: WeaponSlot;
   // Per-slot weapon names (so the HUD can show all three slots' weapons).
   primaryName: string;
+  emptyPrimary?: boolean;
   secondaryName: string;
   meleeName: string;
   wonderName?: string;
@@ -324,6 +468,7 @@ export interface HudState {
   wonderSlotCooldownMs?: number;
   wonderSlotChargeTotalMs?: number;
   sightAttachmentId?: string | null;
+  aimDistanceMeters?: number | null;
   wonderShieldHp?: number;
   wonderShieldRechargeMs?: number;
   mechArmor?:number;
@@ -341,7 +486,14 @@ export interface HudState {
   turretDeployPending?: boolean;
   turretDeployFailed?: boolean;
   // survival mode info (undefined for FFA/TDM)
+  survivalObjective?: SurvivalObjective;
+  survivalObjectiveHint?: string;
+  survivalSpecialistHints?: string[];
   survivalWave?: number;
+  operation?: OperationState;
+  operationNotice?: {kind:"objective"|"intel"|"challenge";message:string;at:number};
+  operationWaypoint?: {x:number;z:number;distance:number;angle:number;vertical:number};
+  operationIntel?: {x:number;z:number};
   survivalTier?: SurvivalTier;
   survivalUpgradeOffer?: SurvivalUpgradeOffer;
   survivalPaused?: boolean;
@@ -379,11 +531,13 @@ export interface HudState {
 }
 
 export interface ScoreRow {
-  id: string; name: string; team: string; kills: number; deaths: number; score: number; isBot: boolean; isSelf: boolean;
+  id: string; name: string; team: string; kills: number; deaths: number; score: number; isBot: boolean; isSelf: boolean; isBombCarrier?: boolean;
 }
 
 export interface MatchEndResult {
   kills: number; deaths: number; headshots: number; assists?: number; won: boolean; score: number; mode: GameMode;
+  matchRunId?: string;
+  onlineMatchToken?: string;
   standings: { id: string; name: string; team: string; kills: number; deaths: number; score: number; assists?: number; isBot: boolean }[];
   durationSec?: number;
   completed?: boolean; // natural finish or early exit
@@ -400,6 +554,7 @@ export interface MatchEndResult {
   participants?: number;
   weaponId?: string;
   survivalWaves?: number;
+  operation?: OperationState;
   survivalTier?: SurvivalTier;
   // Per-kill difficulty breakdown (one entry per kill). Used by the rewards API
   // to scale XP/credits by victim difficulty. Values: easy|normal|hard|veteran|enemy_player.
@@ -416,6 +571,11 @@ export interface MatchEndResult {
   perWeaponActions?: Record<string, Partial<Record<WeaponConditionMetric, number>>>;
   mapId?: string;
   perAttachmentKills?: Record<string, number>;
+  modeStats?: {
+    searchDestroy?: { redRounds: number; blueRounds: number; roundsPlayed: number; playerRoundsWon?:number; plants?:number; defuses?:number };
+    hardpoint?: { redObjectiveSeconds: number; blueObjectiveSeconds: number; contestedSeconds: number; redScore: number; blueScore: number; playerObjectiveSeconds?:number };
+    frontier?: { ammoRemaining: number };
+  };
   confirmations?: number;
   denials?: number;
 }
@@ -472,6 +632,7 @@ interface BotAI {
   archetype: BotArchetype;
   secondaryWeaponId?:string;
   primaryWeaponId?:string;
+  frontierPresetId?: import("./game-mode-rules").FrontierLoadoutPresetId;
   secondaryAmmoInMag?:number;
   nextWeaponSwitchAt?:number;
   wonderEquippedUntil?:number;
@@ -487,6 +648,8 @@ interface BotAI {
   stuckSince: number;
   nextRouteAt?: number;
   routeWaypoint?: Vec3 | null;
+  /** True while the bot is holding a ladder rung this tick. */
+  climbingLadder?: boolean;
   lastPosX: number;
   lastPosZ: number;
   nextCombatJumpAt?:number;
@@ -527,6 +690,9 @@ interface Combatant {
   nameSprite?: THREE.Sprite;
   healthBar?: THREE.Mesh;
   healthBarBg?: THREE.Mesh;
+  survivalRole?: SurvivalRole;
+  survivalMaxHealth?: number;
+  survivalAbilityLeft?: number;
   bossMaxHealth?: number;
   eliteMaxHealth?: number;
   bossCharge?: number;
@@ -643,17 +809,59 @@ function groundHeightAt(cover: CoverBox[], x: number, z: number, feetY: number, 
     const cx = cov.pos[0], cz = cov.pos[2];
     const hx = cov.size[0], hz = cov.size[2];
     const topY = cov.pos[1] + cov.size[1];
-    // Only consider surfaces the player can stand on (top of box), within step reach
-    if (topY > feetY + BOT_STEP_HEIGHT) continue; // same step capability as server/local bots
+    // Ladder rungs support a climber who has reached them, but never yank the
+    // player up a rung per frame: climbing speed is applied by updateMovement.
+    const reach = cov.ladder ? radius + 0.05 : radius * 0.5;
+    if (cov.ladder ? topY > feetY + 0.06 : topY > feetY + BOT_STEP_HEIGHT) continue;
     if (topY <= ground) continue;
-    if (Math.abs(x - cx) < hx + radius * 0.5 && Math.abs(z - cz) < hz + radius * 0.5) {
+    if (Math.abs(x - cx) < hx + reach && Math.abs(z - cz) < hz + reach) {
       ground = topY;
     }
   }
   return ground;
 }
 
+/** How far below the feet a rung can still be grabbed. Without this a player
+ *  standing on the deck could not start climbing down: every rung of the column
+ *  is at or under the feet up there. */
+const LADDER_REACH_BELOW = 0.9;
+
+/** The ladder rung volume the actor is holding, if any. Rungs above the feet
+ * keep the climb going; the top rung only counts once the feet have reached it. */
+function ladderAt(cover: CoverBox[], x: number, z: number, feetY: number, radius: number): CoverBox | null {
+  for (const cov of cover) {
+    if (!cov.ladder) continue;
+    const topY = cov.pos[1] + cov.size[1], bottomY = cov.pos[1] - cov.size[1];
+    // Rungs below the feet are still held: standing on a deck at the ladder's
+    // crest has to let a player grab it and climb back down. Only rungs far
+    // below the feet (more than one body of travel) are out of reach.
+    if (topY <= feetY - LADDER_REACH_BELOW) continue;
+    if (bottomY > feetY + PLAYER_HEIGHT * 0.6) continue; // rung above the hands: nothing to hold
+    if (Math.abs(x - cov.pos[0]) < cov.size[0] + radius && Math.abs(z - cov.pos[2]) < cov.size[2] + radius) return cov;
+  }
+  return null;
+}
+
 type OfflineProximityMine = { pos: Vec3; mesh: THREE.Group; ownerId: string; ownerTeam: string };
+/** Detailed static props whose many primitive parts are merged into a few
+ *  draw calls after build. Nothing references their children afterwards and
+ *  none of them is destructible (their colliders are concrete/reinforced). */
+const STATIC_BATCHED_PROP_KINDS: ReadonlySet<string> = new Set([
+  "container", "crane", "ladder", "dock", "boat", "sarcophagus", "terminal",
+  "ruin", "temple", "tree", "bush", "rock",
+  "furnace", "conveyor", "hydraulic_press", "vent_stack", "storage_rack",
+  "generator", "steel_coil", "industrial_pipe",
+  "molten_crucible", "robotic_arm", "cooling_silo", "transformer_bank", "foundry_hopper",
+  "ancient_statue", "stone_obelisk", "brazier_pedestal", "stone_arch", "carved_stela", "jungle_fern", "vine_column",
+  "cryo_pod", "holo_table", "reactor_pylon", "cargo_pod", "airlock_portal", "shield_emitter", "sensor_array", "energy_conduit",
+  "rail_signal", "snow_shed", "freight_car", "ice_block", "plow_blade", "buffer_stop", "signal_gantry",
+  "cell_block", "vault_door", "cctv_mast", "server_blade", "evidence_shelf", "decon_shower", "pipe_collar",
+  "turbine_housing", "penstock", "draft_tube", "spillway_gate", "switchgear", "maintenance_crane", "flood_siren",
+]);
+
+/** World-space hardpoint colours, matching TEAM_IDENTITIES (teal Alpha, violet
+ *  Bravo) with yellow reserved for neutral/contested. */
+export const HARDPOINT_OWNER_HEX = { alpha: 0x14b8a6, bravo: 0x8b5cf6, neutral: 0xfacc15 } as const;
 
 export class FPSEngine {
   private container: HTMLElement;
@@ -677,10 +885,12 @@ export class FPSEngine {
   private updateSamples = new PerformanceSamples();
   private renderSamples = new PerformanceSamples();
   private worldLightBudget: WorldLightBudget | null = null;
-  private highGroundCache:{source:MapDef["props"];goals:HighGroundGoal[]}|null=null;
+  private highGroundCache:{source:MapDef["props"];cover:MapDef["cover"];goals:HighGroundGoal[]}|null=null;
   // Only expensive A* searches are budgeted. Every bot still moves and collides each frame.
   private botRouteBudget = new BotRouteBudget();
   private botEnemySearchCache = new Map<string,{nextAt:number;targetId:string|null}>();
+  // Target intent lasts beyond the short perception cache, so bots can maintain focus fire.
+  private botTargetMemory = new Map<string,{targetId:string;until:number}>();
   private botAnimationAt = new Map<string,number>();
   // Decorative interior detail is distance-culled; collision never is.
   private cityInteriorDetailGroups:{node:THREE.Group;x:number;z:number}[]=[];
@@ -720,10 +930,15 @@ export class FPSEngine {
     for(const item of this.cityInteriorDetailGroups)
       item.node.visible=Math.abs(item.x-x)<distance&&Math.abs(item.z-z)<distance;
   }
+  /** Perches every map can offer: the authored city rooftops/bandstands plus
+   * decks derived from the map's own collision (containers, catwalks, bridge
+   * towers, tree platforms), so bots take high ground wherever it exists. */
   private highGroundGoals():HighGroundGoal[]{
-    if(this.map.biome!=="city"&&this.map.biome!=="city_day")return [];
-    if(this.highGroundCache?.source!==this.map.props)
-      this.highGroundCache={source:this.map.props,goals:cityHighGroundGoals(this.map.props??[])};
+    const city=this.map.biome==="city"||this.map.biome==="city_day";
+    if(this.highGroundCache?.source!==this.map.props||this.highGroundCache?.cover!==this.map.cover)
+      this.highGroundCache={source:this.map.props,cover:this.map.cover,
+        goals:mergeHighGroundGoals(city?cityHighGroundGoals(this.map.props??[]):[],
+          surfaceHighGroundGoals(this.map))};
     return this.highGroundCache!.goals;
   }
   /** Shared static broadphase with a live dynamic-overlay query on every map. */
@@ -735,8 +950,10 @@ export class FPSEngine {
     return this.coverIndex()?.along(a[0],a[2],b[0],b[2],pad)??this.map.cover;
   }
   private coverForRay(origin:Vec3,dir:Vec3,range:number):CoverBox[]{
-    if(!Number.isFinite(range)||range<0||!origin.every(Number.isFinite)||!dir.every(Number.isFinite))return this.map.cover;
-    return this.coverAlong(origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001);
+    if(!Number.isFinite(range)||range<0||!origin.every(Number.isFinite)||!dir.every(Number.isFinite))return this.map.cover.filter(occludesShots);
+    // Ladder rungs are climb volumes, not cover: shots pass exactly where
+    // movement and line of sight already pass (mirrored on the server).
+    return this.coverAlong(origin,[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range],.001).filter(occludesShots);
   }
 
   /** Read-only developer diagnostics; render time is CPU submission time,
@@ -751,6 +968,8 @@ export class FPSEngine {
   }
   private surfaceMaterials: MapSurfaceMaterials | null = null;
   private gardenMaterial: THREE.MeshStandardMaterial | null = null;
+  /** Procedural prop surfaces (painted containers, dock timber, hulls), keyed by recipe. */
+  private propSurfaceMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private environmentTime = 0;
   private environmentWalls = new Map<string, number>();
   private floodgateBackdrop:THREE.Group|null=null;
@@ -770,16 +989,27 @@ export class FPSEngine {
   private health = MAX_HEALTH;
   private alive = true;
   private respawnAt = 0;
+  /** The death timer is out: the player comes back when they click, never on
+   *  their own. Bots still cycle automatically (server side). */
+  private respawnReady = false;
+  private respawnRequestedAt = 0;
   private onGround = true;
   private cameraFeetY: number | null = null;
   private lastGroundedAt = -Infinity;
   private lastJumpPressedAt = -Infinity;
   private wasJumpHeld = false;
+  /** True while the local player is holding a ladder rung volume this frame. */
+  private climbingLadder = false;
   private touchAutoSprintActive = false;
 
   // weapon
-  private weaponId: string;
-  private eff: EffectiveStats;
+  // The equipped weapon is ONE value (id + stats + sight + magazine), not a set
+  // of fields that can disagree. It is written only by equipWeapon(); the
+  // triple below is a read-only projection of it for the hundreds of call sites
+  // that just want "what am I holding".
+  private equipped: EquippedWeapon = equippedWeapon({ id: "rifle_ar", ammoInMag: 0 });
+  private get weaponId(): string { return this.equipped.id; }
+  private get eff(): EffectiveStats { return this.equipped.eff; }
   private ammoInMag = 30;
   // ---- Round 19o: Per-slot ammo tracking ----
   // Previously, swapping weapons reset ammo to full (this.ammoInMag = this.eff.magSize).
@@ -822,7 +1052,19 @@ export class FPSEngine {
   }
   private refillCurrentAkimboAmmo(){
     const capacity=akimboHandCapacity(this.eff.magSize);
-    this.akimboAmmo.left=capacity;this.akimboAmmo.right=capacity;
+    if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
+      // Frontier ammo is a total-round pool. Reload transfers reserve into the
+      // cylinders; it must never manufacture rounds or refill already-full hands.
+      let reserve=Math.max(0,this.frontierAmmoRemaining-this.akimboAmmo.left-this.akimboAmmo.right);
+      for(const hand of ["left","right"] as const){
+        const missing=Math.max(0,capacity-this.akimboAmmo[hand]);
+        const loaded=Math.min(missing,reserve);
+        this.akimboAmmo[hand]+=loaded;reserve-=loaded;
+      }
+      this.ammoInMag=this.akimboAmmo.left+this.akimboAmmo.right;
+    }else{
+      this.akimboAmmo.left=capacity;this.akimboAmmo.right=capacity;
+    }
     this.akimboPending.left=this.akimboPending.right=-Infinity;
   }
   private isAkimboActive():boolean{
@@ -838,6 +1080,7 @@ export class FPSEngine {
   private riotShieldHitFlashAt=0;
   private riotShieldModel:THREE.Group|null=null;
   private lastCountdownSecond=0;
+  private lastSearchDestroyBombTickSecond=-1;
   private clusterVolleys=new Map<string,ClusterVolley & {offline:boolean;done:Set<number>;dealt:Map<string,number>;meshes:Map<number,THREE.Mesh>}>();
   private wonderStates = new Map<string, WonderChargeState>();
   // Online deployment is NOT charged locally until server confirms placement.
@@ -851,6 +1094,10 @@ export class FPSEngine {
   private reloadEndsAt = 0;
   private reloadStartedAt = 0;
   private reloadDurationMs = 0;
+  // The Hunting Rifle cycles its bolt after every shot. This is a separate
+  // firing lock/visual timeline, not a magazine reload or ammo refill.
+  private boltActionStartedAt = 0;
+  private boltActionUntil = 0;
   // The last shell is ready before its visual return stroke ends. This keeps
   // the final glove/elbow/upper-arm motion smooth without delaying firing.
   private fpReloadRecoveryUntil=0;
@@ -868,6 +1115,7 @@ export class FPSEngine {
   private heatStates = new Map<string, HeatState>();
   private boltCharges = 0;
   private boltPickups = new Map<string, { mesh: THREE.Object3D; ownerId: string; pos: Vec3; expiresAt: number; retryAt: number }>();
+  private droppedWeaponMeshes = new Map<string,THREE.Object3D>();
   private localBoltSequence = 0;
   private boltFlights = new Map<string, { start: THREE.Vector3; end: THREE.Vector3; born: number; duration: number }>();
   private poisonByVictim = new Map<string, { expiresAt: number; tickAt: number; weaponId: string; damagePerTick?: number; ownerId?:string }>();
@@ -886,11 +1134,21 @@ export class FPSEngine {
   private stormArcMeshes: {mesh:THREE.Mesh;born:number;life:number}[] = [];
   private localWonderSequence = 0;
   private lastShotAt = 0;
+  /** When a heat conversion's gauge topped out (see fireOneShot). Drives the
+   *  short, predictable auto-vent that rewards burst discipline. */
+  private heatOverheatedAt?: number;
+  /** Short white flash on the Hyperburst capacitor strip when a group resolves. */
+  private hyperburstFlashUntil = 0;
+  /** Server-paced Hardpoint objective seconds for the local player. */
+  private objectiveScoreSeconds = 0;
+
+
   // Burst-fire state: when a burst weapon's trigger is pulled, burstShotsLeft is
   // set to the burst count; the update loop drains it one shot per intra-burst
   // interval. burstEndsAt gates the NEXT allowed burst (between-burst delay).
   private burstShotsLeft = 0;
   private burstNextAt = 0;
+  private fanHammerBurstActive = false;
   private burstEndsAt = 0;
   // Melee swing animation timestamp (set when a melee attack fires; positionViewmodel
   // reads this to drive a sweep animation across the swing duration).
@@ -898,6 +1156,7 @@ export class FPSEngine {
   private meleeSwingDur = 380;  // ms
   private aiming = false;
   private adsProgress = 0;
+  private precisionChargeStartedAt = -Infinity;
 
   // viewmodel
   private viewmodel!: THREE.Group;
@@ -914,6 +1173,11 @@ export class FPSEngine {
   private readonly akimboPoseEuler=new THREE.Euler();
   private readonly akimboPosePivot=new THREE.Vector3();
   private sightMesh: THREE.Object3D | null = null;
+  // Iron-sight aim line inputs, captured when the viewmodel is built. The ADS
+  // pose turns them into the local height that goes on the crosshair (see
+  // viewmodel-iron-sight: the reticle sits above the blade, not inside it).
+  private ironBladeTipY: number | null = null;
+  private ironBladeDepth = 0;
   // The viewmodel's local offset (hip/ADS position) in camera space. Synced to the
   // camera's world transform each frame to position the weapon in front of the camera.
   private vmOffset = new THREE.Vector3(0.20, -0.18, -0.45);
@@ -960,7 +1224,8 @@ export class FPSEngine {
 
   // ---- Sight system ----
   // Effective sight for the player's loadout (iron if no sight equipped).
-  private sightDef: SightDef = SIGHT_DEFS.iron;
+  // Resolved inside the equipped value; see equipWeapon().
+  private get sightDef(): SightDef { return this.equipped.sight; }
   // Visible laser beam (THREE.Line) — shown when a laser sight is equipped.
   private laserBeam: THREE.Line | null = null;
   private laserDot: THREE.Mesh | null = null;
@@ -972,10 +1237,15 @@ export class FPSEngine {
   // Thermal/NVG overlay: brighten the scene lights when ADS with NVG, dim for thermal contrast.
   private hemiLight!: THREE.HemisphereLight;
   private dirLight!: THREE.DirectionalLight;
+  private fillLight!: THREE.DirectionalLight;
+  private nightStars: THREE.Points | null = null;
+  private timeOfDay: TimeOfDay = "day";
+  private lighting!: ResolvedMapLighting;
 
   // input
   private keys: Record<string, boolean> = {};
   private mouseDown = false;
+  private fanHammerDown = false;
   private mechRightDown=false;
   private mechRightPressed=false;
   private lastMechPrimaryAt=0;
@@ -992,6 +1262,7 @@ export class FPSEngine {
   private chronoAnchor:{pos:Vec3;expiresAt:number}|null=null;
   private chronoMarker:THREE.Mesh|null=null;
   private localCryoSlowUntil=0;
+  private stimBoostUntil=0;
   private botCryoSlowUntil=new Map<string,number>();
   private frozenUntil=new Map<string,number>();
   private frozenFx=new Map<string,THREE.Group>();
@@ -1005,6 +1276,11 @@ export class FPSEngine {
   private mousePressedThisFrame = false;  // for semi-auto / burst: fires only on the press edge
   private pointerLocked = false;
   private inputSuspended = false;
+  private controls:ControlSettings={...DEFAULT_CONTROLS};
+  private controllerActive=false;
+  private controllerButtons:boolean[]=[];
+  private controllerNeutral=true;
+  private inputAbort=new AbortController();
   private showHealthBars = true;
   private pendingLoadout: LoadoutWire | null = null;
 
@@ -1022,6 +1298,15 @@ export class FPSEngine {
   private combatants = new Map<string, Combatant>();
   private selfId = "self";
   private ctfFlags: CtfFlags = createCtfFlags();
+  private hardpointState?: import("./game-mode-rules").HardpointState;
+  private searchDestroyState?: import("./game-mode-rules").SearchDestroyState;
+  private searchDestroyPlants=0;
+  private searchDestroyDefuses=0;
+  private searchDestroyRoundNotice?: {text:string;at:number};
+  private searchDestroyRoundFinaleStartedAt = 0;
+  private frontierAmmoRemaining?:number;
+  private modeInteractHeld=false;
+  private modeInteractSentAt=0;
   private ctfFlagMeshes: Record<FlagTeam, THREE.Group> | null = null;
   private ctfNotice: { label: string; at: number } | undefined;
   private ctfCaptures = 0;
@@ -1037,6 +1322,7 @@ export class FPSEngine {
   private orbitalMotes:{mesh:THREE.Mesh;origin:Vec3;start:number}[]=[];
   private orbitalPulseRings:{mesh:THREE.Mesh;at:number}[]=[];
   private ctfMarkers: Partial<Record<FlagTeam, THREE.Mesh>> = {};
+  private hardpointZoneMarkers: THREE.Group[] = [];
   private ctfBases: Record<FlagTeam, Vec3> = {red:ctfBase("red"),blue:ctfBase("blue")};
   private ctfRulesVerified = false;
   private floodgateServerRulesVersion:number|undefined;
@@ -1081,6 +1367,26 @@ export class FPSEngine {
   private hasTimeLimit = true;
   private elapsedSeconds = 0;
   private matchEnded = false;
+  private readonly matchRunId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  private trackedRafs = new Set<number>();
+  private offlinePoisonDots: Array<{
+    attacker: Combatant;
+    victimId: string;
+    deathCount: number;
+    victimDeaths: number;
+    ticksRemaining: number;
+    nextTickInSec: number;
+  }> = [];
+  private scheduleTrackedRaf(cb: () => void): void {
+    if (this.disposed) return;
+    const handle = requestAnimationFrame(() => {
+      this.trackedRafs.delete(handle);
+      if (!this.disposed) cb();
+    });
+    this.trackedRafs.add(handle);
+  }
   private matchFinishingLabel: string | null = null;
   private finaleStartedAt = 0;
   private finaleDeathAges = new Map<string, number>();
@@ -1147,6 +1453,29 @@ export class FPSEngine {
   private deployedCovers = new Map<string,{cover:DeployedCover;mesh:THREE.Group}>();
   private equipmentFlashUntil = 0;
   private equipmentFlashAudioUntil = 0;
+  private specialFireMode = false;
+  private specialAmmoRemaining = new Map<string,number>();
+  private localSuppressionUntil = 0;
+  private offlineSuppressionProgress = new Map<string,{value:number;lastAt:number}>();
+  private botSuppressionUntil = new Map<string,number>();
+  private localSpecialFlashAt = -10000;
+  /** Electron Precision Charge lockout: a maximum-charge shot must cool down
+   * before another can be fired (matches the Annihilator's trade-off). */
+  private precisionChargeLockedUntil = -Infinity;
+  /** 0..1 smoothing for the reload pose so ADS can interrupt it visibly. */
+  private reloadPoseWeight = 0;
+  /** Mounted special-attachment hardware whose status material changes per frame. */
+  private specialHardware: {group:THREE.Group;status:THREE.MeshBasicMaterial;statusLight:THREE.PointLight|null;modeCaps:THREE.Mesh[];weaponId:string}|null = null;
+  /** Wall-clock (performance.now) when the bayonet charge becomes usable again. */
+  private localBayonetReadyAt = 0;
+  private bayonetChargeActive = false;
+  private bayonetChargeYaw = 0;
+  private bayonetChargeDir = new THREE.Vector3();
+  private bayonetChargeStartedAt = 0;
+  private bayonetTunnelGroup:THREE.Group|null=null;
+  private bayonetChargeBlade:THREE.Group|null=null;
+  private specialSmokeVisuals = new Map<string,{group:THREE.Group;born:number;expiresAt:number;radius:number}>();
+  private specialGrenadeFlights:Array<{mesh:THREE.Mesh;from:Vec3;to:Vec3;born:number;life:number;weaponId:string;attachmentId:string;offline:boolean}> = [];
   private equipmentPreviewLine: THREE.Line | null = null;
   private touchEquipmentAiming = false;
   private equipmentAdsBlockedUntil = 0; // Taser: ADS-only; movement and hip-fire work
@@ -1154,6 +1483,7 @@ export class FPSEngine {
   private botTacticalState = new Map<string,{ id:EquipmentId;charges:number;nextAt:number;rechargeAt?:number }>();
   private botWonderCharges = new Map<string,WonderChargeState>();
   private botFlashUntil = new Map<string,number>(); // Sensory blindness only, never immobilization
+  private offlineCdpHits = 0;
   private botTacticalAdsBlockedUntil = new Map<string,number>(); // Taser only
   /** Arc/flash status visuals on affected opponents, disposed on expiry. */
   private tacticalStatusVisuals = new Map<string,{group:THREE.Group;expiresAt:number;effect:"stun"|"flash"}>();
@@ -1235,6 +1565,14 @@ export class FPSEngine {
   // variety). After it completes, the mesh is hidden as before.
 
   // survival mode (offline)
+  private survivalObjective?: SurvivalObjective;
+  private survivalObjectiveMarkers:THREE.Group[]=[];
+  private survivalObjectiveMarkerKey="";
+  private operation: OperationState | undefined;
+  private operationNotice?: HudState["operationNotice"];
+  private operationBeacons: THREE.Group[] = [];
+  private operationEscortMesh?: THREE.Group;
+  private operationEscortPayload = "";
   private survivalWave = 0;
   private survivalTier: SurvivalTier = "default";
   private survivalUpgradeRanks:SurvivalUpgradeRanks={};
@@ -1257,6 +1595,7 @@ export class FPSEngine {
   private survivalMaxReinforcements = 0;
   private survivalDowned = false;
   private lastDeath: HudState["lastDeath"];
+  private spectatorTargetId?: string;
   private survivalPrepLeft = 0;
   private survivalWaveActive = false;
   // Round 18-b: wave banner — set to performance.now() when a wave starts.
@@ -1313,6 +1652,8 @@ export class FPSEngine {
   // attributing all kills to the match-start weapon. Sent in MatchEndResult.
   private perWeaponKills: Map<string, { kills: number; headshots: number }> = new Map();
   private perWeaponActions: Map<string, Partial<Record<WeaponConditionMetric, number>>> = new Map();
+  /** Kills in the current magazine, retained per weapon while swapping slots. */
+  private magazineKillsByWeapon: Map<string, number> = new Map();
   private perAttachmentKills: Map<string, number> = new Map();
 
   // ---- Gun Game progression (gungame mode only) ----
@@ -1324,9 +1665,12 @@ export class FPSEngine {
   // (which includes the weaponId). In offline mode, it's resolved locally at
   // match start via resolveGungameWeaponsLocal().
   private gungameWeapons: string[] = GUN_GAME_PROGRESSION;
+  /** Match-wide Gun Game attachment kit, identical for every player. */
+  private gungameAttachments: Record<string, { sight: string|null; barrel: string|null; grip: string|null; magazine: string|null }> = {};
 
   // socket
   private socket: any = null;
+  private socketCleanup: (() => void)[] = [];
   private ping = 0;
   private lastPingAt = 0;
 
@@ -1363,26 +1707,38 @@ export class FPSEngine {
     }
     // ---- Weapon slot setup ----
     // Primary comes from loadout.weaponId. Secondary/melee fall back to defaults.
-    this.primaryWeaponId = weaponById(opts.loadout.weaponId).disabled ? "rifle_ar" : opts.loadout.weaponId;
-    this.secondaryWeaponId = weaponById(opts.loadout.secondaryWeaponId ?? "pistol_side").disabled
-      ? "pistol_side" : (opts.loadout.secondaryWeaponId ?? "pistol_side");
+    const requestedPrimary = opts.loadout.weaponId;
+    const requestedSecondary = opts.loadout.secondaryWeaponId ?? "pistol_side";
+    // Match the server's Frontier-safe fallback in offline and online play.
+    // The mode has no unrestricted default loadout: use a legal rifle and
+    // revolver when the saved account loadout contains disallowed weapons.
+    const primaryAllowed = frontierWeaponIdAllowed(requestedPrimary) &&
+      !weaponById(requestedPrimary).disabled && !weaponById(requestedPrimary).wonder;
+    const secondaryAllowed = frontierWeaponIdAllowed(requestedSecondary) &&
+      !weaponById(requestedSecondary).disabled && !weaponById(requestedSecondary).wonder;
+    this.primaryWeaponId = opts.mode === "frontier" && !primaryAllowed
+      ? "sniper_scout" : weaponById(requestedPrimary).disabled ? "rifle_ar" : requestedPrimary;
+    this.secondaryWeaponId = opts.mode === "frontier" && !secondaryAllowed
+      ? "pistol_magnum" : weaponById(requestedSecondary).disabled
+        ? "pistol_side" : requestedSecondary;
     this.meleeWeaponId = opts.loadout.meleeWeaponId ?? "knife_tactical";
     this.wonderModuleId=opts.loadout.wonderModuleId??"";
     this.wonderSkinId=opts.loadout.wonderSkinId??"";
     this.wonderKillEffectId=opts.loadout.wonderKillEffectId??"";
     this.wonderWeaponId = opts.mode !== "gungame" && opts.loadout.perkId === "wonder_weapon" && !!WEAPONS.find(w=>w.id===opts.loadout.wonderWeaponId && w.wonder&&!w.disabled) ? opts.loadout.wonderWeaponId! : "";
-    this.weaponId = this.primaryWeaponId;
+    this.currentSlot = opts.mode==="frontier"&&opts.loadout.emptyPrimary?"secondary":"primary";
     // Gun Game: the local player starts on the FIRST progression weapon,
-    // regardless of their equipped loadout. Effective stats + viewmodel are
-    // rebuilt from the progression weapon (so the HUD shows the right mag
-    // size, fire rate, etc.).
+    // regardless of their equipped loadout. The list is resolved BEFORE the
+    // active weapon is built, so the first tier is built from its own kit — the
+    // old order built it from an empty attachment map and then replaced the
+    // stats with the kit's a few lines later.
     if (opts.mode === "gungame") {
       // Resolve the per-match weapon list from the TYPE progression. In online
       // mode, the server does this and we sync via gungameProgress — but we
       // also resolve locally so the initial weaponId is correct before the
       // first server message arrives.
       this.gungameWeapons = this.resolveGungameWeaponsLocal();
-      this.weaponId = this.gungameWeapons[0];
+      this.gungameAttachments = this.resolveGungameAttachmentsLocal(this.gungameWeapons);
       this.gungameIndex = 0;
     }
     // Precompute effective stats + sights for all three slots. The primary's
@@ -1412,17 +1768,21 @@ export class FPSEngine {
     this.wonderSight=sightDefForType(this.wonderEff.sightType);
     this.wonderSight = sightDefForType(this.wonderEff.sightType);
     this.equipmentCharges = equipmentById(opts.loadout.equipmentId).charges;
-    // Active slot = primary by default (gun game overrides weaponId but keeps slot=primary).
-    if (opts.mode === "gungame") {
-      // For gungame, recompute eff from the progression weapon (treat as primary).
-      const ggW = weaponById(this.weaponId);
-      this.eff = computeEffectiveStats(ggW, emptyAtts);
-      this.sightDef = sightDefForType(this.eff.sightType);
-    } else {
-      this.eff = this.primaryEff;
-      this.sightDef = this.primarySight;
-    }
-    this.ammoInMag = this.eff.magSize;
+    // Active slot = primary by default; Gun Game's tier is a primary too.
+    const activeId = opts.mode === "gungame"
+      ? this.gungameWeapons[0]
+      : opts.mode==="frontier"&&opts.loadout.emptyPrimary ? this.secondaryWeaponId : this.primaryWeaponId;
+    this.equipped = equippedWeapon({
+      id: activeId,
+      // Gun Game uses the shared per-match kit, exactly like getCurrentAttachments.
+      attachments: opts.mode === "gungame"
+        ? (this.gungameAttachments[activeId] ?? NO_ATTACHMENTS)
+        : this.currentSlot === "secondary" ? secAtts : attachmentMap(opts.loadout.attachments),
+      slot: this.currentSlot === "secondary" ? "secondary" : "primary",
+      // A magazine starts full; throwing knives are spent from a pouch.
+      ammoInMag: isThrowingKnife(activeId) ? this.throwingKnifeState.charges : undefined,
+    });
+    this.ammoInMag = this.equipped.ammoInMag;
     // New offline matches are protected after the pre-match countdown completes.
     // The authoritative online server supplies its own timestamp.
     // Initialize per-slot ammo (Round 19o: per-slot ammo tracking).
@@ -1453,6 +1813,8 @@ export class FPSEngine {
       weaponVolume: opts.weaponVolume ?? DEFAULT_AUDIO_MIX.weaponVolume,
       combatVolume: opts.combatVolume ?? DEFAULT_AUDIO_MIX.combatVolume,
       uiVolume: opts.uiVolume ?? DEFAULT_AUDIO_MIX.uiVolume,
+      musicVolume: opts.musicVolume ?? DEFAULT_AUDIO_MIX.musicVolume,
+      voiceVolume: opts.voiceVolume ?? DEFAULT_AUDIO_MIX.voiceVolume,
     });
     this.sensitivityMul = opts.sensitivity && opts.sensitivity > 0 ? opts.sensitivity : 1.0;
     this.baseFov = opts.fov ? Math.max(60, Math.min(110, opts.fov)) : 75;
@@ -1468,6 +1830,10 @@ export class FPSEngine {
     this.invertY = opts.invertY ?? false;
     this.botDifficulty = opts.botDifficulty ?? "normal";
     this.survivalTier = normalizeSurvivalTier(opts.survivalTier);
+    if(opts.operationId!==undefined){
+      if(!operationConfigValid(opts))throw new Error("Invalid Operations configuration");
+      this.operation=createOperationState(opts.operationId,this.botDifficulty);this.survivalTier="default";
+    }
     // If we're creating a room, we know upfront that we're the host entering a
     // lobby. The server will confirm via roomJoined, but setting this early
     // lets the GameCanvas render the lobby overlay before the socket connects.
@@ -1554,23 +1920,21 @@ export class FPSEngine {
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    const theme = this.map.theme;
+    this.timeOfDay = normalizeTimeOfDay(this.opts.timeOfDay, this.map.id);
+    this.lighting = resolveMapLighting(this.map, this.timeOfDay);
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    this.scene.background = new THREE.Color(this.lighting.skyColor);
+    this.scene.fog = new THREE.Fog(this.lighting.fogColor, this.lighting.fogNear, this.lighting.fogFar);
     this.explosionEffects=new ExplosionEffects(this.scene);
 
     this.camera = new THREE.PerspectiveCamera(this.baseFov, this.container.clientWidth / this.container.clientHeight, 0.05, Math.max(500, this.map.size * 3));
 
-    // The daylight edition reuses every building and collision surface but
-    // receives a warmer, stronger sun instead of nighttime city illumination.
-    const cityDay = this.map.biome === "city_day";
-    const hemi = new THREE.HemisphereLight(cityDay ? 0xe9f2ff : 0x9db4c0, cityDay ? 0x887b65 : 0x202830, (cityDay ? 1.05 : 0.9) * theme.ambient);
+    const hemi = new THREE.HemisphereLight(this.lighting.hemiSkyHex, this.lighting.hemiGroundHex, this.lighting.hemiIntensity);
     this.hemiLight = hemi;
     this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(cityDay ? 0xffedcf : 0xffffff, cityDay ? 2.0 : 1.4);
+    const dir = new THREE.DirectionalLight(this.lighting.dirHex, this.lighting.dirIntensity);
     this.dirLight = dir;
-    dir.position.set(30, 50, 20);
+    dir.position.set(...this.lighting.dirPosition);
     dir.castShadow = true;
     const shadowSize=this.renderMode()==="quality"?2048:1024;
     dir.shadow.mapSize.set(shadowSize, shadowSize);
@@ -1580,9 +1944,69 @@ export class FPSEngine {
     dir.shadow.camera.far = 120;
     if (this.map.biome === "volcanic_castle") dir.shadow.bias = -.00035;
     this.scene.add(dir);
-    const fill = new THREE.DirectionalLight(cityDay ? 0xaad9ee : 0x4a6080, cityDay ? 0.65 : 0.4);
+    const fill = new THREE.DirectionalLight(this.lighting.fillHex, this.lighting.fillIntensity);
+    this.fillLight = fill;
     fill.position.set(-20, 20, -20);
     this.scene.add(fill);
+    this.syncNightStarfield(this.lighting.showStars);
+  }
+
+  private syncNightStarfield(show: boolean) {
+    if (!show) {
+      if (this.nightStars) {
+        this.scene.remove(this.nightStars);
+        this.nightStars.geometry.dispose();
+        (this.nightStars.material as THREE.Material).dispose();
+        this.nightStars = null;
+      }
+      return;
+    }
+    if (this.nightStars) return;
+    const count = 340;
+    const positions = new Float32Array(count * 3);
+    const radius = Math.max(180, this.map.size * 1.45);
+    let seed = 1337;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0xffffffff; };
+    for (let i = 0; i < count; i++) {
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(0.18 + rand() * 0.82); // upper sky hemisphere above horizon
+      positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+      positions[i * 3 + 1] = radius * Math.cos(phi);
+      positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xdbeafe, size: 1.65, sizeAttenuation: false, transparent: true, opacity: 0.72, fog: false, depthWrite: false });
+    this.nightStars = new THREE.Points(geo, mat);
+    this.scene.add(this.nightStars);
+  }
+
+  private applyTimeOfDay(next?: TimeOfDay) {
+    const resolved = normalizeTimeOfDay(next, this.map.id);
+    if (resolved === this.timeOfDay && this.lighting) return;
+    this.timeOfDay = resolved;
+    this.lighting = resolveMapLighting(this.map, resolved);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.set(this.lighting.skyColor);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.set(this.lighting.fogColor);
+      this.scene.fog.near = this.lighting.fogNear;
+      this.scene.fog.far = this.lighting.fogFar;
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(this.lighting.hemiSkyHex);
+      this.hemiLight.groundColor.setHex(this.lighting.hemiGroundHex);
+      this.hemiLight.intensity = this.lighting.hemiIntensity;
+    }
+    if (this.dirLight) {
+      this.dirLight.color.setHex(this.lighting.dirHex);
+      this.dirLight.intensity = this.lighting.dirIntensity;
+      this.dirLight.position.set(...this.lighting.dirPosition);
+    }
+    if (this.fillLight) {
+      this.fillLight.color.setHex(this.lighting.fillHex);
+      this.fillLight.intensity = this.lighting.fillIntensity;
+    }
+    this.syncNightStarfield(this.lighting.showStars);
   }
 
   private buildArena() {
@@ -1617,34 +2041,12 @@ export class FPSEngine {
       grid.position.y=0.02; if (this.map.id !== "forest_warfare") this.scene.add(grid);
     }
 
-    // Ridgefall is an indoor factory. Render a ceiling over each connected
-    // production bay so the map reads as an interior rather than an outdoor arena.
-    // These are decorative overhead panels: the boundary and authored machinery
-    // below still own authoritative ground and combat collision.
+    // Ridgefall is an indoor factory. Render multi-bay Warren roof trusses,
+    // clerestory skylights, overhead bridge-crane rails, and bay-coded structural
+    // trim so the map reads as a living foundry hall rather than plain boxes.
     if (this.map.biome === "factory_interior" && this.map.regions?.length) {
-      const steel = new THREE.MeshStandardMaterial({
-        color:0x343f48,metalness:.55,roughness:.77,side:THREE.DoubleSide,
-      });
-      const girder = new THREE.MeshStandardMaterial({
-        color:0x657780,metalness:.7,roughness:.62,
-      });
-      const luminaire = new THREE.MeshStandardMaterial({
-        color:0xffd09a,emissive:0xffaf60,emissiveIntensity:1.8,
-      });
-      const roofY = 17.9;
-      this.map.regions.forEach((r,i)=>{
-        const ceiling=new THREE.Mesh(new THREE.BoxGeometry(r.w,.45,r.d),steel);
-        ceiling.position.set(r.x,roofY+i*.012,r.z);
-        ceiling.receiveShadow=true;
-        this.scene.add(ceiling);
-        // Long girders and recessed light strips establish the factory roof.
-        const beam=new THREE.Mesh(new THREE.BoxGeometry(r.w,.65,.8),girder);
-        beam.position.set(r.x,roofY-1.0,r.z);
-        this.scene.add(beam);
-        const lamp=new THREE.Mesh(new THREE.BoxGeometry(Math.min(26,r.w*.55),.18,.52),luminaire);
-        lamp.position.set(r.x,roofY-1.52,r.z);
-        this.scene.add(lamp);
-      });
+      const factoryMeshes = buildFactoryInteriorArchitecture(this.scene, this.map.regions, this.map.cover);
+      batchStaticMapMeshes(this.scene, factoryMeshes);
       for (const [x,z] of [[0,0],[-91,0],[91,0],[0,-86],[0,89]]) {
         const fixture=new THREE.PointLight(0xffc68d,2.4,82,1.7);
         fixture.position.set(x,15.4,z);
@@ -1673,13 +2075,30 @@ export class FPSEngine {
 
     // cover / platforms / stairs
     const accentMat = new THREE.MeshStandardMaterial({ color: theme.coverAccent, roughness: 0.5, metalness: 0.3, emissive: theme.coverAccent, emissiveIntensity: 0.25 });
-    // Render explicit ballistic cover differently, without changing its collider geometry.
-    const ballisticMats:Record<string,THREE.MeshStandardMaterial>={
-      thin_wood:new THREE.MeshStandardMaterial({color:0x997351,roughness:.94}),
-      sheet_metal:new THREE.MeshStandardMaterial({color:0x879ba8,metalness:.65,roughness:.48}),
-      glass:new THREE.MeshStandardMaterial({color:0x6bb5c3,transparent:true,opacity:.72,metalness:.15,roughness:.2,depthWrite:false}),
-      light_cover:new THREE.MeshStandardMaterial({color:0xa0906a,roughness:.85}),
-    };
+    // Penetrable cover is drawn from the shared ballistic vocabulary
+    // (ballistic-material-visuals.ts): one textured look per behaviour on every
+    // map, so timber, crates, sheet steel and glass read the same everywhere and
+    // never as flat colour. Colliders are untouched.
+    const ballisticMats:Record<string,THREE.MeshStandardMaterial>={};
+    for(const [material,look] of Object.entries(BALLISTIC_MATERIAL_LOOKS) as [BallisticMaterial,BallisticLook][]){
+      if(look.source!=="own")continue;
+      if(!look.pattern){
+        ballisticMats[material]=new THREE.MeshStandardMaterial({color:look.color,transparent:look.opacity<1,opacity:look.opacity,
+          depthWrite:look.opacity>=1,roughness:look.roughness,metalness:look.metalness});
+        continue;
+      }
+      const mat=this.propSurface("ballistic:"+material,look.color,{pattern:look.pattern,tileSize:look.tileSize,roughness:look.roughness});
+      mat.metalness=look.metalness;
+      ballisticMats[material]=mat;
+    }
+    // Hard cover keeps the map's own masonry; reinforced is that surface
+    // darkened with a faint steel sheen so plated walls read as such at a glance.
+    this.propSurfaceMaterials.get("armoured")?.dispose();
+    const armouredMat=coverMat.clone();
+    armouredMat.color.multiplyScalar(HARD_MATERIAL_TREATMENT.reinforced.tint);
+    armouredMat.roughness=Math.min(1,Math.max(0,coverMat.roughness+HARD_MATERIAL_TREATMENT.reinforced.roughness));
+    armouredMat.metalness=Math.min(1,coverMat.metalness+HARD_MATERIAL_TREATMENT.reinforced.metalness);
+    this.propSurfaceMaterials.set("armoured",armouredMat);
     // The city once submitted one Mesh + draw call for EVERY wall section,
     // furniture AABB and step, and then rendered them a second time for
     // shadows. Instance equal-material solids; physics still reads every
@@ -1691,68 +2110,39 @@ export class FPSEngine {
       .filter(p=>p.kind==="castle_building")
       .flatMap(p=>castleFixtureBoxes(p).map(b=>JSON.stringify(b))));
     const cityBatch=this.map.biome==="city"||this.map.biome==="city_day";
-    if(cityBatch){
-      // Keep all physics colliders, but don't ALSO draw a coplanar proxy for
-      // fully detailed city furniture, bandstand columns or shop exteriors.
-      const hiddenCityBoxes = hiddenCityColliderKeys(this.map.props ?? []);
-      const materials:Record<string,THREE.Material>={
-        accent:accentMat,solid:wallMat,stair:stairMat,platform:platformMat,cover:coverMat,
-        ...Object.fromEntries(Object.entries(ballisticMats).map(([name,mat])=>["ballistic:"+name,mat])),
-      };
-      const buckets=new Map<string,typeof this.map.cover>();
-      for(const c of this.map.cover){
-        if(c.environmentId || hiddenCityBoxes.has(cityCoverKey(c)))continue;
-        if(c.ballisticId && c.material && ballisticMats[c.material]){
-          const m=new THREE.Mesh(new THREE.BoxGeometry(c.size[0]*2,c.size[1]*2,c.size[2]*2),ballisticMats[c.material]);
-          m.position.set(...c.pos);m.receiveShadow=true;this.scene.add(m);
-          this.ballisticMeshes.set(c.ballisticId,m);
-          continue;
-        }
-        const kind=c.kind??"cover";
-        const key=kind==="cover"&&c.material&&ballisticMats[c.material]
-          ?"ballistic:"+c.material:kind in materials?kind:"cover";
-        const list=buckets.get(key)??[];
-        list.push(c);buckets.set(key,list);
-      }
-      const transform=new THREE.Object3D();
-      const unit=new THREE.BoxGeometry(1,1,1);
-      for(const [kind,boxes] of buckets){
-        // Map-wide batches always render whenever one wall is in view. Spatial
-        // batches let Three.js reject entire unseen city blocks.
-        for(const cell of partitionCoverIntoRenderCells(boxes,64)){
-          const instanced=new THREE.InstancedMesh(unit,materials[kind],cell.length);
-          instanced.castShadow=false;instanced.receiveShadow=true;
-          for(let i=0;i<cell.length;i++){
-            const c=cell[i];
-            transform.position.set(c.pos[0],c.pos[1],c.pos[2]);
-            transform.scale.set(c.size[0]*2,c.size[1]*2,c.size[2]*2);
-            transform.updateMatrix();
-            instanced.setMatrixAt(i,transform.matrix);
-          }
-          instanced.instanceMatrix.needsUpdate=true;
-          // Bounding sphere covers the actual geometry, including scaled boxes
-          // crossing partition boundaries. Never hide legitimate nearby cover.
-          instanced.computeBoundingSphere();
-          instanced.frustumCulled=true;
-          this.scene.add(instanced);
-        }
-      }
-    }else {
+    // Keep every physics collider, but never ALSO draw a proxy for a box that a
+    // detailed model already fills (city furniture, columns, shops, Breakwater
+    // containers, Dustwater interiors, tree trunks, rocks). Coplanar proxy and
+    // model faces are what made the freight containers flicker all match.
+    const hiddenBoxes = hiddenCityColliderKeys(
+      this.map.props ?? [],
+      MAP_BLUEPRINTS.maps[this.map.id]?.features ?? [],
+    );
     const staticMeshes:THREE.Mesh[]=[];
     for(const c of this.map.cover) {
-      if (c.environmentId || detailedCastleFixtures.has(JSON.stringify(c))) continue;
+      // Ladder rungs are climb volumes drawn by their own rail/rung model
+      // (prop ladders and the forest giants); never paint plank boxes over them.
+      if (c.environmentId || c.ladder || hiddenBoxes.has(cityCoverKey(c)) ||
+          detailedCastleFixtures.has(JSON.stringify(c))) continue;
       const kind = c.kind ?? "cover";
-      if (this.map.id === "forest_warfare" && kind !== "stair") continue;
-      const mat = kind==="cover"&&c.material&&ballisticMats[c.material] ? ballisticMats[c.material]
+      if (this.map.id === "forest_warfare" && !forestCoverRenderedByProxy(c)) continue;
+      const mat = kind==="cover"&&hasBallisticLook(c.material) ? ballisticMats[c.material]
+        : kind==="cover"&&c.material==="reinforced" ? armouredMat
         : kind === "accent" ? accentMat : kind === "solid" ? wallMat : kind === "stair" ? stairMat : kind === "platform" ? platformMat : coverMat;
       const geo = new THREE.BoxGeometry(c.size[0] * 2, c.size[1] * 2, c.size[2] * 2);
       if(kind !== "accent"){
+        // World-space UVs: one 128px tile covers the same number of metres on a
+        // garden wall and on a 40m city block. The former city instancing stretched
+        // a single tile across every face, which read as flat coloured polygons.
         const slot=kind==="solid"?"wall":kind==="stair"?"stair":kind==="platform"?"platform":"cover";
-        mapBoxUV(geo,c.pos[0],c.pos[2],this.map.surfaces?.[slot]?.tileSize??4);
+        const look=kind==="cover"?BALLISTIC_MATERIAL_LOOKS[c.material??"concrete"]:undefined;
+        mapBoxUV(geo,c.pos[0],c.pos[2],look?.source==="own"?look.tileSize:this.map.surfaces?.[slot]?.tileSize??4);
       }
       const m = new THREE.Mesh(geo, mat);
       m.position.set(c.pos[0], c.pos[1], c.pos[2]);
-      m.castShadow = true; m.receiveShadow = true;
+      // The large city scenes skip shadow casting on architecture (the previous
+      // instanced batches did too); everything else keeps contact shadows.
+      m.castShadow = !cityBatch; m.receiveShadow = true;
       this.scene.add(m);
       if(c.ballisticId)this.ballisticMeshes.set(c.ballisticId,m);
       else staticMeshes.push(m);
@@ -1764,7 +2154,32 @@ export class FPSEngine {
         if(!c.ballisticId)staticMeshes.push(stripe);
       }
     }
+    // Spatial merges let Three.js reject entire unseen blocks on the big maps
+    // while preserving the authored per-box UVs above.
     batchStaticMapMeshes(this.scene,staticMeshes);
+    if (this.map.biome === "volcanic_castle") this.buildCastleWallDressing();
+    if (this.map.biome === "jungle") {
+      const verdantMeshes = buildVerdantMasonryDressing(this.scene, this.map.cover);
+      batchStaticMapMeshes(this.scene, verdantMeshes);
+    }
+    // Whiteout Depot's alpine rail infrastructure (catenary, contact wire,
+    // platform lighting, snow load on every flat roof, glacial ridge line).
+    if (this.map.id === "whiteout_depot") {
+      const whiteoutMeshes = buildWhiteoutRailDressing(this.scene, this.map.cover, this.map.regions ?? []);
+      batchStaticMapMeshes(this.scene, whiteoutMeshes);
+    }
+    // Blacksite's stronghold interior (conduit runs, cable trays, emergency
+    // luminaires, overhead supply trunk, vault floor markings).
+    if (this.map.biome === "bunker") {
+      const blacksiteMeshes = buildBlacksiteInteriorDressing(this.scene, this.map.cover, this.map.regions ?? []);
+      batchStaticMapMeshes(this.scene, blacksiteMeshes);
+    }
+    // Floodgate's hydroelectric plant (platform handrails, turbine-hall pipe
+    // headers and luminaires, spillway crest lights, reservoir booms, dam
+    // abutment towers on the ridge).
+    if (this.map.id === "floodgate") {
+      const floodgateMeshes = buildFloodgatePowerhouseDressing(this.scene, this.map.cover, this.map.regions ?? []);
+      batchStaticMapMeshes(this.scene, floodgateMeshes);
     }
 
     // ---- Spawn points: NO visible markers (players complained about colored
@@ -1790,6 +2205,64 @@ export class FPSEngine {
     }
   }
 
+  /** Cached procedural surface for prop models (painted steel, timber, hulls). */
+  private propSurface(key:string,color:number,recipe:SurfaceRecipe):THREE.MeshStandardMaterial {
+    let material=this.propSurfaceMaterials.get(key);
+    if(!material){material=createPatternedMaterial(color,recipe);this.propSurfaceMaterials.set(key,material);}
+    return material;
+  }
+
+  /**
+   * Emberhold's masonry: arrow loops with dressed sills, moss at the damp foot
+   * of each wall, cracks, spalled chips and fallen rubble. Purely cosmetic
+   * (castle-wall-dressing.ts owns the deterministic grammar); nothing here
+   * adds collision, lights or per-frame work, and nothing protrudes further
+   * than the strip the player capsule cannot enter.
+   */
+  private buildCastleWallDressing() {
+    const details=castleWallDressing(this.map.cover);
+    if(!details.length)return;
+    const crackMat=new THREE.MeshStandardMaterial({color:0x1d1714,roughness:1,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    const rubbleMat=new THREE.MeshStandardMaterial({color:0x6f665b,roughness:.98});
+    const mossMat=createMossDecalMaterial(0x5c7a3a);
+    const lichenMat=createMossDecalMaterial(0x8a9a6c);
+    const rubbleGeo=new THREE.DodecahedronGeometry(1,0);
+    // ~1,700 individual meshes would be ~1,700 draw calls on Emberhold; they
+    // are collected and merged per material and 64m cell below (opaque, static,
+    // never referenced again), like the rest of the map architecture.
+    const statics:THREE.Mesh[]=[];
+    const add=(mesh:THREE.Mesh,x:number,y:number,z:number)=>{mesh.position.set(x,y,z);this.scene.add(mesh);statics.push(mesh);};
+    for(const detail of details){
+      const {x,y,z,w,h,d,seed}=detail;
+      switch(detail.kind){
+        case "crack":case "chip":{
+          const flaw=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),crackMat);
+          flaw.rotation.z=(seed-.5)*.9;add(flaw,x,y,z);break;
+        }
+        case "rubble":{
+          const stone=new THREE.Mesh(rubbleGeo,rubbleMat);
+          stone.scale.set(w/2,h/2,d/2);
+          stone.rotation.set(seed*1.3,seed*2.1,seed*.7);stone.castShadow=true;stone.receiveShadow=true;
+          add(stone,x,y,z);
+          if(seed>.45){
+            // Lichen cap on the larger fallen blocks ties them to the walls.
+            const cap=new THREE.Mesh(new THREE.PlaneGeometry(w*.9,d*.9),lichenMat);
+            cap.rotation.x=-Math.PI/2;add(cap,x,y+h/2+.01,z);
+          }
+          break;
+        }
+        case "moss":{
+          const patch=new THREE.Mesh(new THREE.PlaneGeometry(w,h),seed>.5?mossMat:lichenMat);
+          if(detail.face==="east"||detail.face==="west")patch.rotation.y=Math.PI/2;
+          patch.rotation.z=(seed-.5)*.6;
+          add(patch,x,y,z);break;
+        }
+      }
+    }
+    batchStaticMapMeshes(this.scene,statics);
+  }
+
   /**
    * Landmarks, vegetation and city architecture are lightweight primitive
    * meshes driven by one authored JSON theme per map. These decorations are
@@ -1807,10 +2280,15 @@ export class FPSEngine {
     const stone = new THREE.MeshStandardMaterial({ color: 0x727a72, roughness: 0.95 });
     const cliff = new THREE.MeshStandardMaterial({ color: 0x5c6e5b, roughness: 1 });
     const moss = new THREE.MeshStandardMaterial({ color: 0x436d3b, roughness: 1 });
+    // Every static mesh goes through add(): the whole forest (trunks, crowns,
+    // rails, ladders, stairs, boulders) is merged into a few dozen draw calls at
+    // the end of this method. Ballistic parts stay addressable so they can
+    // vanish when shot apart.
+    const statics:THREE.Mesh[]=[];
+    const add=(mesh:THREE.Mesh)=>{this.scene.add(mesh);statics.push(mesh);return mesh;};
     const place = (mesh: THREE.Mesh,x:number,y:number,z:number) => {
       mesh.position.set(x,y,z);
-      mesh.castShadow=true; mesh.receiveShadow=true; this.scene.add(mesh);
-      return mesh;
+      mesh.castShadow=true; mesh.receiveShadow=true; return add(mesh);
     };
     // Exact visual counterpart of every outside-edge collision slab: no
     // invisible cliffs and no unrendered collidable border walls.
@@ -1818,7 +2296,7 @@ export class FPSEngine {
       const [x,y,z]=wall.pos, [hx,hy,hz]=wall.size;
       place(new THREE.Mesh(new THREE.BoxGeometry(hx*2,hy*2,hz*2),cliff),x,y,z);
       const cap=new THREE.Mesh(new THREE.BoxGeometry(hx*2+.16,.18,hz*2+.16),moss);
-      cap.position.set(x,y+hy+.08,z);cap.receiveShadow=true;this.scene.add(cap);
+      cap.position.set(x,y+hy+.08,z);cap.receiveShadow=true;add(cap);
     }
     // Every new low barrier has the same rendered box and physics AABB.
     for (const cover of FOREST_BASE_COVER) {
@@ -1826,6 +2304,24 @@ export class FPSEngine {
       rock.rotation.y=0;place(rock,...cover.pos);
       const lichen=new THREE.Mesh(new THREE.BoxGeometry(cover.size[0]*2+.06,.08,cover.size[2]*2+.06),moss);
       place(lichen,cover.pos[0],cover.pos[1]+cover.size[1]+.03,cover.pos[2]);
+    }
+    // Natural obstacles and timber supports are rendered from the same
+    // boxes used by player, bullet and bot collision.
+    for (const cover of FOREST_CANOPY_SUPPORTS) {
+      const post=new THREE.Mesh(new THREE.BoxGeometry(
+        cover.size[0]*2,cover.size[1]*2,cover.size[2]*2),bark);
+      place(post,...cover.pos);
+    }
+    for (const cover of FOREST_CANOPY_OBSTACLES) {
+      const [x,y,z]=cover.pos,[sx,sy,sz]=cover.size;
+      const material=cover.material==="thin_wood"?barkLight:stone;
+      const obstacle=cover.ballisticId?.includes(":log:")
+        ? new THREE.Mesh(new THREE.CylinderGeometry(sy*.82,sy*.82,sx*2,10),barkLight)
+        : new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),material);
+      if(cover.ballisticId?.includes(":log:"))obstacle.rotation.z=Math.PI/2;
+      else obstacle.scale.set(sx*1.05,sy*1.05,sz*1.05);
+      place(obstacle,x,y,z);
+      if(cover.ballisticId)this.ballisticMeshes.set(cover.ballisticId,obstacle);
     }
     for (const cover of FOREST_TREE_PARAPETS) {
       const rail=new THREE.Mesh(new THREE.BoxGeometry(cover.size[0]*2,cover.size[1]*2,cover.size[2]*2),barkLight);
@@ -1857,16 +2353,48 @@ export class FPSEngine {
         this.ballisticDetailMeshes.set(forestLogCoverId(prop),[log,ring]);
       }
     }
+    // Deck with the ladder hatch cut out: an extruded disc whose top face is
+    // exactly y=12, matching the sliced collision (forestTreeDeckBoxes).
+    const deckShape=(t:ForestGiant)=>{
+      const shape=new THREE.Shape();
+      shape.absarc(0,0,t.deckRadius,0,Math.PI*2,false);
+      const hatch=forestTreeHatch(t);
+      // Shape space (u,v) maps to world (x,-z) after the -90° X rotation.
+      const u=hatch.x-t.x,v=hatch.z-t.z,r=hatch.half;
+      const hole=new THREE.Path();
+      hole.moveTo(u-r,v-r);hole.lineTo(u+r,v-r);hole.lineTo(u+r,v+r);hole.lineTo(u-r,v+r);hole.closePath();
+      shape.holes.push(hole);
+      const geo=new THREE.ExtrudeGeometry(shape,{depth:.48,bevelEnabled:false,curveSegments:48});
+      geo.rotateX(-Math.PI/2);
+      // After rotation the extrusion spans y∈[0,.48]; lift it to 11.52..12.
+      geo.translate(t.x,t.top-.48,t.z);
+      return geo;
+    };
     // Landmark trees are intentionally MUCH taller and broader than ordinary
     // woodland trees. Crown leaves sit above the players' eye lines when
     // fighting on the accessible, 24m-wide circular treetop clearing.
-    for(const [team,sign] of [["red",-1],["blue",1]] as const){
-      const x=94*sign;
-      place(new THREE.Mesh(new THREE.CylinderGeometry(2.65,3.1,11.8,16),bark),x,5.9,0);
-      const deck=new THREE.Mesh(new THREE.CylinderGeometry(13,13,.48,48),barkLight);
-      place(deck,x,11.76,0); // top face exactly y=12, same as shared collision
-      const ring=new THREE.Mesh(new THREE.TorusGeometry(12.7,.25,8,48),bark);
-      ring.rotation.x=Math.PI/2;place(ring,x,12.08,0);
+    for(const tree of FOREST_BASE_TREES){
+      const x=tree.x;
+      place(new THREE.Mesh(new THREE.CylinderGeometry(2.65,3.1,11.52,16),bark),x,5.76,0);
+      place(new THREE.Mesh(deckShape(tree),barkLight),0,0,0);
+      // Narrow, visible vertical ladder resting on the trunk; side rails and
+      // stand-offs are visual only so they cannot create invisible collision
+      // walls along the canopy route. Rungs mirror the climbable treads.
+      // The ladder hangs on the trunk's ±X face, so it is drawn in the X plane:
+      // rails either side in Z, rungs spanning Z, brackets reaching back to the
+      // bark. (It used to be modelled rotated 90°, which is why the climb read
+      // as an edge-on panel a player walked straight through.)
+      const ladderX=x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
+      for(const sz of [-1,1])
+        place(new THREE.Mesh(new THREE.BoxGeometry(.12,12,.12),ladderMetal),ladderX,6,sz*FOREST_LADDER_Z_HALF);
+      for(let rung=0;rung<29;rung++)
+        place(new THREE.Mesh(new THREE.BoxGeometry(.16,.12,FOREST_LADDER_Z_HALF*2),ladderMetal),ladderX,(rung+1)*12/29-.06,0);
+      for(let y=1.2;y<11;y+=2.6)for(const sz of [-1,1]){
+        const bracket=new THREE.Mesh(new THREE.BoxGeometry(.42,.1,.1),ladderMetal);
+        bracket.position.set(ladderX-tree.ladderSide*.3,y,sz*FOREST_LADDER_Z_HALF);add(bracket);
+      }
+      // Leave the east/west deck edges open for the canopy bridge; a full
+      // torus used to intersect the bridge and flicker at both connections.
       // Large high boughs frame the platform but never occlude a
       // standing defender's view across the treetop.
       for(let i=0;i<14;i++) {
@@ -1884,11 +2412,76 @@ export class FPSEngine {
         const branch=new THREE.Mesh(new THREE.CylinderGeometry(.45,1.05,direction.length(),10),bark);
         branch.position.copy(start.add(end).multiplyScalar(.5));
         branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
-        branch.castShadow=true;this.scene.add(branch);
+        branch.castShadow=true;add(branch);
       }
       const crown=new THREE.Mesh(new THREE.ConeGeometry(9.4,9,11),leafC);
       place(crown,x,28.5,0);
     }
+    // Canopy waypoint trees: solid trunks (FOREST_TREE_TRUNKS), hatched decks
+    // and ladders (shared collision), rendered crowns and a boulder or two of
+    // cover on each deck (FOREST_CANOPY_TREE_COVER). Bridges meet their rims.
+    for(const cover of FOREST_CANOPY_TREE_COVER){
+      const boulder=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),stone);
+      boulder.scale.set(cover.size[0]*1.05,cover.size[1]*.95,cover.size[2]*1.05);
+      boulder.rotation.y=cover.pos[0]*.21;boulder.rotation.z=.1;
+      place(boulder,cover.pos[0],cover.pos[1],cover.pos[2]);
+      const lichen=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),moss);
+      lichen.scale.set(cover.size[0]*.7,cover.size[1]*.25,cover.size[2]*.7);
+      place(lichen,cover.pos[0],cover.pos[1]+cover.size[1]*.8,cover.pos[2]);
+    }
+    for(const tree of FOREST_CANOPY_TREES){
+      // Each hub has its own deck height, so the bole, the deck, the rails and
+      // the ladder all follow `tree.top` instead of one shared 12 m.
+      const trunkH=Math.max(11.52,tree.top-.5),r=tree.trunkRadius;
+      place(new THREE.Mesh(new THREE.CylinderGeometry(r+.1,r+.45,trunkH,12),bark),tree.x,trunkH/2,tree.z);
+      place(new THREE.Mesh(deckShape(tree),barkLight),0,0,0);
+      // Low rim rail posts read as a treehouse edge. They stay out of the
+      // hatch and out of every bridge lane that meets the rim.
+      const hatch=forestTreeHatch(tree);
+      for(let i=0;i<12;i++){
+        const angle=i*Math.PI*2/12+.26;
+        const px=tree.x+Math.cos(angle)*(tree.deckRadius-.35),pz=tree.z+Math.sin(angle)*(tree.deckRadius-.35);
+        if(Math.hypot(px-hatch.x,pz-hatch.z)<2.0)continue;
+        if(FOREST_CANOPY_BRIDGES.some(b=>Math.abs(px-b.pos[0])<b.size[0]+.3&&Math.abs(pz-b.pos[2])<b.size[2]+.3))continue;
+        place(new THREE.Mesh(new THREE.BoxGeometry(.14,.9,.14),barkLight),px,tree.top+.45,pz);
+        place(new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.1),barkLight),px,tree.top+.9,pz);
+      }
+      const ladderX=tree.x+tree.ladderSide*forestLadderOffset(tree),ladderMetal=new THREE.MeshStandardMaterial({color:0x6f7b78,metalness:.55,roughness:.5});
+      const rungCount=Math.ceil(tree.top/.42);
+      for(const sz of [-1,1])
+        place(new THREE.Mesh(new THREE.BoxGeometry(.12,tree.top,.12),ladderMetal),ladderX,tree.top/2,tree.z+sz*FOREST_LADDER_Z_HALF);
+      // Rungs mirror the climbable treads one for one, and the last one is the
+      // hub's walking surface: the ladder ends where the deck begins.
+      for(let rung=0;rung<rungCount;rung++)
+        place(new THREE.Mesh(new THREE.BoxGeometry(.16,.12,FOREST_LADDER_Z_HALF*2),ladderMetal),ladderX,(rung+1)*tree.top/rungCount-.06,tree.z);
+      for(let y=1.2;y<tree.top-1;y+=2.6)for(const sz of [-1,1]){
+        const bracket=new THREE.Mesh(new THREE.BoxGeometry(.4,.1,.1),ladderMetal);
+        bracket.position.set(ladderX-tree.ladderSide*.3,y,tree.z+sz*FOREST_LADDER_Z_HALF);add(bracket);
+      }
+      // Boughs and a broad crown lift the foliage above the deck fight.
+      const boughY=tree.top+8.5;
+      for(let i=0;i<8;i++){
+        const angle=i*Math.PI/4+.2;
+        const canopy=new THREE.Mesh(new THREE.IcosahedronGeometry(2.6+(i%3)*.35,1),i%2?leafB:leafA);
+        place(canopy,tree.x+Math.cos(angle)*8.2,boughY+(i%3)*.7,tree.z+Math.sin(angle)*8.2);
+      }
+      place(new THREE.Mesh(new THREE.CylinderGeometry(.35,.8,7.4,10),bark),tree.x,tree.top+3.2,tree.z);
+      for(const branchIndex of [0,2,4,6]){
+        const angle=branchIndex*Math.PI/4+.2;
+        const x2=tree.x+Math.cos(angle)*8.2,z2=tree.z+Math.sin(angle)*8.2;
+        const start=new THREE.Vector3(tree.x,tree.top+3.2,tree.z),end=new THREE.Vector3(x2,boughY+(branchIndex%3)*.7,z2);
+        const direction=end.clone().sub(start);
+        const branch=new THREE.Mesh(new THREE.CylinderGeometry(.22,.5,direction.length(),8),bark);
+        branch.position.copy(start.add(end).multiplyScalar(.5));
+        branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
+        branch.castShadow=true;add(branch);
+      }
+      const crown=new THREE.Mesh(new THREE.ConeGeometry(5.6,6.5,10),leafC);
+      place(crown,tree.x,tree.top+10.6,tree.z);
+    }
+    const live=new Set<THREE.Object3D>([
+      ...this.ballisticMeshes.values(),...[...this.ballisticDetailMeshes.values()].flat()]);
+    batchStaticMapMeshes(this.scene,statics.filter(mesh=>!live.has(mesh)));
   }
 
 
@@ -1898,15 +2491,20 @@ export class FPSEngine {
       color,transparent:opacity<1,opacity,depthWrite:false,side:THREE.DoubleSide,
     });
     if(this.map.id==="orbital_nexus"){
-    // Gas giant looming behind the station and a deterministic star field.
+    // Gas giant looming behind the station, planetary ring bands, station hull ribs,
+    // docked escort frigate, exterior solar wings, and a deterministic star field.
     const planet=new THREE.Mesh(new THREE.SphereGeometry(57,36,24),
       new THREE.MeshBasicMaterial({color:0x59418e,fog:false}));
     planet.position.set(8,69,-205);this.scene.add(planet);
     const atmosphere=new THREE.Mesh(new THREE.TorusGeometry(67,1.2,8,84),luminous(0xab7dfb,.58));
     atmosphere.position.copy(planet.position);atmosphere.rotation.set(.24,.35,.2);this.scene.add(atmosphere);
+    const outerRing=new THREE.Mesh(new THREE.TorusGeometry(79,.7,6,84),luminous(0x52dbff,.42));
+    outerRing.position.copy(planet.position);outerRing.rotation.set(.24,.35,.2);this.scene.add(outerRing);
+    const orbitalStatics=buildOrbitalArchitectureAndVista(this.scene,this.map.regions??[],this.map.cover);
+    batchStaticMapMeshes(this.scene,orbitalStatics);
     const vertices:number[]=[];
-    for(let i=0;i<150;i++){const a=i*2.3999632,r=135+(i%17)*5;
-      vertices.push(Math.cos(a)*r,45+(i*37%115),Math.sin(a)*r);}
+    for(let i=0;i<220;i++){const a=i*2.3999632,r=135+(i%17)*5;
+      vertices.push(Math.cos(a)*r,42+(i*37%120),Math.sin(a)*r);}
     const sky=new THREE.BufferGeometry();
     sky.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
     this.scene.add(new THREE.Points(sky,new THREE.PointsMaterial({color:0xc6ddff,size:.85,fog:false})));
@@ -2000,10 +2598,10 @@ export class FPSEngine {
     this.meleeSight=sightDefForType(this.meleeEff.sightType);
     this.meleeAmmoInMag=isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeEff.magSize;
     if(this.currentSlot==="melee"){
-      this.weaponId=this.meleeWeaponId;
-      this.eff=this.meleeEff;
-      this.sightDef=this.meleeSight;
-      this.ammoInMag=this.meleeAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.meleeWeaponId, attachments: NO_ATTACHMENTS, slot: "melee",
+        ammoInMag: this.meleeAmmoInMag,
+      }));
       this.buildViewmodel();
       if(this.opts.online && this.alive && active && this.socket?.connected)
         this.socket.emit("message",{t:"weaponSwap",slot:"melee"});
@@ -2056,9 +2654,14 @@ export class FPSEngine {
       return;
     }
     if((victim.spawnProtectedUntil??0)>Date.now())return;
-    victim.health-=damage;
-    if(victim.health>0)return;
-    victim.alive=false;victim.deaths++;
+    const healthResult=resolveHealthDamage(victim.health,damage,victim.alive);
+    victim.health=healthResult.health;
+    if(!healthResult.killed)return;
+    const elimination=resolveEliminationState(victim.alive,victim.deaths);
+    if(!elimination.eliminated)return;
+    victim.alive=elimination.alive;victim.deaths=elimination.deaths;
+
+    this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     attacker.kills++;
     this.recordOrbitalKill(victim.pos,attacker.pos);
@@ -2132,20 +2735,24 @@ export class FPSEngine {
     }
     const victim=this.combatants.get(target.id);
     if(!victim||!victim.alive)return;
-    victim.health-=profile.damage;
-    if(victim.health>0)return;
+    const healthResult=resolveHealthDamage(victim.health,profile.damage,victim.alive);
+    victim.health=healthResult.health;
+    if(!healthResult.killed)return;
     const recent=this.offlineAssistDamage.get(victim.id);
     if(attacker.team===this.opts.team&&victim.team!==this.opts.team&&
       (this.opts.mode==="tdm"||this.opts.mode==="killconfirmed"||this.opts.mode==="ctf")&&
-      recent&&recent.damage>=15&&performance.now()-recent.at<=10000)this.assists++;
+      recent&&isAssistContributionEligible(recent,performance.now()))this.assists++;
     this.offlineAssistDamage.delete(victim.id);
     victim.alive=false;victim.deaths+=1;
+    this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     if(attacker.team!==victim.team)this.recordOrbitalKill(victim.pos,attacker.pos);
     this.releaseOrbitalBotWeapon(victim);
     if(this.opts.mode==="ctf")this.dropOfflineCtfCarrier(victim.id,[...victim.pos] as Vec3);
     if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")victim.score=victim.kills;
     attacker.kills+=1;
+    // Hardpoint score is time on the point, never a kill tally. Kills still
+    // count as kills everywhere, but the stand-alone standings stay objective-first.
     if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")attacker.score=attacker.kills;
     if(this.opts.mode==="killconfirmed")this.dropLocalKillConfirmedTag(victim.id,victim.team,victim.pos);
     if(this.opts.mode==="tdm")this.teamScores[attacker.team as "red"|"blue"]+=1;
@@ -2263,6 +2870,52 @@ export class FPSEngine {
     }
   }
 
+  private ensureHardpointZoneMarkers() {
+    if (this.hardpointZoneMarkers.length) return;
+    const positions: Vec3[] = hardpointZonesForMap(this.map.id).map(zone=>[...zone.pos] as Vec3);
+    this.hardpointZoneMarkers = positions.map((pos) => {
+      const group = new THREE.Group();
+      const glow = new THREE.Mesh(new THREE.RingGeometry(5.35, 6.25, 64),
+        new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.48,side:THREE.DoubleSide,depthWrite:false}));
+      glow.rotation.x = -Math.PI / 2; glow.position.set(pos[0],pos[1]+0.12,pos[2]); group.add(glow);
+      const boundary = new THREE.Mesh(new THREE.CylinderGeometry(6.15,6.15,0.7,64,1,true),
+        new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.10,side:THREE.DoubleSide,depthWrite:false}));
+      boundary.position.set(pos[0],pos[1]+.35,pos[2]); group.add(boundary);
+      const top = new THREE.Mesh(new THREE.TorusGeometry(6.15,0.075,8,64),
+        new THREE.MeshBasicMaterial({color:0x7dd3fc,transparent:true,opacity:0.85,depthWrite:false}));
+      top.rotation.x=Math.PI/2; top.position.set(pos[0],pos[1]+.7,pos[2]); group.add(top);
+      group.visible=false; this.scene.add(group); return group;
+    });
+  }
+
+  private updateHardpointZoneMarkers() {
+    if (this.opts.mode !== "hardpoint" || !this.hardpointState) {
+      for (const marker of this.hardpointZoneMarkers) marker.visible=false;
+      return;
+    }
+    this.ensureHardpointZoneMarkers();
+    // Ownership is colour, not decoration: teal = your team, violet = the
+    // enemy, yellow = neutral/contested. The outgoing point keeps its owner
+    // colour during a transition and the incoming point previews in amber.
+    const owner=this.hardpointState.owner;
+    // Alpha (protocol "red") is the teal team, Bravo (protocol "blue") is the
+    // violet team, and neutral/contested reads yellow.
+    const ownerColor=owner==="red"?HARDPOINT_OWNER_HEX.alpha
+      :owner==="blue"?HARDPOINT_OWNER_HEX.bravo:HARDPOINT_OWNER_HEX.neutral;
+    this.hardpointZoneMarkers.forEach((marker,index)=>{
+      const isCurrent=index===this.hardpointState!.activeIndex;
+      const isNext=this.hardpointState!.phase==="transition"&&index===this.hardpointState!.nextIndex;
+      marker.visible=isCurrent||isNext;
+      const color=isNext?0xfbbf24:ownerColor;
+      marker.traverse(child=>{
+        if(child instanceof THREE.Mesh && child.material instanceof THREE.MeshBasicMaterial){
+          child.material.color.setHex(color);
+          child.material.opacity=child.geometry instanceof THREE.RingGeometry?0.52:child.geometry instanceof THREE.CylinderGeometry?0.12:0.9;
+        }
+      });
+    });
+  }
+
   private updateCtfFlagsVisuals() {
     if(!this.ctfFlagMeshes)return;
     for(const team of ["red","blue"] as const){
@@ -2354,8 +3007,35 @@ export class FPSEngine {
       }
     }
   }
+  private buildSearchDestroySiteMarkers(){
+    if(this.opts.mode!=="searchdestroy")return;
+    const wood=new THREE.MeshStandardMaterial({color:0x765035,roughness:.9});
+    const red=new THREE.MeshStandardMaterial({color:0xa82e27,roughness:.58,emissive:0x260604});
+    const metal=new THREE.MeshStandardMaterial({color:0xc6b89d,roughness:.48,metalness:.28});
+    for(const site of searchDestroySitesForMap(this.map.id,this.map.size)){
+      const marker=new THREE.Group();
+      marker.position.set(site.pos[0],site.pos[1],site.pos[2]);
+      const ring=new THREE.Mesh(new THREE.RingGeometry(3.65,4.05,40),
+        new THREE.MeshBasicMaterial({color:0xffb13b,transparent:true,opacity:.78,side:THREE.DoubleSide,depthWrite:false}));
+      ring.rotation.x=-Math.PI/2;ring.position.y=.055;marker.add(ring);
+      const crate=new THREE.Mesh(new THREE.BoxGeometry(1.5,.68,1.12),wood);
+      crate.position.y=.34;crate.castShadow=true;crate.receiveShadow=true;marker.add(crate);
+      for(const offset of [-.42,0,.42]){
+        const stick=new THREE.Mesh(new THREE.CylinderGeometry(.115,.115,1.08,8),red);
+        stick.rotation.z=Math.PI/2;stick.position.set(offset,.92,0);stick.castShadow=true;marker.add(stick);
+        for(const end of [-1,1]){
+          const cap=new THREE.Mesh(new THREE.CylinderGeometry(.125,.125,.065,8),metal);
+          cap.rotation.z=Math.PI/2;cap.position.set(offset+end*.55,.92,0);marker.add(cap);
+        }
+      }
+      const beacon=new THREE.PointLight(0xff8d32,1.7,9);
+      beacon.position.y=1.8;marker.add(beacon);
+      this.scene.add(marker);
+    }
+  }
   private buildMapProps() {
     this.buildObjectiveMarkers();
+    this.buildSearchDestroySiteMarkers();
     if(this.map.id==="orbital_nexus"||reactorObjective(this.map))this.buildOrbitalScenery();
     this.cityInteriorDetailGroups=[];
     if(this.map.id==="forest_warfare"){this.buildForestWarfare();return;}
@@ -2391,22 +3071,32 @@ export class FPSEngine {
       const m=new THREE.Mesh(geo,mat);
       m.position.set(x,y,z);m.castShadow=h>=1;m.receiveShadow=true;parent.add(m);return m;
     };
-    // Show moss/lichen on the upper faces of existing solid ruins, not as a
-    // separate wall or a volumetric obstruction players can get trapped in.
+    // Show textured moss/lichen decals on the upper faces of existing solid ruins
+    // (alpha-tested & polygonOffset so they merge cleanly into static batches).
     if(biome==="jungle") {
+      const mossDecal=createMossDecalMaterial(0x5c823d);
+      const lichenDecal=createMossDecalMaterial(0x7d9454);
+      const mossPatches:THREE.Mesh[]=[];
       let planted=0;
       for(const c of this.map.cover){
         if(planted>=90)break;
         if(c.kind==="stair"||c.kind==="solid"||c.kind==="accent"||c.environmentId)continue;
         if(c.size[0]<1.5||c.size[2]<1.3||c.size[1]<.6)continue;
         if(Math.abs(c.pos[0])+Math.abs(c.pos[2])>320)continue;
-        const patch=new THREE.Mesh(new THREE.PlaneGeometry(c.size[0]*2*.8,c.size[2]*2*.74),moss);
-        patch.rotation.x=-Math.PI/2;patch.position.set(c.pos[0],c.pos[1]+c.size[1]+.03,c.pos[2]);
-        scene.add(patch);planted++;
+        const patch=new THREE.Mesh(
+          new THREE.PlaneGeometry(c.size[0]*2*.78,c.size[2]*2*.72),
+          planted%3===0?lichenDecal:mossDecal,
+        );
+        patch.rotation.x=-Math.PI/2;
+        patch.position.set(c.pos[0],c.pos[1]+c.size[1]+.015,c.pos[2]);
+        scene.add(patch);mossPatches.push(patch);planted++;
       }
+      batchStaticMapMeshes(scene,mossPatches);
     }
 
     let floodgateLampIndex=0;
+    let orbitalLampIndex=0;
+    let factoryLampIndex=0;
     for(const p of this.map.props ?? []){
       const group=new THREE.Group();
       group.position.set(p.x,p.y??0,p.z);
@@ -2419,6 +3109,16 @@ export class FPSEngine {
       const w=quarter%2?worldD:worldW,d=quarter%2?worldW:worldD;
       if(isCastlePropKind(p.kind)){
         buildCastleScenery(group,p);
+      }else if(isVerdantPropKind(p.kind)){
+        buildVerdantProp(group,p);
+      }else if(isOrbitalPropKind(p.kind)){
+        buildOrbitalProp(group,p);
+      }else if(isWhiteoutPropKind(p.kind)){
+        buildWhiteoutProp(group,p);
+      }else if(isBlacksitePropKind(p.kind)){
+        buildBlacksiteProp(group,p);
+      }else if(isFloodgatePropKind(p.kind)){
+        buildFloodgateProp(group,p);
       }else if(isFactoryMachineKind(p.kind)){
         // Most pallets dress named authored cover; whiteout uses a prop collider.
         // Both geometry and its visible contents disappear together when broken.
@@ -2428,29 +3128,38 @@ export class FPSEngine {
             Math.abs(c.pos[0]-p.x)<.1&&Math.abs(c.pos[2]-p.z)<.1);
           group.userData.ballisticId=matching?.ballisticId??mapPropBallisticId(p);
         }
-        buildFactoryMachinery(group,p.kind,w,d,h,this.map.id==="floodgate"?p.color:undefined);
+        buildFactoryMachinery(group,p.kind,w,d,h,p.color);
       }else if(p.kind==="tree"){
-        const bole=new THREE.Mesh(new THREE.CylinderGeometry(.45,.55,h*.42,6),trunk);
-        bole.position.y=h*.21;bole.castShadow=true;group.add(bole);
-        for(let i=0;i<3;i++){
-          const canopy=new THREE.Mesh(new THREE.ConeGeometry(h*(.22-i*.025),h*.37,7),i===1?leafDark:leaf);
-          canopy.position.y=h*(.43+i*.19);canopy.castShadow=i===0;group.add(canopy);
+        if(biome==="jungle"){
+          buildJungleTree(group,h,p.x,p.z);
+        }else{
+          const bole=new THREE.Mesh(new THREE.CylinderGeometry(.45,.55,h*.42,6),trunk);
+          bole.position.y=h*.21;bole.castShadow=true;group.add(bole);
+          for(let i=0;i<3;i++){
+            const canopy=new THREE.Mesh(new THREE.ConeGeometry(h*(.4-i*.045),h*.56,7),i===1?leafDark:leaf);
+            canopy.position.y=h*(.28+i*.18);canopy.castShadow=i===0;group.add(canopy);
+          }
         }
       }else if(p.kind==="bush"){
-        const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(Math.max(.7,h*.6),0),leaf);
-        bush.scale.set(1.25,.65,1);bush.position.y=h*.4;group.add(bush);
-        const other=new THREE.Mesh(new THREE.IcosahedronGeometry(h*.4,0),leafDark);
-        other.position.set(.8,h*.35,.3);group.add(other);
-      }else if(p.kind==="rock"){
-        const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),stone);
-        rock.scale.set(w*.48,h*.56,d*.5);rock.position.y=h*.48;rock.rotation.y=p.x*.07;rock.castShadow=true;group.add(rock);
         if(biome==="jungle"){
-          const carpet=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),moss);
-          carpet.scale.set(w*.35,h*.14,d*.31);carpet.position.y=h*.87;group.add(carpet);
-        }else if(biome==="highlands"){
-          const snow=new THREE.Mesh(new THREE.ConeGeometry(w*.33,h*.25,6),
-            new THREE.MeshStandardMaterial({color:0xe2edf0,roughness:1}));
-          snow.position.y=h*.82;group.add(snow);
+          buildJungleBush(group,h,p.x,p.z);
+        }else{
+          const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(Math.max(.7,h*.6),0),leaf);
+          bush.scale.set(1.25,.65,1);bush.position.y=h*.4;group.add(bush);
+          const other=new THREE.Mesh(new THREE.IcosahedronGeometry(h*.4,0),leafDark);
+          other.position.set(.8,h*.35,.3);group.add(other);
+        }
+      }else if(p.kind==="rock"){
+        if(biome==="jungle"){
+          buildJungleRock(group,w,d,h,p.x,p.z);
+        }else{
+          const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),stone);
+          rock.scale.set(w*.48,h*.56,d*.5);rock.position.y=h*.48;rock.rotation.y=p.x*.07;rock.castShadow=true;group.add(rock);
+          if(biome==="highlands"){
+            const snow=new THREE.Mesh(new THREE.ConeGeometry(w*.33,h*.25,6),
+              new THREE.MeshStandardMaterial({color:0xe2edf0,roughness:1}));
+            snow.position.y=h*.82;group.add(snow);
+          }
         }
 
       }else if(p.kind==="garden"){
@@ -2504,13 +3213,15 @@ export class FPSEngine {
         // Individual interiors have distinct floor materials, shop displays,
         // wall treatments and purpose-specific visual props. All SOLID items
         // come from cityInteriorFixtures and share collision with the server.
-        const interiorFloor=new THREE.MeshStandardMaterial({color:
-          ["cafe","bakery","diner"].includes(use)?0x8d715b:
-          ["house","apartments","hotel"].includes(use)?0x746655:
-          ["clinic","gym"].includes(use)?0x91a1a2:
-          ["florist","gallery"].includes(use)?0x777a66:
-          ["workshop","supermarket"].includes(use)?0x54585a:0x69727b,
-          roughness:["clinic","supermarket"].includes(use)?.52:.88});
+        // Interior floors are real surfaces, not flat colour: timber boards for
+        // homes and hospitality, glazed pavers for shops/clinics, sealed concrete
+        // for workshops. World UVs keep the board scale identical in every lot.
+        const timberFloor=["cafe","bakery","diner","house","apartments","hotel","library","florist"].includes(use);
+        const stoneFloor=["clinic","gym","supermarket","office","church","gallery"].includes(use);
+        const floorPattern:SurfaceRecipe["pattern"]=timberFloor?"planks":stoneFloor?"pavers":"concrete";
+        const floorTint=timberFloor?(daylight?0xb08a66:0x8d715b):stoneFloor?(daylight?0xc9c2b2:0x8e9496):0x5d6164;
+        const interiorFloor=this.propSurface("interior-floor:"+use+":"+(daylight?"day":"night"),floorTint,
+          {pattern:floorPattern,tileSize:timberFloor?2.4:2.8,roughness:stoneFloor?.6:.88});
         cube(group,interiorFloor,0,.035,0,w-.9,.07,d-.9);
         if(["house","apartments","hotel","library"].includes(use)){
           cube(group,fabric,-w*.23,.08,-d*.35,Math.min(4.6,w*.33),.045,Math.min(3.6,d*.27));
@@ -2520,8 +3231,15 @@ export class FPSEngine {
           ["clinic","office"].includes(use)?0x76c6c9:
           ["bakery","cafe","diner"].includes(use)?0xdfac73:
           ["gym","workshop"].includes(use)?0xdbb24f:
-          ["gallery","florist"].includes(use)?0xb4b985:0xc6a48c,
+          ["gallery","florist"].includes(use)?0xb4b985:use==="church"?0xd2bd91:0xc6a48c,
           roughness:.72,emissive:daylight?0x070706:0x16100a,emissiveIntensity:.20});
+        if(use==="church"){
+          const cross=new THREE.MeshStandardMaterial({color:daylight?0x6c5135:0xb49a6b,roughness:.8});
+          cube(group,cross,0,3.05,-d/2+.56,.20,2.15,.16);
+          cube(group,cross,0,3.55,-d/2+.56,1.25,.20,.16);
+          const stainedGlass=new THREE.MeshStandardMaterial({color:0x718b9a,roughness:.32,metalness:.08,emissive:0x172a38,emissiveIntensity:.2});
+          for(const side of [-1,1])cube(group,stainedGlass,side*(w/2-.24),3.3,-d*.05,.10,1.35,1.0);
+        }
         for(const side of [-1,1]){
           cube(group,accentMat,side*w*.29,Math.min(3.3,h*.64),-d/2+.53,
             Math.min(2.9,w*.20),.85,.12);
@@ -2557,7 +3275,19 @@ export class FPSEngine {
               part(wood,side*(fw/2-.13),fh*.31,0,.25,fh*.5,fd*.9);
             if(style==="sofa")
               for(const side of [-1,1])part(fabric,side*fw*.21,.67,fd*.12,fw*.34,.13,fd*.40);
-          }else if(style==="table"||style==="desk"||style==="workbench"){
+          }else if(style==="pew"){
+            part(wood,0,.37,0,fw,.24,fd*.82);
+            part(wood,0,.77,-fd*.34,fw,.62,.14);
+            for(const side of [-1,1])part(wood,side*(fw*.40),.19,0,.16,.38,fd*.72);
+          }else if(style==="altar"){
+            part(wood,0,.46,0,fw*.86,.82,fd*.76);
+            part(fabric,0,.91,0,fw,.12,fd);
+            part(display,0,1.01,-fd*.28,fw*.68,.06,.12);
+          }else if(style==="lectern"){
+            part(wood,0,.20,0,fw*.65,.38,fd*.65);
+            part(wood,0,.79,0,.20,1.18,.20);
+            part(wood,0,1.39,-fd*.12,fw,.20,fd*.76);
+}else if(style==="table"||style==="desk"||style==="workbench"){
             part(style==="workbench"?metal:wood,0,fh*.83,0,fw,.17,fd);
             for(const side of [-1,1])
               part(wood,side*fw*.40,fh*.40,0,.18,fh*.76,fd*.67);
@@ -2715,22 +3445,32 @@ export class FPSEngine {
           for(const side of [-1,1])
             cube(group,display,side*(doorWidth/2+.72),2.86,d/2+1.37,.20,.48,.11);
         }
-                // Purpose-specific fascia: no misleading painted door on a solid wall.
-        if(p.text && p.text.trim().toUpperCase() !== "RESIDENCE"){
-          const canvas=document.createElement("canvas");
-          canvas.width=512;canvas.height=96;
-          const ctx=canvas.getContext("2d");
-          if(ctx){
-            ctx.fillStyle=daylight?"#f6ecdf":"#252638";
-            ctx.fillRect(0,0,512,96);
-            ctx.fillStyle=daylight?"#283845":"#fff0c1";
-            ctx.font="bold 42px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
-            ctx.fillText(p.text.slice(0,18),256,48,488);
-            const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
-            const sign=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w*.72,15),1.25),
-              new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));
-            sign.position.set(0,Math.min(h-.7,3.65),d/2+.64);group.add(sign);
+                // Building-name signs are intentionally omitted; p.text is semantic metadata only.
+        if(use==="church"){
+          const tx=w*.22,tz=0;
+          const towerStone=new THREE.MeshStandardMaterial({color:0x9c8873,roughness:.88});
+          const spireMat=new THREE.MeshStandardMaterial({color:0x57483d,roughness:.9});
+          // The church tower is an extra storey with an open vertical shaft.
+          for(const side of [-1,1]){
+            cube(group,towerStone,tx+side*1.85,h+4.4,tz,.28,8.8,.28);
+            cube(group,towerStone,tx,h+4.4,tz+side*1.85,3.7,8.8,.28);
           }
+          // Mid-tower landing is a ring, leaving a 2m square aperture for the ladder.
+          const slabY=h+3.0;
+          cube(group,towerStone,tx-1.55,slabY,tz,1.1,.28,4.2);
+          cube(group,towerStone,tx+1.55,slabY,tz,1.1,.28,4.2);
+          cube(group,towerStone,tx,slabY,tz-1.55,2.0,.28,1.1);
+          cube(group,towerStone,tx,slabY,tz+1.55,2.0,.28,1.1);
+          // Visible timber ladder matches the narrow climbable collision treads.
+          const ladderBase=h,ladderHeight=8.8;
+          for(const side of [-1,1])
+            cube(group,wood,tx+side*.56,ladderBase+ladderHeight/2,tz,.12,ladderHeight,.12);
+          for(let rung=0;rung<=20;rung++)
+            cube(group,wood,tx,ladderBase+.35+rung*.42,tz,1.12,.09,.12);
+          const spire=new THREE.Mesh(new THREE.ConeGeometry(2.65,3.1,4),spireMat);
+          spire.position.set(tx,h+10.45,tz);spire.rotation.y=Math.PI/4;spire.castShadow=true;group.add(spire);
+          cube(group,trim,tx,h+11.85,tz,.22,1.15,.22);
+          cube(group,trim,tx,h+12.05,tz,.9,.18,.22);
         }
       }else if(p.kind==="dock"){
         const timber=new THREE.MeshStandardMaterial({color:0xa87b52,roughness:.9});
@@ -2778,30 +3518,120 @@ export class FPSEngine {
           }
         }
       }else if(p.kind==="ruin"||p.kind==="temple"){
-        // Roofless broken masonry frame: open approach and sight through the
-        // centre, with collision approximated by the JSON prop footprint.
-        const col=Math.max(1.2,w*.14);
-        for(const x of [-w*.35,w*.35])for(const z of [-d*.35,d*.35])
-          cube(group,stone,x,h*.37,z,col,h*.74,col);
-        cube(group,masonry,0,h*.8,0,w,.65,d*.16);
         if(biome==="jungle"){
-          cube(group,moss,0,h*.83,0,w*.86,.08,d*.12);
+          buildDetailedJungleTempleOrRuin(group,p.kind,w,d,h,p.x,p.z,p.color);
+        }else{
+          // Roofless broken masonry frame: open approach and sight through the
+          // centre, with collision approximated by the JSON prop footprint.
+          const col=Math.max(1.2,w*.14);
+          for(const x of [-w*.35,w*.35])for(const z of [-d*.35,d*.35])
+            cube(group,stone,x,h*.37,z,col,h*.74,col);
+          cube(group,masonry,0,h*.8,0,w,.65,d*.16);
         }
       }else if(p.kind==="container"){
-        const paint=p.color?new THREE.MeshStandardMaterial({color:p.color,roughness:.75,metalness:.25}):stone;
-        cube(group,paint,0,h/2,0,w,h,d);
-        for(const rib of containerSideStripes(w,d,h))
-          cube(group,trim,rib.x,rib.y,rib.z,rib.w,rib.h,rib.d);
+        // Painted steel body over a corrugated-metal surface: corner posts, top
+        // and bottom rails, two door leaves with lock bars and handles, pressed
+        // side rails, fork pockets and rust runs below the top rail. Every
+        // part is slightly proud of or inside the body, and the physics proxy
+        // is no longer drawn, so no two faces share a plane (the old flicker).
+        const hex=p.color?Number.parseInt(p.color.slice(1),16):0xb74137;
+        const paint=this.propSurface("container:"+hex.toString(16),hex,{pattern:"metal",tileSize:2.4,roughness:.72});
+        const steel=new THREE.MeshStandardMaterial({color:0x4b5057,roughness:.55,metalness:.5});
+        const rust=new THREE.MeshStandardMaterial({color:0x6b3a22,roughness:.95});
+        const body=new THREE.Group();group.add(body);
+        cube(body,paint,0,h/2,0,w-.12,h-.12,d-.12);
+        for(const sx of [-1,1])for(const sz of [-1,1])cube(body,steel,sx*(w/2-.12),h/2,sz*(d/2-.12),.26,h,.26);
+        for(const y of [.09,h-.09])for(const sz of [-1,1])cube(body,steel,0,y,sz*(d/2-.06),w,.18,.14);
+        for(const y of [.09,h-.09])for(const sx of [-1,1])cube(body,steel,sx*(w/2-.06),y,0,.14,.18,d);
+        // Door end (local +x): leaves, hinge rods and four locking bars.
+        const doorX=w/2-.02;
+        for(const sz of [-1,1]){
+          cube(body,paint,doorX,h/2,sz*(d/4-.02),.06,h-.36,d/2-.12);
+          cube(body,steel,doorX+.03,h/2,sz*(d/2-.1),.05,h-.3,.07);
+          for(const bz of [-d*.3,-d*.11,d*.11,d*.3]){
+            cube(body,steel,doorX+.05,h/2,bz,.06,h-.5,.06);
+            cube(body,steel,doorX+.07,h*.42,bz,.1,.06,.3);
+          }
+        }
+        for(const sz of [-1,1])for(const y of [h*.3,h*.7])cube(body,paint,0,y,sz*(d/2-.03),w-.5,.1,.04);
+        for(const sz of [-1,1])cube(body,rust,sz*w*.18,.17,d/2-.1,.9,.26,.1);
+        for(let i=0;i<3;i++)cube(body,rust,-w*.3+i*w*.3,h*.78,d/2-.02,.12+i*.04,h*.36,.02);
+        if(p.tilt)body.rotation.z=p.tilt;
+        // ~38 parts per container would be ~2,200 draw calls across the
+        // Breakwater yard; merge by material inside the (possibly tilted) body.
+        batchStaticPropMeshes(body);
+      }else if(p.kind==="ladder"){
+        // Rungs match the climbable collision treads (propColliders) exactly in
+        // count and height; the rails and safety hoops are visual only. Stand-off
+        // brackets reach back to the host the ladder rests on (local -z).
+        const metal=new THREE.MeshStandardMaterial({color:0x78828b,metalness:.68,roughness:.45});
+        const width=p.w??1.2,rail=width*.42,count=Math.ceil(h/.42),rise=h/count,base=p.y??0;
+        cube(group,metal,-rail,base+h/2,0,.09,h,.09);cube(group,metal,rail,base+h/2,0,.09,h,.09);
+        for(let i=0;i<count;i++)cube(group,trim,0,base+(i+1)*rise-.07,0,width*.92,.12,.14);
+        for(let y=base+.9;y<base+h-.6;y+=2.6)for(const sx of [-1,1])cube(group,metal,sx*rail,y,-.2,.08,.08,.34);
+        for(let y=base+3;y<base+h-1;y+=3){const hoop=new THREE.Mesh(new THREE.TorusGeometry(width*.78,.045,6,16),metal);hoop.position.y=y;hoop.rotation.x=Math.PI/2;group.add(hoop);}
       }else if(p.kind==="crane"){
-        cube(group,masonry,0,h*1.3,0,1.4,h*2.6,1.4);
-        cube(group,trim,w*.15,h*2.55,0,w*.95,.65,.8);
-        cube(group,masonry,w*.55,h*1.9,0,.08,h*.85,.08);
+        // Lattice tower crane matching its shared collision: 13m mast, slew
+        // platform with cab and machinery house, counter-jib with counterweight,
+        // lattice boom with a hoist rope and hook block. The authored lookout
+        // deck and mast landing sit on the boom; the ladder rests on the mast.
+        const yellow=new THREE.MeshStandardMaterial({color:0xd7a21f,roughness:.6,metalness:.3});
+        const steel=new THREE.MeshStandardMaterial({color:0x5a6066,roughness:.5,metalness:.6});
+        const concrete=new THREE.MeshStandardMaterial({color:0x8b8a84,roughness:.95});
+        const mastH=h*2.6,boomHigh=h*2.55+.33,boomLow=h*2.55-.33;
+        const bar=(mat:THREE.Material,x1:number,y1:number,z1:number,x2:number,y2:number,z2:number,t=.1)=>{
+          const a=new THREE.Vector3(x1,y1,z1),b=new THREE.Vector3(x2,y2,z2),dir=b.clone().sub(a),len=dir.length();
+          const m=new THREE.Mesh(new THREE.BoxGeometry(t,len,t),mat);
+          m.position.copy(a).add(b).multiplyScalar(.5);
+          m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());group.add(m);return m;
+        };
+        const half=.62;
+        for(const sx of [-1,1])for(const sz of [-1,1])bar(steel,sx*half,0,sz*half,sx*half,mastH,sz*half,.16);
+        for(let level=0;level<=5;level++){
+          const y=level*mastH/5;
+          for(const sz of [-1,1])bar(yellow,-half,y,sz*half,half,y,sz*half,.09);
+          for(const sx of [-1,1])bar(yellow,sx,y,-half,sx,y,half,.09);
+          if(level<5){
+            const yn=(level+1)*mastH/5;
+            for(const sz of [-1,1]){bar(yellow,-half,y,sz*half,half,yn,sz*half,.07);bar(yellow,half,y,sz*half,-half,yn,sz*half,.07);}
+            for(const sx of [-1,1]){bar(yellow,sx,y,-half,sx,yn,half,.07);bar(yellow,sx,y,half,sx,yn,-half,.07);}
+          }
+        }
+        // Base plinth, slew ring, cab and machinery house.
+        cube(group,concrete,0,.25,0,2.4,.5,2.4);
+        cube(group,steel,0,mastH+.12,0,1.9,.24,1.9);
+        cube(group,yellow,1.35,mastH-1.05,-1.6,1.9,1.9,1.6);
+        cube(group,glass,1.35,mastH-.85,-2.42,1.5,.9,.08);
+        cube(group,glass,2.33,mastH-.85,-1.6,.08,.9,1.3);
+        cube(group,yellow,-3.1,mastH+.95,0,2.6,1.6,1.9);
+        cube(group,concrete,-8.4,boomLow-.55,0,1.5,2.1,2.4);
+        // Boom and counter-jib: bottom chords, top chord, diagonals, walk plate.
+        const boomStart=-w*.325,boomEnd=w*.625;
+        for(const sz of [-1,1])bar(yellow,boomStart,boomLow,sz*.36,boomEnd,boomLow,sz*.36,.11);
+        bar(yellow,boomStart,boomHigh,0,boomEnd,boomHigh,0,.11);
+        for(const s of [-1,1])bar(yellow,boomStart,boomLow,s*.36,boomStart,boomHigh,0,.08);
+        for(let x=boomStart;x<boomEnd-.2;x+=1.6){
+          bar(yellow,x,boomLow,.36,Math.min(x+1.6,boomEnd),boomHigh,0,.07);
+          bar(yellow,x,boomLow,-.36,Math.min(x+1.6,boomEnd),boomHigh,0,.07);
+          bar(steel,x,boomLow,-.36,x,boomLow,.36,.06);
+        }
+        // Walk plate: its top face is the boom's collision top.
+        cube(group,steel,(boomStart+boomEnd)/2,boomHigh-.03,0,boomEnd-boomStart,.06,.72);
+        // Hoist rope and hook block share the thin collision column.
+        const ropeX=w*.55;
+        cube(group,steel,ropeX,(boomLow+h*1.05)/2,0,.06,boomLow-h*1.05,.06);
+        cube(group,yellow,ropeX,h*1.05-.35,0,.5,.7,.42);
+        const hook=new THREE.Mesh(new THREE.TorusGeometry(.2,.06,6,12,Math.PI*1.4),steel);
+        hook.position.set(ropeX,h*1.05-.85,0);group.add(hook);
+        // Tower top (A-frame) and pendant ropes.
+        cube(group,yellow,0,mastH+1.5,0,.2,3.0,.2);
+        bar(steel,0,mastH+3,0,boomEnd-1,boomHigh,0,.05);
+        bar(steel,0,mastH+3,0,boomStart+1,boomHigh,0,.05);
       }else if(p.kind==="antenna"){
         cube(group,stone,0,h/2,0,.35,h,.35);
         cube(group,trim,0,h*.75,0,5,.22,.22);
       }else if(p.kind==="terminal"){
-        cube(group,masonry,0,1.1,0,2,2.2,1.3);
-        cube(group,glass,0,1.48,.7,1.5,.75,.08);
+        buildDetailedTerminal(group,Math.min(2,w),Math.min(1.4,d),Math.min(2.3,p.h??2.2),biome,p.color,p.x);
       }else if(p.kind==="sarcophagus"){
         // Distinct low dungeon furnishings. The rectangular stone body is
         // collision-matched by propColliders; raised lid stays within its volume.
@@ -2812,9 +3642,10 @@ export class FPSEngine {
           cube(group,trim,-w*.30,h*.91,z,w*.12,.035,d*.15);
           cube(group,trim,w*.30,h*.91,z,w*.12,.035,d*.15);
         }
-      }else if(p.kind==="lamp" && biome==="volcanic_castle"){
+      }else if(p.kind==="lamp" && (biome==="volcanic_castle" || biome==="jungle")){
         const height = p.h ?? 3;
-        cube(group, masonry, 0, height * 0.38, 0, .23, height * .76, .23);
+        cube(group, masonry, 0, height * 0.38, 0, .26, height * .76, .26);
+        if(biome==="jungle")cube(group, moss, 0, .14, 0, .42, .22, .42);
         const bowl = new THREE.Mesh(new THREE.CylinderGeometry(.46, .20, .32, 8), trim);
         bowl.position.y = height * .76;
         group.add(bowl);
@@ -2823,9 +3654,19 @@ export class FPSEngine {
         flame.position.set(.04, bowl.position.y + .43, 0);
         flame.rotation.z = -.18;
         group.add(flame);
-        const light = new THREE.PointLight(p.color ?? "#ff943f", 22, 11);
+        const light = new THREE.PointLight(p.color ?? "#ff943f", biome==="jungle"?3.2:22, biome==="jungle"?15:11);
         light.position.y = flame.position.y + .15;
         group.add(light);
+      }else if(p.kind==="lamp" && (biome==="orbital" || biome==="factory_interior")){
+        const postH=p.h??6.4;
+        const {lightOffset,lightHex}=buildDetailedLamp(group,postH,biome,p.color,p.x);
+        const illuminate = biome==="orbital"
+          ? (++orbitalLampIndex%2===1)
+          : (++factoryLampIndex%2===1);
+        if(illuminate){
+          const pl=new THREE.PointLight(lightHex,biome==="orbital"?1.1:.78,biome==="orbital"?22:18);
+          pl.position.set(...lightOffset);group.add(pl);
+        }
       }else if(p.kind==="lamp"){
         const postH=p.h??6.4;
         cube(group,masonry,0,postH/2,0,.19,postH,.19);
@@ -2843,6 +3684,21 @@ export class FPSEngine {
           const pl=new THREE.PointLight(this.map.id==="floodgate"?(p.color??"#ffd39c"):0xffce90,
             this.map.id==="floodgate"?1.25:.52,this.map.id==="floodgate"?28:12);
           pl.position.set(.95,postH-.32,0);group.add(pl);
+        }
+      }else if(p.kind==="dynamite"){
+        // A low-profile site marker: timber crate with bundled red dynamite.
+        const crateWood=new THREE.MeshStandardMaterial({color:0x805635,roughness:.92});
+        cube(group,crateWood,0,.42,0,1.35,.84,1.05);
+        cube(group,trim,0,.88,0,1.42,.12,1.12);
+        const stickMat=new THREE.MeshStandardMaterial({color:0x9b3028,roughness:.72});
+        const capMat=new THREE.MeshStandardMaterial({color:0xd8c6a0,roughness:.8});
+        for(const offset of [-.42,0,.42]){
+          const stick=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,.95,8),stickMat);
+          stick.rotation.z=Math.PI/2;stick.position.set(offset,1.12,0);group.add(stick);
+          for(const end of [-1,1]){
+            const cap=new THREE.Mesh(new THREE.CylinderGeometry(.14,.14,.07,8),capMat);
+            cap.rotation.z=Math.PI/2;cap.position.set(offset+end*.49,1.12,0);group.add(cap);
+          }
         }
       }else if(p.kind==="sign"){
         cube(group,masonry,0,2.15,0,.3,4.3,.3);
@@ -2865,7 +3721,8 @@ export class FPSEngine {
       if(group.children.length){
         // Reduce hundreds of separate façade draw calls; nested destructible
         // interior furniture stays independent and collision is unchanged.
-        if(p.kind==="building"||isCastlePropKind(p.kind))batchStaticPropMeshes(group);
+        if(p.kind==="building"||isCastlePropKind(p.kind)||
+           STATIC_BATCHED_PROP_KINDS.has(p.kind))batchStaticPropMeshes(group);
         if(isCastlePropKind(p.kind)||p.kind==="bench"||p.kind==="building"||p.kind==="cargo_pallet"){
           // Detailed props may render many meshes for one ballistic cover part., slate and furniture models on top of
           // shared physics boxes. Hide BOTH when the authoritative cover ID breaks.
@@ -3003,10 +3860,10 @@ export class FPSEngine {
       const strength=whiteoutIntensity(this.environmentTime)*whiteoutExposure(this.pos.x,this.pos.z);
       const nvg=this.aiming&&this.adsProgress>.5&&this.sightDef.overlay==="nvg";
       // NVG helps in snow, but never extends sight as far as thermal heat signatures.
-      this.scene.fog.near=THREE.MathUtils.lerp(this.map.theme.fogNear,nvg?16:9,strength);
-      this.scene.fog.far=THREE.MathUtils.lerp(this.map.theme.fogFar,nvg?82:42,strength);
+      this.scene.fog.near=THREE.MathUtils.lerp(this.lighting.fogNear,nvg?16:9,strength);
+      this.scene.fog.far=THREE.MathUtils.lerp(this.lighting.fogFar,nvg?82:42,strength);
       if(this.scene.background instanceof THREE.Color)
-        this.scene.background.set(this.map.theme.sky).lerp(new THREE.Color("#e2edf4"),strength*.48);
+        this.scene.background.set(this.lighting.skyColor).lerp(new THREE.Color(this.timeOfDay==="night"?"#2c3e55":"#e2edf4"),strength*.48);
       if(this.whiteoutSnow)updateWhiteoutSnow(this.whiteoutSnow,strength,this.environmentTime,this.pos.x,this.pos.y+2,this.pos.z);
     }
     const objects = this.map.environment ?? [];
@@ -3166,8 +4023,9 @@ export class FPSEngine {
         const key=c.id+"|floodgate-surge";
         if(now>=(this.environmentCooldown.get(key)??0)){
           this.environmentCooldown.set(key,now+900);
-          c.health=Math.max(0,c.health-28);
-          if(c.health<=0){
+          const healthResult=resolveHealthDamage(c.health,28,c.alive);
+          c.health=healthResult.health;
+          if(healthResult.killed){
             this.eliminateBotByEnvironment(c, "env_floodgate_surge", now);
             continue;
           }
@@ -3192,8 +4050,10 @@ export class FPSEngine {
         const interval = o.type === "fire" ? 250 : 900;
         if (now < (this.environmentCooldown.get(key) ?? 0)) continue;
         this.environmentCooldown.set(key, now + interval);
-        c.health -= o.type === "fire" ? o.dps * interval / 1000 : o.damage;
-        if (c.health <= 0) {
+        const hazardDamage=o.type === "fire" ? o.dps * interval / 1000 : o.damage;
+        const healthResult=resolveHealthDamage(c.health,hazardDamage,c.alive);
+        c.health=healthResult.health;
+        if (healthResult.killed) {
           this.eliminateBotByEnvironment(c, o.type, now);
           break;
         }
@@ -3203,6 +4063,8 @@ export class FPSEngine {
 
   private eliminateBotByEnvironment(bot: Combatant, weapon: string, now: number): void {
     bot.alive = false; bot.health = 0; bot.deaths++;
+
+    this.dropOfflineFrontierLoadout(bot);
     if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(bot.id, [...bot.pos]);
     bot.deathAnimAt = now; bot.deathAnimDur = 900;
     const entry: KillFeedEntry = { killer: "Environment", victim: bot.name, weapon,
@@ -3280,6 +4142,127 @@ export class FPSEngine {
     return tex;
   }
 
+  /** Procedural first-person surface pattern matching each non-default weapon finish's art brief. */
+  private createWeaponSkinTexture(skin: { id: string; color: string; emissive?: string }): THREE.CanvasTexture | null {
+    if (skin.id === "default") return null;
+    if (skin.id === "carbon") return this.createCarbonTexture();
+    const canvas = document.createElement("canvas");
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext("2d")!;
+    const base = new THREE.Color(skin.color);
+    const bright = base.clone().lerp(new THREE.Color(0xffffff), 0.22);
+    const dark = base.clone().multiplyScalar(0.55);
+    const accent = skin.emissive ? new THREE.Color(skin.emissive) : bright.clone().lerp(new THREE.Color(0xffffff), 0.35);
+
+    const fillBase = `#${bright.getHexString()}`;
+    const fillDark = `#${dark.getHexString()}`;
+    const fillAccent = `#${accent.getHexString()}`;
+
+    if (skin.id === "shop_void" || skin.id === "shop_voltage" || skin.id === "shop_royal" || skin.id === "neon") {
+      // Glowing geometric circuit traces over dark metallic plates
+      ctx.fillStyle = fillDark; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = fillBase;
+      for (let y = 0; y < 256; y += 64) for (let x = 0; x < 256; x += 64) {
+        ctx.fillRect(x + 2, y + 2, 60, 60);
+      }
+      ctx.strokeStyle = fillAccent; ctx.lineWidth = 2.5;
+      const traces: [number, number, number, number, number, number][] = [
+        [0, 32, 84, 32, 116, 64], [116, 64, 256, 64, 256, 64],
+        [0, 148, 52, 148, 92, 108], [92, 108, 188, 108, 224, 144],
+        [44, 0, 44, 92, 76, 124], [172, 0, 172, 68, 204, 100],
+        [128, 144, 128, 212, 168, 256], [28, 220, 104, 220, 136, 188],
+      ];
+      for (const [x0, y0, x1, y1, x2, y2] of traces) {
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.fillStyle = fillAccent;
+        ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (skin.id === "inferno" || skin.id === "shop_emberline") {
+      // Forged volcanic charcoal plates with molten glowing ember veins
+      ctx.fillStyle = fillDark; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = fillBase;
+      for (let i = 0; i < 18; i++) {
+        const px = (i * 53) % 256, py = (i * 89) % 256;
+        ctx.fillRect(px - 22, py - 14, 44, 28);
+      }
+      ctx.strokeStyle = fillAccent; ctx.lineWidth = 3.2;
+      const veins: [number, number][][] = [
+        [[0, 42], [46, 64], [92, 52], [146, 98], [204, 82], [256, 112]],
+        [[0, 168], [58, 142], [118, 178], [176, 152], [228, 198], [256, 184]],
+        [[72, 0], [88, 54], [64, 122], [108, 184], [84, 256]],
+        [[186, 0], [164, 76], [198, 138], [172, 210], [202, 256]],
+      ];
+      for (const pts of veins) {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+        ctx.stroke();
+      }
+    } else if (skin.id === "arctic" || skin.id === "shop_frostbite") {
+      // Crystalline glacier-shard splinter camo
+      ctx.fillStyle = fillBase; ctx.fillRect(0, 0, 256, 256);
+      const shards: [number, number, number, number, number, number, string][] = [
+        [0, 0, 112, 28, 54, 120, fillDark], [120, 0, 256, 44, 180, 110, fillAccent],
+        [40, 96, 168, 72, 124, 196, fillDark], [168, 108, 256, 142, 208, 240, fillDark],
+        [0, 160, 94, 186, 36, 256, fillAccent], [96, 196, 212, 188, 146, 256, fillAccent],
+      ];
+      for (const [x1, y1, x2, y2, x3, y3, col] of shards) {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath(); ctx.fill();
+      }
+    } else if (skin.id === "shop_aurora") {
+      // Iridescent polar ribbon gradient with soft cyan highlights
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, fillDark);
+      grad.addColorStop(0.35, fillBase);
+      grad.addColorStop(0.68, fillAccent);
+      grad.addColorStop(1, "#6366f1");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = 4;
+      for (let y = 24; y < 256; y += 44) {
+        ctx.beginPath();
+        for (let x = 0; x <= 256; x += 16) {
+          const wy = y + Math.sin((x / 256) * Math.PI * 2) * 14;
+          if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+    } else if (skin.id === "gold") {
+      // Brushed gilded receiver with warm metallic grain
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, "#b8861b");
+      grad.addColorStop(0.5, "#f3c95b");
+      grad.addColorStop(1, "#9b6d11");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = "rgba(255,244,196,0.25)"; ctx.lineWidth = 1.5;
+      for (let y = 0; y < 256; y += 6) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+      }
+    } else {
+      // Tactical anodized micro-hex plate for crimson, emerald, dune, cobalt alloy, etc.
+      ctx.fillStyle = fillBase; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = fillDark; ctx.lineWidth = 2;
+      const step = 32;
+      for (let row = 0; row < 10; row++) {
+        for (let col = 0; col < 10; col++) {
+          const cx = col * step + (row % 2 ? step / 2 : 0);
+          const cy = row * (step * 0.86);
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (Math.PI / 3) * i + Math.PI / 6;
+            const hx = cx + Math.cos(a) * 14, hy = cy + Math.sin(a) * 14;
+            if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath(); ctx.stroke();
+        }
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2); tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private buildViewmodel() {
     // Direct rebuilds supersede pending visual handoffs.
     this.swapViewmodelPending = false;
@@ -3329,9 +4312,9 @@ export class FPSEngine {
     // dark without an environment map. We fake shading by using a lighter main colour
     // and darker accent parts.
     const baseCol = new THREE.Color(skin.color);
-    // Lighten the base colour toward a mid steel-grey so the weapon reads against any
-    // background (the raw skin colour #2b2f36 is too dark to see in-game).
-    let lightCol = this.weaponId===ORBITAL_REAPER_ID?new THREE.Color(0xb578ff):baseCol.clone().lerp(new THREE.Color(0xaab4c0), skin.id === "gold" ? 0.16 : 0.7);
+    // Lighten the base colour just enough to read cleanly against dark/bright map backdrops
+    // without washing out unlocked weapon finishes.
+    let lightCol = this.weaponId===ORBITAL_REAPER_ID?new THREE.Color(0xb578ff):baseCol.clone().lerp(new THREE.Color(0xaab4c0), skin.id === "default" ? 0.55 : skin.id === "gold" ? 0.14 : 0.28);
     // ---- Per-weapon body tint (Issue 7 + Issue c round 2) ----
     // Each weapon gets a VIBRANT unique hue so the player can tell at a glance
     // which weapon they're holding, even within the same category. Previously the
@@ -3350,6 +4333,8 @@ export class FPSEngine {
         rifle_dm: 0x4a2a1a,       // warm brown (battle rifle)
         rifle_burst: 0x1a3a4a,    // teal
         rifle_heavy: 0x3a1a1a,    // dark red
+        rifle_falcon: 0x4b5842,   // olive-drab marksman chassis
+        rifle_hydra: 0x2a4d5c,    // twin-barrel slate-cyan
         smg_kp: 0x1a3a2a,         // dark teal
         smg_vector: 0x2a1a3a,     // dark purple
         smg_compact: 0x2a3a1a,    // olive
@@ -3357,16 +4342,23 @@ export class FPSEngine {
         shotgun_auto: 0x1a1a1a,   // matte black
         shotgun_combat: 0x1a2a2a, // gunmetal
         pistol_side: 0x2a2a2a,    // dark grey
+        pistol_ghost: 0x23303d,   // tactical blue-black
         pistol_magnum: 0x5a3a1a,  // gold-brown (revolver)
         pistol_bastion: 0x3a3531, // heavy satin gunmetal: bronze cylinder and grip details stand out
         pistol_burst: 0x1a2a3a,   // blue-grey
         pistol_machine: 0x3a1a1a, // dark red
+        pdw_mamba: 0x2f4b38,      // venom green-slate
+        pdw_sentinel: 0x3f4352,   // anodized charcoal-indigo
         dmr_scout: 0x1a3a1a,      // dark green
         dmr_heavy: 0x1a1a2a,      // dark indigo
+        dmr_cyclone: 0x2c4a52,    // storm teal
+        dmr_whisper: 0x2e2e36,    // matte suppressor charcoal
         lmg_hv: 0x3a2a2a,         // dark warm grey
         lmg_light: 0x1a2a1a,      // military green
+        lmg_heavy: 0x4b3528,      // forged bronze-iron
         sniper_lr: 0x0a1a2a,      // dark blue-black
         sniper_scout: 0x1a2a2a,   // grey-blue (lighter than Longshot)
+        sniper_heavy: 0x3b2c2a,   // heavy anti-materiel oxide
         launcher_rocket: 0x2a3a1a,// olive green
         launcher_breach: 0x4d4034, // steel brown
         launcher_swarm: 0x364753,  // gunmetal blue
@@ -3375,6 +4367,17 @@ export class FPSEngine {
         wonder_hellfire: 0xe54512,
         wonder_singularity: 0x302164,
         wonder_turret: 0x4d565c,
+        wonder_stormweaver: 0x2a6a8e, // arc-storm cobalt
+        wonder_cluster: 0x8a4522,     // ordnance amber-rust
+        wonder_riot_shield: 0x354659, // reinforced tactical steel
+        wonder_phasebreaker: 0x1f7688,// railgun plasma cyan
+        wonder_chrono: 0x5c4a8a,      // chronometric violet
+        wonder_seismic: 0x7c4f2b,     // tectonic bronze
+        wonder_phantom: 0x2e3b5c,     // holo-decoy twilight
+        wonder_whiteout: 0x7ab4cc,    // cryo-glacier blue
+        wonder_ripper: 0x8b2e3b,      // sawblade crimson-steel
+        wonder_juggernaut: 0x525b66,  // exo-mech titanium
+        wonder_harbinger: 0x3c5268,   // tactical drone slate-blue
       };
       const tint = weaponTints[this.weaponId];
       if (tint !== undefined) {
@@ -3389,25 +4392,29 @@ export class FPSEngine {
     this.weaponMat = new THREE.MeshBasicMaterial({
       color: lightCol,
     }) as unknown as THREE.MeshStandardMaterial; // keep type for muzzle flash tinting
-    if (skin.id === "carbon") {
-      this.prestigeTexture = this.createCarbonTexture();
-      const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
-      material.map = this.prestigeTexture;
-      material.color.set(0xffffff);
-      material.needsUpdate = true;
+    if (!skin.prestige && !isDefaultSkin && !selectedWonderFinish) {
+      const skinTex = this.createWeaponSkinTexture(skin);
+      if (skinTex) {
+        this.prestigeTexture = skinTex;
+        const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
+        material.map = skinTex;
+        material.color.set(0xffffff);
+        material.needsUpdate = true;
+      }
     }
     if (skin.prestige || (["wonder_singularity","wonder_stormweaver"].includes(this.weaponId) && isDefaultSkin&&!selectedWonderFinish)) {
       // Only explicitly selected Prestige skins override an existing cosmetic.
       // Event Horizon defaults to the Eventide cosmic pattern; explicit skins
       // take precedence. Hellfire stays red/orange instead of toxic green.
+      this.prestigeTexture?.dispose();
       this.prestigeTexture = this.createPrestigeTexture(skin.prestige ?? "cosmic");
       const material = this.weaponMat as unknown as THREE.MeshBasicMaterial;
       material.map = this.prestigeTexture;
       material.color.set(0xffffff);
       material.needsUpdate = true;
     }
-    if (emissiveCol && !skin.prestige) {
-      // For glowing skins, tint the basic material toward the emissive colour.
+    if (emissiveCol && !skin.prestige && !this.prestigeTexture) {
+      // For glowing skins without a procedural pattern, tint toward the emissive colour.
       (this.weaponMat as unknown as THREE.MeshBasicMaterial).color.lerp(emissiveCol, 0.4);
     }
     // Wonder-only cosmetics override ordinary camos on the receiver and barrel.
@@ -3440,6 +4447,8 @@ export class FPSEngine {
     // set each frame to (base * scale + vmOffset) so the whole weapon moves together.
     this.viewmodel = new THREE.Group(); // kept for type compat; not added to the scene
     this.sightMesh = null;
+    this.ironBladeTipY = null;
+    this.ironBladeDepth = 0;
 
     const addPart = (mesh: THREE.Object3D, baseX: number, baseY: number, baseZ: number) => {
       // Capture the exact rest orientation and scale *before* applying the
@@ -3517,18 +4526,7 @@ export class FPSEngine {
     // The Bastion already has a barrel and front blade. Its old bright
     // category band looked like a solid grey sight block during ADS.
     if (category !== "melee" && !weaponById(this.weaponId).wonder && this.weaponId !== "pistol_bastion") {
-      const categoryAccentColors: Record<string, number> = {
-        assault: 0xff3b3b,    // red
-        smg: 0xffd93b,        // yellow
-        shotgun: 0xff8c3b,    // orange
-        dmr: 0x3b7bff,        // blue
-        sniper: 0x9b3bff,     // purple
-        lmg: 0x3bff7b,        // green
-        pistol: 0xe0e0e0,     // white
-        pdw: 0xa6f060,        // lime
-        launcher: 0xfb923c,   // amber
-      };
-      const accentColor = categoryAccentColors[category] ?? 0xffffff;
+      const accentColor = combatIdentity(this.weaponId).color;
       const bandMat = fullLegendaryFinish
         ? this.weaponMat
         : new THREE.MeshBasicMaterial({ color: accentColor });
@@ -3568,11 +4566,12 @@ export class FPSEngine {
       };
       const scopeGroup = new THREE.Group();
       const st = this.sightDef.type;
+      const sightAttachmentId = currentAtts.sight;
       let bastionFront:THREE.Mesh | null=null;
-      if (st === "acog" || st === "hunter" || st === "thermal" || st === "nvg" || st === "sniper_scope") {
+      if (st === "acog" || st === "hunter" || st === "thermal" || st === "nvg" || st === "sniper_scope" || st === "rangefinder" || st === "hybrid") {
         // Magnified tube scope
-        const tubeLen = (st === "hunter" || st === "sniper_scope") ? 0.16 : 0.12;
-        const tubeRad = (st === "hunter" || st === "sniper_scope") ? 0.045 : 0.04;
+        const tubeLen = (st === "hunter" || st === "sniper_scope" || st === "rangefinder") ? 0.16 : 0.12;
+        const tubeRad = (st === "hunter" || st === "sniper_scope" || st === "rangefinder") ? 0.045 : 0.04;
         const scope = new THREE.Mesh(new THREE.CylinderGeometry(tubeRad, tubeRad, tubeLen, 16, 1, true), accentMat);
         scope.rotation.x = Math.PI / 2;
         scopeGroup.add(scope);
@@ -3590,36 +4589,84 @@ export class FPSEngine {
         const mount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.04), accentMat);
         mount.position.y = -tubeRad;
         scopeGroup.add(mount);
-      } else if (st === "red_dot" || st === "holo") {
-        // Red dot / holo: small lens window with a glowing dot
-        // Four-sided OPEN viewing frame instead of a solid plate across the glass.
-        for (const side of [-1, 1]) {
-          const upright = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.057, 0.008), accentMat);
-          upright.position.x = side * 0.035;
-          scopeGroup.add(upright);
-          const rim = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.006, 0.008), accentMat);
-          rim.position.y = side * 0.03;
-          scopeGroup.add(rim);
+      } else if (st === "red_dot" || st === "holo" || st === "threat_reflex") {
+        // Reflex optics are distinct physical attachments, not screen-space lens
+        // pictures. Their housings, windows and mounts inherit the weapon ADS pose.
+        const compactReflex = sightAttachmentId === "sight_compact_reflex";
+        if (st === "holo") {
+          // Full-size holographic sight: deep, squared protective hood with a wide
+          // rectangular viewing window and reinforced front/rear rails.
+          for (const z of [-0.025, 0.025]) {
+            for (const side of [-1, 1]) {
+              const upright = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.071, 0.048), accentMat);
+              upright.position.set(side * 0.039, 0, z);
+              scopeGroup.add(upright);
+            }
+            for (const y of [-0.031, 0.031]) {
+              const rail = new THREE.Mesh(new THREE.BoxGeometry(0.087, 0.009, 0.048), accentMat);
+              rail.position.set(0, y, z);
+              scopeGroup.add(rail);
+            }
+          }
+          // Distinctive raised emitter housing on the right side of the optic.
+          const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.035, 0.043), accentMat);
+          emitter.position.set(0.052, -0.004, 0.006);
+          scopeGroup.add(emitter);
+          const emitterLens = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12),
+            new THREE.MeshBasicMaterial({ color: 0x22ff66 }));
+          emitterLens.position.set(0.052, -0.004, -0.017);
+          emitterLens.rotation.y = Math.PI / 2;
+          scopeGroup.add(emitterLens);
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.061, 0.024, 0.067), accentMat);
+          base.position.y = -0.047;
+          scopeGroup.add(base);
+        } else if (compactReflex) {
+          // Compact Reflex: a low-profile micro-window with a short integrated rail foot.
+          for (const side of [-1, 1]) {
+            const upright = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.014), accentMat);
+            upright.position.set(side * 0.025, 0, 0);
+            scopeGroup.add(upright);
+          }
+          for (const y of [-0.017, 0.017]) {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.006, 0.014), accentMat);
+            rail.position.y = y;
+            scopeGroup.add(rail);
+          }
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.014, 0.052), accentMat);
+          base.position.set(0, -0.027, 0);
+          scopeGroup.add(base);
+        } else {
+          // Red Dot: round open-tube optic with a circular protective rim and
+          // two compact side supports — unlike the holographic hood.
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 24), accentMat);
+          ring.position.z = -0.012;
+          scopeGroup.add(ring);
+          for (const side of [-1, 1]) {
+            const support = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.048, 0.014), accentMat);
+            support.position.set(side * 0.027, -0.005, 0.004);
+            scopeGroup.add(support);
+          }
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.051, 0.018, 0.055), accentMat);
+          base.position.y = -0.034;
+          scopeGroup.add(base);
         }
-        // The aiming dot is drawn by the HUD at the actual screen centre.
-        // Base mount
-        const base = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.05), accentMat);
-        base.position.y = -0.03;
-        scopeGroup.add(base);
       } else if (st === "laser") {
-        // Laser sight: small projector box with a red emitter
+        // Side-mounted projector: preserve the central sight channel on compact
+        // pistols instead of placing a grey housing directly over the bore.
+        const laserSide = Math.max(.008, (WEAPON_VISUALS[this.weaponId]?.receiver?.[0] ?? .12) / 2 - .020);
         const box = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.06), accentMat);
+        box.position.x = laserSide;
         scopeGroup.add(box);
         const emitter = new THREE.Mesh(
           new THREE.CircleGeometry(0.005, 10),
           fullLegendaryFinish ? this.weaponMat : new THREE.MeshBasicMaterial({ color: 0xff2222 })
         );
-        emitter.position.set(0, 0, -0.031);
+        emitter.position.set(laserSide, 0, -0.031);
         emitter.rotation.y = Math.PI;
         scopeGroup.add(emitter);
         // This marker inherits the complete sight/weapon/hand transform.
         const rayOrigin = new THREE.Object3D();
-        rayOrigin.position.set(0, 0, -0.034);
+        rayOrigin.position.set(laserSide, 0, -0.034);
         scopeGroup.add(rayOrigin);
         if(hand==="left")this.akimboLeftLaserEmitter=rayOrigin;
         else this.laserEmitter=rayOrigin;
@@ -3629,20 +4676,31 @@ export class FPSEngine {
         const bastionSights=buildBastionIronSights(accentMat);
         scopeGroup.add(bastionSights.rear);
         bastionFront=bastionSights.front;
-      } else {
+      } else if (wid !== "sniper_scout") {
         // Generic low-profile receiver notch for other unscoped weapons.
+        // The Hunting Rifle's exposed top rail is deliberately left clear:
+        // its front blade remains the only added iron-sight hardware.
+        // Sizes and offsets live in viewmodel-iron-sight so the ADS aim line and
+        // the geometry it must clear are authored in one place.
         for (const side of [-1,1]) {
-          const ear = new THREE.Mesh(new THREE.BoxGeometry(.014,.036,.026),accentMat);
-          ear.position.set(side*.029,.013,0);
+          const ear = new THREE.Mesh(
+            new THREE.BoxGeometry(IRON_EAR_WIDTH,IRON_EAR_HEIGHT,IRON_EAR_DEPTH),accentMat);
+          ear.position.set(side*IRON_EAR_X,IRON_EAR_Y,0);
           scopeGroup.add(ear);
         }
-        const rearBase = new THREE.Mesh(new THREE.BoxGeometry(.075,.012,.040),accentMat);
-        rearBase.position.y=-.009;
+        // Keep the U-notch bridge low and narrow so it sits below the
+        // sight picture instead of forming a third bar across the opening.
+        const rearBase = new THREE.Mesh(
+          new THREE.BoxGeometry(IRON_BRIDGE_WIDTH,IRON_BRIDGE_HEIGHT,IRON_BRIDGE_DEPTH),accentMat);
+        rearBase.position.y=IRON_BRIDGE_Y;
         scopeGroup.add(rearBase);
       }
+      // The optic sits on its rail *plus* whatever riser the weapon body needs,
+      // so a bulky receiver can never reach into the sight picture (see
+      // sightRiserHeight: the same value also lowers the model when aiming).
       const mountHeight = adsClearance(
         wDef, st, WEAPON_VISUALS[this.weaponId]?.receiver?.[1] ?? .18,
-      ).sightMountY;
+      ).sightMountY + sightRiserHeight(wid, st);
       const bastionIron=wid==="pistol_bastion" && st==="iron";
       // This rear U-notch rests directly on the machined topstrap. A .09 Z
       // offset previously placed it behind the frame, floating in midair.
@@ -3651,15 +4709,30 @@ export class FPSEngine {
         bastionIron?BASTION_REAR_SIGHT.z:-.1);
       if (st === "iron") {
         // Front blade grows from the round barrel shroud's fitted pedestal.
-        const front=bastionFront ?? new THREE.Mesh(new THREE.BoxGeometry(.012,.038,.023),accentMat);
-        sightMount(front,0,bastionFront?BASTION_FRONT_SIGHT_Y:mountHeight+.01,muzzleZ+.08);
+        // It is now a short post whose *tip* — not its centre — is what the ADS
+        // pose clears, so a compact receiver can no longer put a 30 px bar over
+        // the crosshair (see viewmodel-iron-sight).
+        const bladeY = bastionFront ? BASTION_FRONT_SIGHT_Y
+          : mountHeight + IRON_POST_RISE - IRON_POST_HEIGHT / 2;
+        const front=bastionFront ?? new THREE.Mesh(
+          new THREE.BoxGeometry(IRON_POST_WIDTH,IRON_POST_HEIGHT,IRON_POST_DEPTH),accentMat);
+        sightMount(front,0,bladeY,muzzleZ+IRON_POST_Z);
+        this.ironBladeTipY = bastionFront
+          ? BASTION_FRONT_SIGHT_Y + BASTION_FRONT_BLADE_HEIGHT / 2
+          : mountHeight + IRON_POST_RISE;
+        // Signed depth: the +Z side of the eye is nearer, so the same formula
+        // as viewmodel-iron-sight's ironPostDepth() keeps the two in step.
+        this.ironBladeDepth = ADS_CAMERA_DISTANCE - this.vmScale * (muzzleZ + IRON_POST_Z);
+      } else {
+        this.ironBladeTipY = null;
+        this.ironBladeDepth = 0;
       }
       if(!this.viewmodelAkimbo)this.sightMesh=scopeGroup;
       }
     }
     // Poison tips are part of the BOLT, not a muzzle suppressor.
     const hasMuzzleAttachment = !!currentAtts.barrel && currentAtts.barrel !== "barrel_poison";
-    if (this.weaponId === "crossbow_reclaimer" && currentAtts.barrel === "barrel_poison") {
+    if (usesBoltCharges(this.weaponId) && currentAtts.barrel === "barrel_poison") {
       const tip = new THREE.Mesh(
         new THREE.ConeGeometry(0.027, 0.11, 8),
         fullLegendaryFinish ? this.weaponMat : new THREE.MeshBasicMaterial({ color: 0x75f26d })
@@ -3680,7 +4753,8 @@ export class FPSEngine {
       for(const hand of this.viewmodelAkimbo?["left","right"] as const:[null]){
         const laser = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.08), glowMat);
         if(hand)laser.userData.akimboHand=hand;
-        addPart(laser,hand?(hand==="left"?-akimboOffset:akimboOffset)/this.vmScale:0,
+        const laserSide=Math.max(.012,(WEAPON_VISUALS[this.weaponId]?.receiver?.[0] ?? .12)/2-.012);
+        addPart(laser,laserSide+(hand?(hand==="left"?-akimboOffset:akimboOffset)/this.vmScale:0),
           -.09+(hand?-.045/this.vmScale:0),-.2);
         const rayOrigin=new THREE.Object3D();
         rayOrigin.position.set(0,0,-.041);
@@ -3691,6 +4765,14 @@ export class FPSEngine {
         }else if(!this.laserEmitter)this.laserEmitter=rayOrigin;
       }
     }
+    // ---- Shoulder hardware (special barrel / grip conversions) ----
+    // Special attachments physically change the gun. An MGL-1 is an
+    // under-barrel tube with an orange muzzle cap, the smoke launcher is a
+    // stubby canister, the Flash Breacher is a lamp with a charge light, and
+    // the Hyperburst adds a stacked capacitor. Each piece carries its own
+    // status material so fire-mode, rearm and suppression state are readable
+    // on the weapon body itself instead of only in the HUD.
+    this.buildSpecialAttachmentHardware(currentAtts, muzzleZ, addPart, accentMat);
 
     // Permanent right-hand contact at the trigger. The left hand has its own
     // camera-space rig, so it can leave the handguard during reloads and throws.
@@ -3715,10 +4797,24 @@ export class FPSEngine {
       }
     }
 
+    // ---- Two-handed melee ----
+    // A sledge or a fire axe is carried in both fists: the weight has to be
+    // visible before the swing starts, and the second hand is what makes the
+    // wind-up read as a wind-up. The support fist sits just ahead of the trigger
+    // hand on the haft, so both hands travel with the weapon.
+    if (category === "melee" && meleeUsesTwoHands(wid)) {
+      const support=new THREE.Mesh(new THREE.BoxGeometry(.105,.10,.115),gloveMaterial);
+      support.rotation.z=.12;support.rotation.x=.06;
+      addPart(support,-.014,-.145,.02);
+      const supportCuff=new THREE.Mesh(new THREE.CylinderGeometry(.056,.072,.42,9),cuffMaterial);
+      supportCuff.rotation.x=-.95;supportCuff.rotation.z=.1;
+      addPart(supportCuff,-.05,-.30,.155);
+    }
+
     // muzzle flash — sits at the bare muzzle tip (or the suppressor tip if equipped)
     const flashZ = hasMuzzleAttachment ? muzzleZ - 0.2 : muzzleZ;
-    const flashColor = this.weaponId === "rifle_electron" ? 0x63eaff
-      : this.weaponId === "pistol_arc" ? 0xc0a0ff : 0xffdd66;
+    const flashColor = weaponById(this.weaponId).wonder || weaponById(this.weaponId).special
+      ? combatIdentity(this.weaponId).color : "#ffdd66";
     this.muzzleFlash = new THREE.Mesh(
       new THREE.SphereGeometry(0.07, 8, 8),
       new THREE.MeshBasicMaterial({ color: flashColor, transparent: true, opacity: 0 })
@@ -3749,6 +4845,140 @@ export class FPSEngine {
     this.positionViewmodel();
     // Rebuild the active sight's laser together with every weapon model change.
     this.rebuildLaserIndicator();
+  }
+
+  /** Special barrel/grip conversions are real hardware on the receiver.
+   *
+   * Battlefield/Infinite Warfare-style readability: the player must be able to
+   * tell from the weapon alone (a) that a launcher/lamp/charge unit is fitted
+   * and (b) whether its fire mode or rearm state changed. The meshes below are
+   * rebuilt with the viewmodel, then their status materials/lights are updated
+   * every frame by `updateSpecialAttachmentVisuals()`.
+   */
+  private buildSpecialAttachmentHardware(
+    atts: Record<AttachmentSlot,string|null>, muzzleZ:number,
+    addPart: (mesh: THREE.Object3D, baseX:number, baseY:number, baseZ:number)=>void,
+    accentMat: THREE.Material,
+  ) {
+    const makeStatus=(color:number)=>new THREE.MeshBasicMaterial({color});
+    const tube=(radius:number,length:number)=>new THREE.CylinderGeometry(radius,radius,length,12);
+    const mountY=-.055;
+    const mountZ=Math.max(-.34,muzzleZ*.52);
+    if(atts.barrel==="barrel_mgl_falcon"){
+      const group=new THREE.Group();
+      const body=new THREE.Mesh(tube(.045,.26),accentMat);
+      body.rotation.x=Math.PI/2;group.add(body);
+      const cradle=new THREE.Mesh(new THREE.BoxGeometry(.07,.05,.15),accentMat);
+      cradle.position.set(0,.045,.02);group.add(cradle);
+      // Rotating cylinder: visually distinct from a plain handguard.
+      for(const offset of [-.055,.055]){
+        const disc=new THREE.Mesh(tube(.049,.02),accentMat);
+        disc.rotation.x=Math.PI/2;disc.position.z=offset;group.add(disc);
+      }
+      const cap=makeStatus(0xff9a32);
+      const capMesh=new THREE.Mesh(new THREE.CircleGeometry(.043,16),cap);
+      capMesh.position.z=-.131;capMesh.rotation.y=Math.PI;group.add(capMesh);
+      const status=makeStatus(0xffd166);
+      const led=new THREE.Mesh(new THREE.SphereGeometry(.012,8,6),status);
+      led.position.set(.046,-.02,.05);group.add(led);
+      addPart(group,0,mountY,mountZ-.06);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[capMesh],weaponId:"barrel_mgl_falcon"};
+      return;
+    }
+    if(atts.barrel==="barrel_smoke_launcher"){
+      const group=new THREE.Group();
+      const body=new THREE.Mesh(tube(.038,.20),accentMat);
+      body.rotation.x=Math.PI/2;group.add(body);
+      const collar=new THREE.Mesh(new THREE.BoxGeometry(.062,.045,.11),accentMat);
+      collar.position.set(0,.04,.01);group.add(collar);
+      // Canister band colour doubles as the fire-mode tell.
+      const status=makeStatus(0x9aa3ad);
+      const band=new THREE.Mesh(tube(.041,.035),status);
+      band.rotation.x=Math.PI/2;band.position.z=-.05;group.add(band);
+      const muzzle=new THREE.Mesh(new THREE.CircleGeometry(.034,14),makeStatus(0xcfd6de));
+      muzzle.position.z=-.101;muzzle.rotation.y=Math.PI;group.add(muzzle);
+      addPart(group,0,mountY,mountZ-.05);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[],weaponId:"barrel_smoke_launcher"};
+      return;
+    }
+    if(atts.barrel==="barrel_flash_breacher"){
+      const group=new THREE.Group();
+      const housing=new THREE.Mesh(new THREE.BoxGeometry(.10,.055,.12),accentMat);
+      group.add(housing);
+      const cowl=new THREE.Mesh(tube(.03,.045),accentMat);
+      cowl.rotation.x=Math.PI/2;cowl.position.z=-.075;group.add(cowl);
+      const lens=new THREE.Mesh(new THREE.CircleGeometry(.027,14),makeStatus(0xf4f7ff));
+      lens.position.z=-.099;lens.rotation.y=Math.PI;group.add(lens);
+      // Amber while rearming, green when the flash is available (synchronised
+      // every frame from the same rearm timer the HUD reads).
+      const status=makeStatus(0xef4444);
+      const led=new THREE.Mesh(new THREE.SphereGeometry(.016,10,8),status);
+      led.position.set(0,-.038,.028);group.add(led);
+      addPart(group,0,mountY-.005,mountZ-.04);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[],weaponId:"barrel_flash_breacher"};
+      return;
+    }
+    if(atts.barrel==="barrel_hyperburst"){
+      const group=new THREE.Group();
+      // Stacked ramped capacitors: the silhouette change that identifies the
+      // Reaver BR conversion at a glance.
+      for(let i=0;i<3;i++){
+        const coil=new THREE.Mesh(tube(.052-i*.006,.032),accentMat);
+        coil.rotation.x=Math.PI/2;
+        coil.position.set(0,.012+i*.032,-.02-i*.03);
+        group.add(coil);
+      }
+      const status=makeStatus(0x2dd4bf);
+      const strip=new THREE.Mesh(new THREE.BoxGeometry(.012,.05,.10),status);
+      strip.position.set(.046,0,-.04);group.add(strip);
+      addPart(group,0,.005,mountZ+.01);
+      this.specialHardware={group,status,statusLight:null,modeCaps:[],weaponId:"barrel_hyperburst"};
+      return;
+    }
+    if(atts.grip==="grip_bayonet_charge" && this.weaponId!=="wonder_seismic"){
+      // Long fixed blade under the muzzle; it also reads as the charge weapon.
+      const blade=new THREE.Group();
+      const steel=new THREE.Mesh(new THREE.BoxGeometry(.014,.11,.038),accentMat);
+      steel.position.set(0,-.055,-.02);blade.add(steel);
+      const tip=new THREE.Mesh(new THREE.ConeGeometry(.019,.06,4),accentMat);
+      tip.rotation.x=-Math.PI/2;tip.position.set(0,-.055,-.069);blade.add(tip);
+      const guard=new THREE.Mesh(new THREE.BoxGeometry(.05,.014,.03),accentMat);
+      blade.add(guard);
+      addPart(blade,.012,mountY+mountY,muzzleZ+.075);
+      this.specialHardware=null;
+      return;
+    }
+    this.specialHardware=null;
+  }
+
+  /** Per-frame status for the mounted special hardware: fire mode, flash
+   * rearm and suppression charge. Cheap: only material colours change. */
+  private updateSpecialAttachmentVisuals(now:number){
+    const hardware=this.specialHardware;
+    if(!hardware)return;
+    const status=hardware.status;
+    const mode=this.specialFireMode;
+    if(hardware.weaponId==="barrel_flash_breacher"){
+      // Red = charging/rearming, green = flash available.
+      const rearm=Math.max(0,this.localSpecialFlashAt+FLASH_BREACHER_REARM_MS-now);
+      status.color.setHex(rearm>0?(rearm<1800&&Math.sin(now*.02)>0?0x7f1d1d:0xef4444):0x22c55e);
+    }else if(hardware.weaponId==="barrel_mgl_falcon"){
+      status.color.setHex(mode?0xff9a32:0x7dd3fc);
+      const cap=hardware.modeCaps[0];
+      if(cap)(cap.material as THREE.MeshBasicMaterial).color.setHex(mode?0xff9a32:0x64748b);
+    }else if(hardware.weaponId==="barrel_smoke_launcher"){
+      status.color.setHex(mode?0xcfd6de:0x64748b);
+    }else if(hardware.weaponId==="barrel_hyperburst"){
+      // The capacitor strip discharges pink while the group is firing and
+      // flashes white for 90 ms on the shot that RESOLVES a burst, so the
+      // conversion's whole effect (one fast, grouped volley) is visible on the
+      // gun even against a distant wall where tracers are easy to miss.
+      const discharging=this.burstShotsLeft>0;
+      const flash=now<this.hyperburstFlashUntil;
+      status.color.setHex(flash?0xffffff:discharging?0xf0abfc:0x2dd4bf);
+      if(hardware.statusLight)
+        hardware.statusLight.intensity=flash?2.4:discharging?0.9:0;
+    }
   }
 
   /** One shared left-hand rig: it holds each firearm during regular gameplay,
@@ -3864,6 +5094,16 @@ export class FPSEngine {
     } else if (id === "flashbang") {
       add(new THREE.CylinderGeometry(.073,.073,.21,12),steel,[0,0,0]);
       add(new THREE.CylinderGeometry(.081,.081,.02,12),dark,[0,.113,0]);
+    } else if (id === "smoke") {
+      add(new THREE.CylinderGeometry(.075,.075,.22,12),dark,[0,0,0]);
+      add(new THREE.CylinderGeometry(.078,.078,.04,12),steel,[0,.03,0]);
+      add(new THREE.CylinderGeometry(.082,.082,.02,12),cyan,[0,.115,0]);
+    } else if (id === "stim") {
+      // Auto-injector held needle-down: barrel in the fist, dose window, and
+      // the needle pointing at the thigh instead of up out of the hand.
+      add(new THREE.CylinderGeometry(.032,.032,.19,10),steel,[0,0,0]);
+      add(new THREE.CylinderGeometry(.028,.028,.09,10),new THREE.MeshBasicMaterial({color:0x4ade80}),[0,.01,0]);
+      add(new THREE.ConeGeometry(.018,.05,8),steel,[0,-.115,0],Math.PI);
     } else if (id === "knives") {
       add(new THREE.BoxGeometry(.034,.12,.035),dark,[0,-.07,0]);
       add(new THREE.ConeGeometry(.025,.17,4),steel,[0,.07,0]);
@@ -3878,6 +5118,10 @@ export class FPSEngine {
     } else if (id === "side_bolt") {
       add(new THREE.CylinderGeometry(.018,.018,.14,10),amber,[0,0,0],Math.PI/2);
       add(new THREE.ConeGeometry(.018,.055,10),steel,[0,0,-.09],-Math.PI/2);
+    } else if (id === "bolt_action") {
+      // Spent rifle casing: brass body with a wider extractor rim.
+      add(new THREE.CylinderGeometry(.014,.012,.075,10),amber,[0,0,0],Math.PI/2);
+      add(new THREE.CylinderGeometry(.017,.017,.012,10),steel,[0,0,-.037],Math.PI/2);
     } else if (id === "bolt") {
       add(new THREE.CylinderGeometry(.013,.013,.31,8),steel,[0,0,0],Math.PI/2);
       add(new THREE.ConeGeometry(.024,.065,7),amber,[0,0,-.18],-Math.PI/2);
@@ -3974,6 +5218,12 @@ export class FPSEngine {
   /** Gameplay reload and the optional post-insertion cosmetic return share
    * one timeline. New fire/ADS/equipment/swap inputs can cancel the latter. */
   private visualReloadActive(now:number):boolean {
+    if(this.weaponId==="sniper_scout" && now<this.boltActionUntil)return true;
+    // Raising the sights stops the reload animation for EVERY weapon, including
+    // incremental shotgun shell loads and the bolt-action cycle. The support
+    // hand releases the shell and returns to the grip; the timer itself is not
+    // refunded, so the player still has to wait for the magazine to be filled.
+    if(this.manualAiming||this.aiming)return false;
     if(this.reloading)return true;
     return visualReloadRecoveryActive(
       now,this.fpReloadRecoveryUntil,
@@ -4015,10 +5265,14 @@ export class FPSEngine {
       progress = (now - a.startedAt) / a.duration;
       pose = sampleDeployMotion(progress, a.kind);
       propId = a.id;
-    } else if (this.visualReloadActive(now)) {
+    } else if (this.visualReloadActive(now) && !(this.aiming || this.manualAiming)) {
       const def = weaponById(this.weaponId);
-      const style = reloadMotionFor(this.weaponId, def.category, def.special?.kind);
-      progress = (now - this.reloadStartedAt) / Math.max(1, this.reloadDurationMs);
+      const boltCycling = this.weaponId==="sniper_scout" && !this.reloading && now<this.boltActionUntil;
+      const style = boltCycling ? "bolt_action" :
+        reloadMotionFor(this.weaponId, def.category, def.special?.kind);
+      const actionStart = boltCycling ? this.boltActionStartedAt : this.reloadStartedAt;
+      const actionDuration = boltCycling ? 1050 : this.reloadDurationMs;
+      progress = (now - actionStart) / Math.max(1, actionDuration);
       pose = sampleReloadMotion(progress, style, this.fpShellContacts ?? undefined,
         this.shellSequenceFor(style));
       propId = style;
@@ -4070,12 +5324,14 @@ export class FPSEngine {
     this.poseFirstPersonArm(restPosition,restRotation,blend);
   }
 
-  // ADS fix: when aiming, move viewmodel well below camera centerline and pull closer,
-  // so the bulk of the weapon drops out of view and the camera "looks down the barrel".
-  // The sight mesh is hidden during ADS so it never blocks the screen.
-  // On touch devices, the Fire/ADS buttons cluster in the bottom-right corner, so we
-  // shift the hipfire viewmodel toward the bottom-centre/left to stay visible.
+  // ADS presents a proper shouldered firing stance: bring the physical sight
+  // (rear notch / optic centre) onto the camera's eye line, while keeping the
+  // receiver and magazine below it. Weapons without a physical sight retain a
+  // conservative low-body pose so their geometry does not cover the aim point.
+  // Hipfire stays offset to the right; on touch devices it is slightly more central
+  // so the weapon remains clear of the bottom-right action buttons.
   private positionViewmodel() {
+    this.updateSpecialAttachmentVisuals(performance.now());
     // Handoff at the midpoint, with the old weapon already out of view.
     // Gameplay weaponId/stats/readiness were switched by the caller immediately.
     if (this.swapViewmodelPending &&
@@ -4107,47 +5363,86 @@ export class FPSEngine {
     // Pull resized long guns closer in hipfire without altering mesh scale.
     // The shared vmOffset keeps the offhand, reload, recoil and muzzle in sync.
     const hipPull = firstPersonHipPull(this.vmScale);
-    const hipTarget=this.viewmodelAkimbo?{x:0,y:-.23,z:-.51+hipPull}
+    const hipTarget=this.bayonetChargeActive?{x:.08,y:-.10,z:-.72}:this.viewmodelAkimbo?{x:0,y:-.23,z:-.51+hipPull}
       :this.touchMode?{x:.22,y:-.20,z:-.50+hipPull}
       :{x:.30,y:-.18,z:-.48+hipPull};
-    // The HUD reticle and ballistic aim stay at the exact camera center.
-    // Only the viewmodel moves down: receivers, upper rails, carry handles
-    // and exposed optic mounts should not obscure targets during ADS.
-    // Magnified scopes use a HUD reticle; 1x sights remain part of the gun.
+    // The HUD reticle and ballistic aim stay at the exact camera centre.
+    // During ADS, the weapon's physical sight is aligned to that same point;
+    // magnified optics transition to the HUD scope overlay to keep the view clear.
     const visualWeaponId = this.viewmodelWeaponId || this.weaponId;
     const wDef = weaponById(visualWeaponId);
-    const isSniperScoped = wDef.category === "sniper" && this.adsProgress > 0.5;
     const isMagnifiedSight = this.sightDef.type === "acog" || this.sightDef.type === "hunter" ||
-      this.sightDef.type === "thermal" || this.sightDef.type === "nvg" || this.sightDef.type === "sniper_scope";
+      this.sightDef.type === "thermal" || this.sightDef.type === "nvg" || this.sightDef.type === "sniper_scope" ||
+      this.sightDef.type === "rangefinder" || this.sightDef.type === "hybrid";
+    // A sniper using iron sights must use the same close, unobstructed iron-sight
+    // framing as other weapons. The old category-only check retained the scope
+    // camera distance after the Hunting Rifle's default scope was replaced.
+    const isSniperScoped = wDef.category === "sniper" && this.adsProgress > 0.5 && isMagnifiedSight;
     const receiverHeight = (WEAPON_VISUALS[visualWeaponId]?.receiver?.[1] ?? .18)
       * (this.vmScale/FIRST_PERSON_COMPACT_SCALE);
     const clearance=adsClearance(wDef,this.sightDef.type,receiverHeight);
+    // Sight geometry is authored in weapon-local units and then scaled with the
+    // complete viewmodel. Cancel that exact mounted height so the rear aperture /
+    // optic centre sits on screen centre instead of leaving the weapon down at chest
+    // level. Iron sights have a small raised notch above their mount; Bastion uses
+    // its separately authored rear-sight coordinate.
+    const sightMountHeight=adsClearance(wDef,this.sightDef.type,
+      WEAPON_VISUALS[visualWeaponId]?.receiver?.[1] ?? .18).sightMountY*this.vmScale;
+    // Alignment uses the *risen* axis: raising the sight rather than shrinking
+    // the gun is what keeps the body out of the picture, because the whole rigid
+    // model then sits that much lower under the eye.
+    const sightRiser=sightRiserHeight(visualWeaponId,this.sightDef.type)*this.vmScale;
+    // Irons put the AIM LINE on the crosshair, so the blade tip lands a fixed
+    // slice of screen height under the reticle instead of through it (the Wasp
+    // PDW's front post used to swallow the whole crosshair). The aim line is
+    // measured from the tip that buildViewmodel captured, so it follows the
+    // weapon's real muzzle distance and the current FOV.
+    const ironAimLine = this.sightDef.type === "iron" && this.ironBladeTipY !== null
+      ? ironAimLineLocal({
+          tipY: this.ironBladeTipY,
+          depth: this.ironBladeDepth,
+          vmScale: this.vmScale,
+          fov: this.camera.fov,
+        })
+      : null;
+    const sightCenterHeight = ironAimLine !== null
+      ? ironAimLine*this.vmScale
+      : sightMountHeight+sightRiser;
+    const adsBodyY=this.sightMesh ? -sightCenterHeight : clearance.bodyY;
     const adsTarget = isMagnifiedSight || isSniperScoped
-      ? { x: 0, y: Math.min(clearance.bodyY,-.34), z: -.24 }
-      : { x: 0, y: clearance.bodyY, z: -.43 };
+      ? { x: 0, y: adsBodyY, z: -.24 }
+      : { x: 0, y: adsBodyY, z: -.43 };
     // Rigid ADS: the optic has a real mount, not a screen-space sight lift.
     // Sprint pose: weapon lowered + tilted inward (tucked run stance).
-    const sprintTarget = this.viewmodelAkimbo ? {x:0,y:-.38,z:-.40} : { x: 0.32, y: -0.32, z: -0.40 };
+    const sprintTarget = this.bayonetChargeActive ? {x:.08,y:-.10,z:-.72} : this.viewmodelAkimbo ? {x:0,y:-.38,z:-.40} : { x: 0.32, y: -0.32, z: -0.40 };
     // Melee is a one-handed upright hold on the right, not a rifle held below
     // the camera. This also exposes the hammer/axe head during idle movement.
     const meleePose = this.touchMode ? { x: 0.25, y: -0.11, z: -0.47 } : { x: 0.35, y: -0.085, z: -0.49 };
+    // Alternating fire mode is a POSE change, not only a HUD label. A rifle with
+    // the MGL-1 or the smoke launcher rolled onto its alternate round is canted
+    // inward and pushed toward the centre so the under-barrel tube leads the
+    // sight picture — the same read Battlefield / Infinite Warfare give when a
+    // launcher is brought up instead of the primary muzzle.
+    const alternateFirePose = this.specialFireMode && !this.aiming ?
+      {x:hipTarget.x-.09,y:hipTarget.y+.035,z:hipTarget.z+.03} : null;
     let target = wDef.category === "melee" ? meleePose : (this.aiming ? adsTarget : hipTarget);
+    if(alternateFirePose)target=alternateFirePose;
     if(this.weaponId===RIOT_SHIELD_ID)target=this.shieldRaised()?{x:.4,y:-.6,z:-.35}:hipTarget;
     this.updateRiotModels();
     // Subtle head-bob while moving on the ground (skipped while aiming for stability).
     let bobY = 0;
-    if (!this.aiming && this.onGround && this.vel.lengthSq() > 1) {
+    if (!this.controls.reducedMotion && !this.aiming && this.onGround && this.vel.lengthSq() > 1) {
       bobY = Math.sin(performance.now() * 0.012) * 0.012 * swayMultiplier(this.activePerkId);
     }
     // ---- Sprint sway: weapon sways left/right + bobs while sprinting ----
     let sprintSwayX = 0, sprintSwayY = 0, sprintPitch = 0, sprintRoll = 0;
     if (this.sprinting) {
       target = sprintTarget;
-      const sway = Math.sin(this.sprintPhase);
-      const sway2 = Math.sin(this.sprintPhase + Math.PI);
+      const sway = this.controls.reducedMotion?0:Math.sin(this.sprintPhase);
+      const sway2 = this.controls.reducedMotion?0:Math.sin(this.sprintPhase + Math.PI);
       sprintSwayX = sway * 0.05 * swayMultiplier(this.activePerkId);        // 5cm side-to-side
       sprintSwayY = Math.abs(sway2) * 0.04 * swayMultiplier(this.activePerkId);  // vertical bob (always positive — weapon pumps)
-      sprintPitch = -0.25;              // muzzle tips down (running stance)
+      sprintPitch = this.bayonetChargeActive ? 0.06 : -0.25; // thrust forward during charge
       sprintRoll = sway * 0.10 * swayMultiplier(this.activePerkId);         // weapon cants with the sway
     }
     // ---- Holster outgoing weapon, then draw incoming (cosmetic 450ms) ----
@@ -4195,17 +5490,42 @@ export class FPSEngine {
     let reloadDipY=0,reloadPitch=0,reloadRoll=0;
     let hideFixedMagazine=false;
     const now=performance.now();
+    // 0 = ordinary firing grip, 1 = full reload pose. A raised sight drives the
+    // target to 0 so the reload animation stops instead of fighting the ADS.
+    //
+    // The pose is a WEIGHTED blend in both directions. It used to snap to 1 on
+    // the first reloading frame (weight target === 1 applied the whole pose
+    // instantly), which read as the weapon kicking itself up several degrees the
+    // instant R was pressed. Approach and release now share one time-based
+    // ramp: ~0.11 s in, ~0.16 s out. No gameplay timing changes.
+    const reloadPoseWeightTarget = !this.reloading || this.aiming || this.manualAiming ? 0 : 1;
+    const reloadPoseRate = reloadPoseWeightTarget === 0 ? 0.22 : 0.30;
+    this.reloadPoseWeight += (reloadPoseWeightTarget - this.reloadPoseWeight) * reloadPoseRate;
+    if (this.reloadPoseWeight < 0.002) this.reloadPoseWeight = 0;
+    if (this.reloadPoseWeight > 0.998) this.reloadPoseWeight = 1;
+
     if (this.equipmentAction) {
       const a=this.equipmentAction;
       const pose=sampleDeployMotion((now-a.startedAt)/a.duration,a.kind);
       reloadDipY=pose.dip;reloadPitch=pose.pitch;reloadRoll=pose.roll;
     } else if(this.visualReloadActive(now)&&!this.viewmodelAkimbo){
       const def=weaponById(this.weaponId);
-      const style=reloadMotionFor(this.weaponId,def.category,def.special?.kind);
-      const pose=sampleReloadMotion((now-this.reloadStartedAt)/Math.max(1,this.reloadDurationMs),
+      const boltCycling=this.weaponId==="sniper_scout"&&!this.reloading&&now<this.boltActionUntil;
+      const style=boltCycling?"bolt_action":reloadMotionFor(this.weaponId,def.category,def.special?.kind);
+      const actionStart=boltCycling?this.boltActionStartedAt:this.reloadStartedAt;
+      const actionDuration=boltCycling?1050:this.reloadDurationMs;
+      // The support arm/live-prop track is gated separately from the weapon dip.
+      // Without this, ADS visually stops the gun dipping but the arm keeps
+      // feeding shells, so the hand detaches from the grip during the interruption.
+      const pose=sampleReloadMotion((now-actionStart)/Math.max(1,actionDuration),
         style,this.fpShellContacts??undefined,this.shellSequenceFor(style));
-      reloadDipY=pose.dip;reloadPitch=pose.pitch;reloadRoll=pose.roll;
-      hideFixedMagazine=pose.hideFixedMagazine;
+      // The pose ramps in and out with the weight, so the weapon eases into the
+      // reload stance instead of jumping into it. While ADS interrupts the
+      // reload the weight drains to 0 and the gun stays in the firing grip while
+      // the support hand finishes.
+      const w=this.reloadPoseWeight;
+      reloadDipY=pose.dip*w;reloadPitch=pose.pitch*w;reloadRoll=pose.roll*w;
+      hideFixedMagazine=pose.hideFixedMagazine&&w>=1;
     }
 
     // Weapon-specific strike: stabbing, vertical chopping, horizontal axe,
@@ -4228,11 +5548,31 @@ export class FPSEngine {
       }else this.meleeSwingAt=0;
     }
 
+    // Cosmetic firing kick on the model itself.
+    //
+    // While the sights are up, the weapon pivots around the grip, so ANY model
+    // pitch throws the muzzle up through the optic and the player's own sight
+    // picture (worse on long receivers, where the muzzle is far from the
+    // pivot). Gameplay recoil is untouched — this only damps the rigid-body
+    // model motion so the reticle stays readable: 22% for every aimed weapon,
+    // 34% for the compact automatics that previously read as a "punch".
+    const adsViewmodelPitchFactor = !this.aiming ? 1 :
+      ["smg","pdw","assault","lmg"].includes(wDef.category) ? 0.34 : 0.22;
+    // Rearward kick is damped the same way while aiming: it walks the model
+    // toward the lens, which is what makes the optic swell into the screen.
+    const adsViewmodelTravelFactor = this.aiming ? 0.45 : 1;
     // Apply the offset (+ recoil kick-back + reload dip + sprint sway) to each viewmodel part.
     // Parts are direct children of the camera, so their local position is camera-local.
-    const ox = this.vmOffset.x + meleeSwingX;
-    const oy = this.vmOffset.y + reloadDipY + meleeSwingY;
-    const oz = this.vmOffset.z + this.vmRecoilZ + meleeSwingZ;
+    // ---- Melee hold pose ----
+    // Each melee weapon is carried its own way now (see melee-styles.ts): an
+    // upright blade over the fist for the machete and axe, a point-forward grip
+    // for the knife, and a two-handed carry for the sledge. `meleeHold` is the
+    // rigid offset the swing pose is layered on top of.
+    const isMeleeWeapon = wDef.category === "melee";
+    const meleeHold = isMeleeWeapon ? meleeHoldPose(this.weaponId) : null;
+    const ox = this.vmOffset.x + meleeSwingX + (meleeHold?.x ?? 0);
+    const oy = this.vmOffset.y + reloadDipY + meleeSwingY + (meleeHold?.y ?? 0);
+    const oz = this.vmOffset.z + this.vmRecoilZ * adsViewmodelTravelFactor + meleeSwingZ + (meleeHold?.z ?? 0);
     // ---- Rigid pivot rotation ----
     // The weapon should rotate as a single rigid body around the grip (the player's
     // right hand). Previously each part rotated around its OWN local origin, which
@@ -4242,24 +5582,25 @@ export class FPSEngine {
     // around the grip pivot AND apply the same rotation to the part itself — net
     // effect: the whole weapon rotates together.
     const pivotX = 0, pivotY = -0.11, pivotZ = 0.12;  // grip position (camera-local)
-    // ---- Round 20: Melee weapon hold angle ----
-    // Melee weapons are held blade-UP with handle-DOWN (like a standard
-    // forward-grip knife hold — blade extends upward from the fist).
-    // The previous -1.1 (-63°) was too shallow AND rotated the wrong way,
-    // causing the handle to point up instead of the blade. A -π/2 (-90°)
-    // pitch rotates the forward-pointing blade to point straight UP, with
-    // the handle (at z=+0.08, forward of the grip) pointing DOWN into the fist.
-    const isMeleeWeapon = wDef.category === "melee";
-    const meleeHoldPitch = isMeleeWeapon ? Math.PI / 2.9 : 0;  // positive X pitch lifts -Z-pointing blades into view
-    const totalRotX = reloadPitch + this.vmRecoilPitch + sprintPitch + meleeSwingPitch + swapPitch + meleeHoldPitch +
+    const fanHammerViewmodelActive=isFanHammer(this.weaponId,this.getCurrentAttachments().grip);
+    // Fanning is a firing pose, not an idle/aim pose. Stop it immediately when
+    // a reload, sprint, death or other action prevents the revolver from firing.
+    const fanHammerAnimating=fanHammerViewmodelActive &&
+      ((this.fanHammerDown && this.pointerLocked) ||
+       ((this.touchMode||this.controllerActive) && this.touchAiming)) &&
+      !this.reloading && !this.sprinting && this.alive && !this.equipmentAction &&
+      this.ammoInMag>0 && !this.matchEnded;
+    const fanAnim=fanHammerAnimating && !this.controls.reducedMotion ? Math.sin(now*.036)*.12 : 0;
+    const fanRoll=fanHammerAnimating && !this.controls.reducedMotion ? Math.sin(now*.036+Math.PI/2)*.07 : 0;
+    const totalRotX = reloadPitch + this.vmRecoilPitch * adsViewmodelPitchFactor + sprintPitch + meleeSwingPitch + swapPitch + (meleeHold?.pitch ?? 0) + fanAnim +
       (tasered?0.035*Math.sin(twitchTime*24.5):0);
-    const totalRotZ = reloadRoll + sprintRoll + meleeSwingRoll + swapRoll +
+    const totalRotZ = reloadRoll + sprintRoll + meleeSwingRoll + swapRoll + fanRoll + (meleeHold?.roll ?? 0) +
       (tasered?0.045*Math.sin(twitchTime*18.2+0.7):0);
     // Compute ONE quaternion for the complete weapon. The same quaternion must
     // rotate both each part's centre (around the grip) AND its orientation.
     // Euler XYZ composes X*Z; the old hand-written coordinates composed Z*X,
     // so parts diverged whenever reload pitch and roll were both non-zero.
-    this._vmTotalQuat.setFromEuler(this._vmTotalEuler.set(totalRotX, meleeSwingYaw, totalRotZ, "XYZ"));
+    this._vmTotalQuat.setFromEuler(this._vmTotalEuler.set(totalRotX, meleeSwingYaw + (meleeHold?.yaw ?? 0), totalRotZ, "XYZ"));
     // ---- Issue d fix: Sights get in the way ----
     // The sight meshes (scope tube, iron sight ring/post, red dot window) are
     // SOLID 3D objects. If visible during ADS, they block the camera's center
@@ -4549,33 +5890,40 @@ export class FPSEngine {
         (window.matchMedia && window.matchMedia("(pointer: coarse)").matches));
 
     const canvas = this.renderer.domElement;
+    const signal=this.inputAbort.signal;
+    const on=(target:EventTarget,type:string,handler:(e:any)=>void)=>target.addEventListener(type,handler,{signal});
     canvas.tabIndex = 0;
     canvas.style.outline = "none";
-    canvas.addEventListener("click", () => {
+    on(canvas, "click", () => {
       // Resume the audio context on first user gesture (browsers block audio
       // until a gesture). Safe to call repeatedly — no-op if already running.
       this.unlockAudio();
+      if(this.controllerActive){this.clearInput();this.controllerActive=false;}
       if (this.touchMode || this.inputSuspended) return; // touch devices and menus do not use pointer lock
       if (!this.pointerLocked) canvas.requestPointerLock();
     });
-    document.addEventListener("pointerlockchange", () => {
+    on(document, "pointerlockchange", () => {
       this.pointerLocked = document.pointerLockElement === canvas;
+      if(!this.pointerLocked)this.clearInput();
     });
-    document.addEventListener("mousemove", (e) => {
-      if (!this.pointerLocked) return;
+    on(document, "mousemove", (e) => {
+      if (!this.pointerLocked || this.inputSuspended) return;
       const baseSens = this.aiming ? 0.0014 : 0.0022;
       // High-zoom sights get a sensitivity reduction so the scope feels steady.
       const sightMul = this.aiming ? this.sightDef.adsSensMul : 1.0;
       // Sprinting slightly reduces look sensitivity for steadier tracking.
       const sprintMul = this.sprinting ? 0.85 : 1.0;
-      const sens = baseSens * this.sensitivityMul * sightMul * sprintMul;
+      const sens = baseSens * this.sensitivityMul * sightMul * (this.aiming?this.controls.adsSensitivity:1) * sprintMul;
       this.yaw -= e.movementX * sens;
       this.pitch -= e.movementY * sens * (this.invertY ? -1 : 1);
       this.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, this.pitch));
     });
-    document.addEventListener("mousedown", (e) => {
+    on(document, "mousedown", (e) => {
       if (this.touchMode || this.inputSuspended) return;
       this.unlockAudio();
+      // Pointer lock sends clicks to the canvas, not to the HUD, so the death
+      // screen's prompt is picked up here as well as on the button.
+      if (e.button === 0 && !this.alive && this.respawnReady) { this.requestRespawn(); return; }
       if (e.button === 0) { this.mouseDown = true; this.mousePressedThisFrame = true; }
       if(e.button===2){
         if(this.mechActive){this.mechRightDown=true;this.mechRightPressed=true;}
@@ -4583,41 +5931,59 @@ export class FPSEngine {
         else this.manualAiming=true;
       }
     });
-    document.addEventListener("mouseup", (e) => {
+    on(document, "mouseup", (e) => {
       if (e.button === 0) this.mouseDown = false;
-      if (e.button === 2) {this.manualAiming = false;this.mechRightDown=false;this.akimboRightDown=false;}
+      if (e.button === 2) {this.manualAiming = false;this.fanHammerDown=false;this.mechRightDown=false;this.akimboRightDown=false;}
     });
-    document.addEventListener("contextmenu", (e) => e.preventDefault());
-    window.addEventListener("keydown", (e) => {
-      if (this.inputSuspended) return;
+    on(document, "contextmenu", (e) => e.preventDefault());
+    on(window, "keydown", (e) => {
+      // Spectator controls must work after pointer lock is released on death.
+      if(this.opts.mode==="searchdestroy"&&!this.alive&&
+        (e.code==="ArrowRight"||e.code==="ArrowLeft")){
+        e.preventDefault();if(!e.repeat)this.cycleSpectatorTarget(e.code==="ArrowRight"?1:-1);return;
+      }
+      if (this.inputSuspended || (!this.pointerLocked&&!(this.touchMode||this.controllerActive)&&!this.controllerActive)) return;
+      // Death screen: the prompt reads "click or press SPACE".
+      if (!this.alive && this.respawnReady && !e.repeat && (e.code === "Space" || e.code === "Enter")) { e.preventDefault(); this.requestRespawn(); return; }
+      if(e.code==="KeyV"){e.preventDefault();if(!e.repeat)this.touchSpecialAction();return;}
+      if(this.bayonetChargeActive){e.preventDefault();return;}
+      const code=canonicalKey(this.controls.keyBindings,e.code);if(!code)return;
       // Record the edge in the browser event itself. Even a fast tap that starts
       // and ends between render frames must be eligible for jump buffering.
-      if (e.code === "Space" && !e.repeat && !this.keys[e.code]) {
+      if (code === "Space" && !e.repeat && !this.keys[code]) {
         this.lastJumpPressedAt = performance.now();
       }
-      this.keys[e.code] = true;
-      if (e.code === "KeyR" && !this.mechActive) this.startReload();
-      if (e.code === "KeyE" && !e.repeat && (this.pointerLocked||this.touchMode))this.enterNearbyMech();
-      if (e.code === "KeyX" && !e.repeat && (this.pointerLocked||this.touchMode) && this.mechActive) {
+      this.keys[code] = true;
+      if (code === "KeyR" && !this.mechActive) this.startReload();
+      if (code === "KeyE" && !e.repeat && (this.pointerLocked||this.touchMode)) {
+        if(this.opts.mode==="searchdestroy"){e.preventDefault();this.modeInteractHeld=true;}
+        else if(this.opts.mode==="frontier"){e.preventDefault();this.tryPickupNearbyWeapon();}
+        else this.enterNearbyMech();
+      }
+      if(code==="KeyB"&&!e.repeat&&this.opts.mode==="searchdestroy"&&
+        (this.pointerLocked||this.touchMode||this.controllerActive)){
+        e.preventDefault();this.dropSearchDestroyBomb();
+      }
+      if (code === "KeyX" && !e.repeat && (this.pointerLocked||this.touchMode) && this.mechActive) {
         e.preventDefault();
         this.exitMech();
       }
-      if (e.code === "KeyG" && !e.repeat && (this.pointerLocked || this.touchMode)) {
+      if (code === "KeyG" && !e.repeat && (this.pointerLocked || this.touchMode || this.controllerActive)) {
         e.preventDefault();
         this.useEquipment();
       }
-      if (e.code === "KeyF" && !e.repeat && (this.pointerLocked || this.touchMode)) {
+      if (code === "KeyF" && !e.repeat && (this.pointerLocked || this.touchMode || this.controllerActive)) {
         e.preventDefault();
         this.unlockAudio();
         this.quickMelee();
       }
-      if (e.code === "Space") e.preventDefault();
+      if (code === "Space") e.preventDefault();
       // Weapon swap keys: 1=primary, 2=secondary, 3=melee, Q=quick-swap to last.
-      if (e.code === "Digit1") this.swapWeapon("primary");
-      if (e.code === "Digit2") this.swapWeapon("secondary");
-      if (e.code === "Digit3") this.swapWeapon("melee");
-      if (e.code === "Digit4") this.swapWeapon("wonder");
-      if (e.code === "KeyQ" && !e.repeat) {
+      if (code === "Digit1") this.swapWeapon("primary");
+      if (code === "Digit2") this.swapWeapon("secondary");
+      if (code === "Digit3") this.swapWeapon("melee");
+      if (code === "Digit4") this.swapWeapon("wonder");
+      if (code === "KeyQ" && !e.repeat) {
         e.preventDefault();
         // Q swaps between the last two distinct equipped weapons. With no
         // history yet, use primary <-> secondary (not the current slot).
@@ -4625,10 +5991,13 @@ export class FPSEngine {
         this.swapWeapon(target);
       }
     });
-    window.addEventListener("keyup", (e) => {
-      this.keys[e.code] = false;
+    on(window, "keyup", (e) => {
+      if(e.code==="KeyE")this.setModeInteractHeld(false);
+      const code=canonicalKey(this.controls.keyBindings,e.code);if(code)this.keys[code]=false;
     });
-    window.addEventListener("resize", this.onResize);
+    on(window, "blur", ()=>this.clearInput());
+    on(document,"visibilitychange",()=>{if(document.hidden)this.clearInput();});
+    on(window, "resize", this.onResize);
   }
 
   /** Update all channels without reconstructing either Web Audio context. */
@@ -4647,6 +6016,51 @@ export class FPSEngine {
     this.sound.setChannelVolumes({ weapons: levels.weapons, combat: levels.combat, ui: levels.ui });
     this.weaponAudio.setVolume(levels.weaponOutputPercent * this.flashAudioFactor);
     this.weaponAudio.setFeedbackVolume(levels.combatOutputPercent * this.flashAudioFactor);
+  }
+
+  /** Cycle through living teammates while eliminated in Search & Destroy. */
+  cycleSpectatorTarget(direction:number){
+    if(this.opts.mode!=="searchdestroy"||this.alive||!direction)return;
+    const targets=[...this.combatants.values()]
+      .filter(c=>c.id!==this.selfId&&c.alive&&c.team===this.opts.team)
+      .sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+    if(!targets.length){this.spectatorTargetId=undefined;return;}
+    const current=targets.findIndex(c=>c.id===this.spectatorTargetId);
+    const next=current<0?(direction>0?0:targets.length-1):(current+Math.sign(direction)+targets.length)%targets.length;
+    this.spectatorTargetId=targets[next].id;
+    this.emitHud(performance.now());
+  }
+  setModeInteractHeld(held:boolean){
+    if(this.modeInteractHeld&&!held&&this.opts.mode==="searchdestroy"&&this.opts.online&&this.socket?.connected)
+      this.socket.emit("message",{t:"modeInteract",action:"cancel"} as C2S);
+    this.modeInteractHeld=held;
+  }
+  /** Drop the bomb without dying; the server validates team, carrier and phase. */
+  dropSearchDestroyBomb(){
+    const state=this.searchDestroyState;
+    if(this.opts.mode!=="searchdestroy"||!this.alive||!state||state.phase!=="live"||
+      state.bomb.carrierId!==this.selfId||!this.opts.online||!this.socket?.connected)return;
+    this.socket.emit("message",{t:"modeInteract",action:"drop"} as C2S);
+  }
+  /** Touch interaction mirrors keyboard/controller mode actions. */
+  setTouchInteract(held:boolean){
+    if(this.opts.mode==="searchdestroy"){this.setModeInteractHeld(held);return;}
+    if(this.opts.mode==="frontier"){if(held)this.tryPickupNearbyWeapon();return;}
+    if(held)this.touchInteract();
+  }
+
+  private updateModeInteraction(now:number){
+    if(!this.modeInteractHeld||this.opts.mode!=="searchdestroy"||!this.opts.online||!this.socket?.connected||now-this.modeInteractSentAt<220)return;
+    const state=this.searchDestroyState;if(!state||state.phase==="round_end"||state.phase==="match_end")return;
+    let action:"plant"|"defuse"|"pickup"|undefined,siteId:"A"|"B"|undefined;
+    if(state.bomb.status==="dropped"&&this.opts.team===state.attackerTeam)action="pickup";
+    else if(state.phase==="planted"&&this.opts.team!==state.attackerTeam)action="defuse";
+    else if(state.phase==="live"&&state.bomb.carrierId===this.selfId){action="plant";const sites=searchDestroySitesForMap(this.map.id,this.map.size);
+      // Prefer a site the player is actually ON (radius and level); otherwise the
+      // nearest one in plan, exactly as before.
+      const here=sites.find(site=>insideSearchDestroySite(site,[this.pos.x,this.pos.y,this.pos.z]));
+      siteId=here?.id??(Math.hypot(this.pos.x-sites[0].pos[0],this.pos.z-sites[0].pos[2])<=Math.hypot(this.pos.x-sites[1].pos[0],this.pos.z-sites[1].pos[2])?"A":"B");}
+    if(action){this.socket.emit("message",{t:"modeInteract",action,siteId});this.modeInteractSentAt=now;}
   }
 
   private updateFlashAudio(now: number) {
@@ -4673,6 +6087,13 @@ export class FPSEngine {
     } else this.pendingLoadout = next;
   }
 
+  queueFrontierLoadout(presetId: import("./game-mode-rules").FrontierLoadoutPresetId, next: LoadoutWire) {
+    if (this.opts.mode !== "frontier" || this.disposed) return;
+    if (this.opts.online) {
+      if (this.socket?.connected) this.socket.emit("message", { t: "queueFrontierLoadout", presetId });
+    } else this.pendingLoadout = next;
+  }
+
   /** Apply queued kit only at spawn, never refill/change mid-life. */
   private equipQueuedLoadout() {
     const next = this.pendingLoadout;
@@ -4696,9 +6117,27 @@ export class FPSEngine {
     this.secondarySight = sightDefForType(this.secondaryEff.sightType);
     this.meleeSight = sightDefForType(this.meleeEff.sightType);
     this.wonderSight = sightDefForType(this.wonderEff.sightType);
-    this.currentSlot = "primary"; this.lastSlot = "secondary";
-    this.weaponId = this.primaryWeaponId;
-    this.eff = this.primaryEff; this.sightDef = this.primarySight;
+    this.currentSlot = next.emptyPrimary ? "secondary" : "primary"; this.lastSlot = this.currentSlot==="secondary"?"primary":"secondary";
+    // Gun Game: a queued or picked-up kit refreshes the slot caches above, but it
+    // must not replace the progression weapon the player is actually on. Before
+    // this guard a loadout packet at spawn handed the player their own rifle
+    // while the HUD still announced the tier.
+    if (this.opts.mode === "gungame") {
+      const tierId = this.gungameWeapons[this.gungameIndex] ?? this.gungameWeapons[0];
+      this.equipWeapon(equippedWeapon({
+        id: tierId, attachments: this.gungameAttachments[tierId] ?? NO_ATTACHMENTS, slot: "primary",
+        ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
+      }));
+    } else {
+      const activeSlot = next.emptyPrimary ? "secondary" : "primary";
+      this.equipWeapon(equippedWeapon({
+        id: activeSlot === "secondary" ? this.secondaryWeaponId : this.primaryWeaponId,
+        attachments: activeSlot === "secondary"
+          ? attachmentMap(next.secondaryAttachments) : attachmentMap(next.attachments),
+        slot: activeSlot,
+        ammoInMag: activeSlot === "secondary" ? this.secondaryEff.magSize : this.primaryEff.magSize,
+      }));
+    }
     // Every loadout change starts its selected Wonder completely drained.
     this.wonderStates.clear();
     const selected=WEAPONS.find(w=>w.id===this.wonderWeaponId);
@@ -4713,10 +6152,14 @@ export class FPSEngine {
     this.throwingKnifeState=fullThrowingKnives();
     this.meleeAmmoInMag = isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeEff.magSize;
     this.wonderAmmoInMag = this.wonderEff.magSize;
-    this.ammoInMag = this.primaryAmmoInMag;
+    this.ammoInMag = next.emptyPrimary ? this.secondaryAmmoInMag : this.primaryAmmoInMag;
     this.aiming = false; this.adsProgress = 0; this.manualAiming = false;
     this.reloading = false; this.equipmentAction = null;
-    this.equipmentCharges = equipmentById(next.equipmentId).charges;
+    // A swap carries the remaining stock over (equipment.ts owns the rule); the
+    // respawn path is what refills it, so the prediction can never promise a
+    // charge the server has already spent — that desync cost a player both
+    // charges on a single throw that then never happened.
+    this.equipmentCharges = tacticalSupplyAfterKitChange(next.equipmentId, this.equipmentCharges);
     this.equipmentNextRechargeAt=0;
     this.equipmentLastAt = -10000;
     this.buildViewmodel();
@@ -4762,10 +6205,17 @@ export class FPSEngine {
     if(this.opts.online)this.socket?.emit("message",{t:"setSurvivalPause",paused} as C2S);
   }
   /** In-game menu: suppress controls, even on touch devices, without resetting a match. */
+  private clearInput(){
+    this.setModeInteractHeld(false);
+    this.keys={};this.mouseDown=false;this.fanHammerDown=false;this.manualAiming=false;this.touchFiring=false;this.touchAkimboRight=false;this.touchAiming=false;this.touchMoveX=0;this.touchMoveY=0;this.touchSprint=false;this.touchJumpQueued=false;this.mousePressedThisFrame=false;this.touchPressedThisFrame=false;this.mechRightDown=false;this.akimboRightDown=false;this.burstShotsLeft=0;this.fanHammerBurstActive=false;this.lastJumpPressedAt=-Infinity;this.controllerNeutral=true;
+  }
+
   setInputSuspended(suspended: boolean) {
+    this.clearInput();
     this.inputSuspended = suspended;
     this.keys = {};
     this.mouseDown = false;
+    this.fanHammerDown = false;
     this.mousePressedThisFrame = false;
     this.manualAiming = false;
     this.touchMoveX = 0;
@@ -4783,11 +6233,13 @@ export class FPSEngine {
   }
 
   resumePointerLock() {
-    if (!this.touchMode && !this.inputSuspended) void this.renderer.domElement.requestPointerLock();
+    if (!(this.touchMode||this.controllerActive) && !this.inputSuspended) void this.renderer.domElement.requestPointerLock();
   }
 
   /** Apply preferences live. Health-bar visibility is local-only, never sent to the server. */
-  applyDisplayAndControlSettings(settings: { showHealthBars: boolean; sensitivity: number; fov: number; autoAdsOnFire: boolean; invertY: boolean }) {
+  applyDisplayAndControlSettings(settings: { showHealthBars: boolean; sensitivity: number; fov: number; autoAdsOnFire: boolean; invertY: boolean } & Partial<ControlSettings>) {
+    if(JSON.stringify(this.controls.keyBindings)!==JSON.stringify(settings.keyBindings??this.controls.keyBindings))this.clearInput();
+    this.controls={...this.controls,...settings};
     this.showHealthBars = settings.showHealthBars;
     this.sensitivityMul = settings.sensitivity;
     this.baseFov = Number.isFinite(settings.fov)
@@ -4813,6 +6265,29 @@ export class FPSEngine {
     this.weaponAudio.unlock();
   }
 
+  private pollController(dt:number){
+    if(typeof navigator==="undefined"||!navigator.getGamepads)return;
+    const pad=this.controls.controllerEnabled?[...navigator.getGamepads()].find(p=>p?.connected&&p.mapping==="standard"):undefined;
+    if(!pad){if(this.controllerActive){this.clearInput();this.controllerActive=false;window.dispatchEvent(new CustomEvent("vanguard-controller-menu",{detail:"pause"}));}this.controllerButtons=[];return;}
+    const buttons=pad.buttons.map(b=>b.pressed||b.value>.5);const previous=this.controllerButtons;this.controllerButtons=buttons;
+    const edge=(i:number)=>buttons[i]&&!previous[i];
+    if(edge(9)&&!document.hidden&&document.hasFocus()){
+      this.unlockAudio();if(!this.controllerActive){this.controllerActive=true;this.controllerNeutral=true;}else window.dispatchEvent(new CustomEvent("vanguard-controller-menu",{detail:"toggle"}));return;
+    }
+    if(!this.controllerActive||this.inputSuspended||document.hidden||!document.hasFocus())return;
+    const move=stick(pad.axes[0],pad.axes[1],this.controls.controllerDeadzone),look=stick(pad.axes[2],pad.axes[3],this.controls.controllerDeadzone);
+    if(this.controllerNeutral){if(!buttons.some(Boolean)&&!move.some(Boolean)&&!look.some(Boolean))this.controllerNeutral=false;return;}
+    this.setTouchMove(...move);this.setTouchSprint(!!buttons[10]);this.setTouchFire(!!buttons[7]);
+    if(this.isAkimboActive())this.setTouchAkimboRight(!!buttons[6]);else this.setTouchADS(!!buttons[6]);
+    const sensitivity=2.4*dt*this.controls.controllerSensitivity*(this.aiming?.64*this.controls.adsSensitivity*this.sightDef.adsSensMul:1);
+    this.yaw-=look[0]*sensitivity;this.pitch-=look[1]*sensitivity*(this.invertY?-1:1);this.pitch=Math.max(-Math.PI/2+.05,Math.min(Math.PI/2-.05,this.pitch));
+    if(edge(0))this.touchJump();if(edge(2))this.touchReload();if(edge(3))this.swapWeapon(quickSwapTarget(this.currentSlot,this.lastSlot));
+    if(this.opts.mode==="searchdestroy")this.setModeInteractHeld(!!buttons[1]);
+    else if(edge(1)){if(this.opts.mode==="frontier")this.tryPickupNearbyWeapon();else this.touchInteract();}
+    if(edge(11))this.touchQuickMelee();if(edge(5))this.touchUseEquipment();if(edge(15))this.touchSpecialAction();
+    if(edge(4))this.touchSwap("wonder");if(edge(12))this.touchSwap("primary");if(edge(13))this.touchSwap("secondary");if(edge(14))this.touchSwap("melee");
+  }
+
   // ---- Public touch-input API (mobile) ----
   // Called by the TouchControls overlay. Lets mobile players move, look, fire,
   // aim, reload and jump without a pointer lock or keyboard.
@@ -4824,16 +6299,19 @@ export class FPSEngine {
   applyTouchLook(dx: number, dy: number) {
     const baseSens = this.aiming ? 0.004 : 0.006;
     const sightMul = this.aiming ? this.sightDef.adsSensMul : 1.0;
-    const sens = baseSens * this.sensitivityMul * sightMul;
+    const sens = baseSens * this.sensitivityMul * sightMul * (this.aiming?this.controls.adsSensitivity:1);
     this.yaw -= dx * sens;
     this.pitch -= dy * sens * (this.invertY ? -1 : 1);
     this.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, this.pitch));
   }
   setTouchFire(b: boolean) {
     if (b && !this.touchFiring) { this.unlockAudio(); this.touchPressedThisFrame = true; }
+    // Tapping the fire button on the death screen is the mobile respawn gesture.
+    if (b && !this.alive && this.respawnReady) { this.touchFiring = false; this.requestRespawn(); return; }
     this.touchFiring = b;
   }
-  setTouchADS(b:boolean){this.manualAiming=this.isAkimboActive()?false:b;}
+  setTouchADS(b:boolean){this.touchAiming=b;this.manualAiming=this.isAkimboActive()||!!this.mechActive?false:b;}
+  touchInteract(){if(this.mechActive)this.exitMech();else this.enterNearbyMech();}
   setTouchAkimboRight(b:boolean){
     if(b&&!this.touchAkimboRight){this.unlockAudio();this.touchAkimboRightPressedThisFrame=true;}
     this.touchAkimboRight=b;
@@ -4853,6 +6331,7 @@ export class FPSEngine {
 
   // One-button quick melee; never changes the equipped slot or reloads a weapon.
   private quickMelee() {
+    if(this.bayonetChargeActive)return;
     if (!this.alive || this.matchEnded || this.lobbyActive || this.preMatchCountdown > 0) return;
     if (this.opts.mode === "gungame") {
       // Gun Game forbids loadout quick-melee on firearm tiers, but F must still
@@ -4880,7 +6359,7 @@ export class FPSEngine {
     this.selfSpawnProtectedUntil = 0;
     this.quickMeleeFeedbackAt = now;
     this.meleeSwingAt = 0; // quick-melee viewmodel has its own animation
-    this.meleeSwingDur = melee.swingMs;
+    this.meleeSwingDur = meleeSwingMs(this.meleeWeaponId,melee.swingMs);
     this.manualAiming = false;
     this.weaponAudio.play("melee", { weaponId: shieldBash?RIOT_SHIELD_ID:this.meleeWeaponId, volume: 0.9 });
     if (this.opts.online) {
@@ -5015,9 +6494,9 @@ export class FPSEngine {
     const now = performance.now();
     if (this.disposed || this.inputSuspended || !this.alive || this.survivalDowned ||
         this.matchEnded || this.lobbyActive || this.preMatchCountdown > 0 ||
-        this.opts.mode === "gungame" || this.equipmentAction ||
+        this.opts.mode === "gungame" || this.opts.mode === "frontier" || this.equipmentAction ||
         this.reloading ||
-        (!this.pointerLocked && !this.touchMode) || this.equipmentCharges <= 0 ||
+        (!this.pointerLocked && !(this.touchMode||this.controllerActive) && !this.controllerActive) || this.equipmentCharges <= 0 ||
         (this.opts.online && !this.socket?.connected)) return;
     const def = equipmentById(this.opts.loadout.equipmentId);
     if (now - this.equipmentLastAt < def.cooldownMs) return;
@@ -5047,7 +6526,7 @@ export class FPSEngine {
     const cp=Math.cos(this.pitch);
     const dir: Vec3=[Math.sin(this.yaw)*cp,Math.sin(this.pitch),Math.cos(this.yaw)*cp];
     const origin: Vec3=[this.pos.x,this.pos.y+EYE_HEIGHT*.86,this.pos.z];
-    if (id === "frag" || id === "flashbang")
+    if (id === "frag" || id === "flashbang" || id === "smoke")
       return tacticalGrenadePath(origin,dir,this.map.cover,this.map.id);
     return calculateThrowPath(origin,dir,id as "knives"|"poison_dart"|"taser"|"mine",(at,v,d)=>
       closestCoverHit(this.coverForRay(at,v,d),at,v,d,rayBox)?.distance ?? null, this.pos.y+.12);
@@ -5085,6 +6564,17 @@ export class FPSEngine {
       this.socket?.emit("message",{t:"useEquipment"});
       return;
     }
+    if(def.type==="stim") {
+      this.health = Math.min(MAX_HEALTH, this.health + STIM_HEAL_AMOUNT);
+      this.equipmentFlashUntil = 0;
+      this.equipmentFlashAudioUntil = 0;
+      this.equipmentAdsBlockedUntil = 0;
+      this.poisonByVictim.delete(this.selfId);
+      this.stimBoostUntil = Math.max(this.stimBoostUntil, performance.now() + STIM_BOOST_MS);
+      this.playEquipmentCue("stim", "deploy", [this.pos.x, this.pos.y + 1, this.pos.z]);
+      this.spawnEquipmentVisual([this.pos.x, this.pos.y + 1, this.pos.z], 0x4ade80);
+      return;
+    }
     if(def.type==="cover"&&place){
       for(const item of [...this.deployedCovers.values()])
         if(item.cover.ownerId===this.selfId)this.removeDeployCover(item.cover.id);
@@ -5110,6 +6600,11 @@ export class FPSEngine {
       const targets=[...this.combatants.values()].filter(c=>c.alive && c.id!==this.selfId &&
         blastCanDamage(this.selfId,this.opts.team,c.id,c.team,this.opts.mode) &&
         !(c.spawnProtectedUntil && c.spawnProtectedUntil>Date.now()));
+      if(def.type==="smoke"){
+        this.addSpecialSmoke("equip_smoke_"+(++this.localWonderSequence),impact,def.radius,performance.now()+SMOKE_GRENADE_DURATION_MS);
+        this.spawnEquipmentVisual(impact,0xcbd5e1);
+        return;
+      }
       if(def.type==="knife" || def.type==="poison" || def.type==="taser"){
         let first:{c:Combatant;index:number}|null=null;
         for(const c of targets){
@@ -5144,7 +6639,7 @@ export class FPSEngine {
           const d=blastExposureDistance(impact,eye,def.radius,(_from,to)=>
             this.hasLineOfSight([impact[0],impact[1]+.3,impact[2]],to));
           if(d!==null){
-            const duration=flashDurationMs(d),now=performance.now();
+            const duration=Math.round(flashDurationMs(d)*tacticalDebuffMultiplier(this.activePerkId)),now=performance.now();
             this.equipmentFlashAudioUntil=Math.max(this.equipmentFlashAudioUntil,now+duration);
             const visualMs=Math.round(duration*flashFacingExposure(eye,this.yaw,impact));
             if(visualMs>0)this.equipmentFlashUntil=Math.max(this.equipmentFlashUntil,now+visualMs);
@@ -5241,7 +6736,7 @@ export class FPSEngine {
       const targetYaw = Math.atan2(delta[0], delta[2]);
       t.yawPivot.rotation.y = Math.atan2(Math.sin(targetYaw - t.yaw), Math.cos(targetYaw - t.yaw));
       t.barrelPivot.rotation.x=-Math.atan2(delta[1],Math.hypot(delta[0],delta[2]));
-      this.spawnTracer(src,[delta[0]/len,delta[1]/len,delta[2]/len],"default");
+      this.spawnTracer(src,[delta[0]/len,delta[1]/len,delta[2]/len],"default",0,len,undefined,"wonder_turret");
       // Placed Wonder Weapon fires independently of the player's equipped gun.
       this.playEnemyFireSound(src, "wonder_turret", false);
       if(target.id!==this.selfId && rayRiotShield(src,[delta[0]/len,delta[1]/len,delta[2]/len],target)!==null){
@@ -5302,8 +6797,8 @@ export class FPSEngine {
         const damage=explonandoDamage(d);
         if(!damage)continue;
         const botOwner=this.combatants.get(bomb.ownerId);
-        if(botOwner)this.damageFromOfflineBotTactical(botOwner,target,damage,"frag",false,"perk_explonando");
-        else this.applyDamageLocal(target,damage,false,"perk_explonando");
+        if(botOwner)this.damageFromOfflineBotTactical(botOwner,target,damage,"frag",false,"equipment_frag");
+        else this.applyDamageLocal(target,damage,false,"equipment_frag");
       }
       if(bomb.ownerId!==this.selfId && this.alive &&
          blastCanDamage(bomb.ownerId,bomb.ownerTeam,this.selfId,this.opts.team as string,this.opts.mode)){
@@ -5313,10 +6808,10 @@ export class FPSEngine {
         const damage=d===null?0:explonandoDamage(d);
         if(damage>0){
           const owner=this.combatants.get(bomb.ownerId);
-          this.takeDamage(damage,owner?.name??"Bot",bomb.ownerTeam,false,"perk_explonando",owner?.pos);
+          this.takeDamage(damage,owner?.name??"Bot",bomb.ownerTeam,false,"equipment_frag",owner?.pos);
         }
       }
-      this.damageLocalBallisticCoverExplosion(bomb.pos,EXPLO_RADIUS,EXPLO_DAMAGE,"perk_explonando");
+      this.damageLocalBallisticCoverExplosion(bomb.pos,EXPLO_RADIUS,EXPLO_DAMAGE,"equipment_frag");
     }
   }
 
@@ -5449,10 +6944,10 @@ export class FPSEngine {
         streak.position.copy(movement).multiplyScalar(-length*.5);
       }else streak.visible=false;
       last.copy(root.position);
-      if(age<durationMs)requestAnimationFrame(tick);
+      if(age<durationMs)this.scheduleTrackedRaf(tick);
       else {dispose();onImpact?.();}
     };
-    requestAnimationFrame(tick);
+    this.scheduleTrackedRaf(tick);
   }
 
   private spawnEquipmentVisual(pos: Vec3, color: number, burst = true) {
@@ -5469,7 +6964,21 @@ export class FPSEngine {
    * The local victim also receives a high-contrast HUD effect.
    */
   private spawnTacticalStatusVisual(victimId:string,effect:"stun"|"flash",durationMs:number):void {
-    if(victimId===this.selfId||!this.combatants.has(victimId))return;
+    if(victimId===this.selfId)return;
+    // The Armory battery has no live combatants: draw the halo on the static
+    // dummy at the player's aim point instead so the effect is testable.
+    if(!this.combatants.has(victimId)){
+      const aim=this.aimDir(0),range=14;
+      const cover=closestCoverHit(this.coverForRay([this.camera.position.x,this.camera.position.y,this.camera.position.z],aim,range),
+        [this.camera.position.x,this.camera.position.y,this.camera.position.z],aim,range,rayBox);
+      const distance=Math.min(range,cover?.distance??range);
+      const point=new THREE.Vector3(
+        this.camera.position.x+aim[0]*distance*.92,
+        this.camera.position.y+aim[1]*distance*.92,
+        this.camera.position.z+aim[2]*distance*.92);
+      this.spawnStatusHaloAt(point,effect,durationMs);
+      return;
+    }
     const old=this.tacticalStatusVisuals.get(victimId);
     if(old?.effect===effect){
       old.expiresAt=Math.max(old.expiresAt,performance.now()+durationMs);
@@ -5493,6 +7002,74 @@ export class FPSEngine {
     this.scene.add(group);
     this.tacticalStatusVisuals.set(victimId,{group,expiresAt:performance.now()+durationMs,effect});
   }
+  /** One-shot muzzle-lamp cone so the Flash Breacher's effect is visible even
+   *  when the only target nearby is a bot that does not report back. */
+  private spawnFlashCone(){
+    const aim=this.aimDir(0),dir=new THREE.Vector3(aim[0],aim[1],aim[2]).normalize();
+    const origin=this.camera.position.clone();
+    const cone=new THREE.Mesh(
+      new THREE.ConeGeometry(1.15,5.2,18,1,true),
+      new THREE.MeshBasicMaterial({color:0xfff7d6,transparent:true,opacity:.5,
+        side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending}));
+    // Cone points down -Y by default: aim +Y along the view direction.
+    cone.position.copy(origin).addScaledVector(dir,2.6);
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),dir);
+    this.scene.add(cone);
+    const light=new THREE.PointLight(0xfff2c4,3.2,9);
+    light.position.copy(origin).addScaledVector(dir,1.2);
+    this.scene.add(light);
+    const startedAt=performance.now();
+    const tick=()=>{
+      const t=(performance.now()-startedAt)/FLASH_BREACHER_FLASH_MS;
+      if(t>=1||this.disposed){
+        this.scene.remove(cone);this.scene.remove(light);
+        (cone.material as THREE.MeshBasicMaterial).dispose();
+        cone.geometry.dispose();
+        return;
+      }
+      (cone.material as THREE.MeshBasicMaterial).opacity=.5*(1-t);
+      light.intensity=3.2*(1-t);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** Halo + arcs at an arbitrary world point (Armory battery / ranged dummy). */
+  private spawnStatusHaloAt(point:THREE.Vector3,effect:"stun"|"flash",durationMs:number):void {
+    const color=effect==="stun"?0x42e8ff:0xfff5b0;
+    const group=new THREE.Group();
+    const halo=new THREE.Mesh(new THREE.TorusGeometry(.55,.04,7,24),
+      new THREE.MeshBasicMaterial({color,transparent:true,opacity:.75,depthWrite:false,side:THREE.DoubleSide}));
+    halo.position.y=.22;halo.rotation.x=Math.PI/2;group.add(halo);
+    for(let k=0;k<5;k++){
+      const points:THREE.Vector3[]=[];
+      for(let i=0;i<7;i++){
+        const angle=k*Math.PI*2/5+Math.sin(i*3+k)*.18,radius=.4+(i%2)*.17;
+        points.push(new THREE.Vector3(Math.cos(angle)*radius,-.62+i*.22,Math.sin(angle)*radius));
+      }
+      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({color,transparent:true,opacity:.9,depthWrite:false})));
+    }
+    group.position.copy(point);
+    this.scene.add(group);
+    const startedAt=performance.now();
+    const tick=()=>{
+      if(this.disposed){this.scene.remove(group);return;}
+      const t=(performance.now()-startedAt)/Math.max(120,durationMs);
+      if(t>=1){
+        this.scene.remove(group);
+        group.traverse(o=>{if(o instanceof THREE.Line||o instanceof THREE.Mesh){
+          o.geometry.dispose();(o.material as THREE.Material).dispose();}});
+        return;
+      }
+      group.scale.setScalar(1+t*.35);
+      group.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Line)
+        (o.material as THREE.Material & {opacity:number}).opacity=.85*(1-t);});
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
   private removeTacticalStatusVisual(victimId:string):void {
     const fx=this.tacticalStatusVisuals.get(victimId);
     if(!fx)return;
@@ -5678,11 +7255,17 @@ export class FPSEngine {
   // other players see the weapon change. Gun Game ignores this (weapon is
   // driven by progression).
   swapWeapon(slot: WeaponSlot) {
+    if(this.bayonetChargeActive)return;
+    this.specialFireMode=false;
     if (this.equipmentAction || this.survivalDowned) return;
     if (this.opts.mode === "gungame") return;  // gungame auto-advances; no manual swap
+
+    if (this.opts.mode === "frontier" && this.opts.loadout.emptyPrimary && slot === "primary") return;
     if (this.currentSlot === slot) return;
     if (slot === "wonder" && !this.wonderWeaponId) return;
     if (!this.alive) return;
+    // Cancel an in-progress burst when switching weapons, including Fan the Hammer.
+    this.burstShotsLeft=0;this.fanHammerBurstActive=false;this.burstNextAt=0;this.burstEndsAt=0;
     // ---- Round 19o: Save current slot's ammo before swapping ----
     // Previously, swapping reset ammo to full (this.ammoInMag = this.eff.magSize),
     // which effectively "reloaded" the weapon in the other slot for free. Now we
@@ -5697,28 +7280,30 @@ export class FPSEngine {
     this.saveAmmoToSlot(this.currentSlot);
     this.lastSlot = this.currentSlot;
     this.currentSlot = slot;
+    // One equip call for all four slots: the weapon value, its magazine and the
+    // per-weapon runtime reset happen in one place (equipWeapon).
     if (slot === "primary") {
-      this.weaponId = this.primaryWeaponId;
-      this.eff = this.primaryEff;
-      this.sightDef = this.primarySight;
-      this.ammoInMag = this.primaryAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.primaryWeaponId, attachments: attachmentMap(this.opts.loadout.attachments),
+        slot: "primary", ammoInMag: this.primaryAmmoInMag,
+      }));
     } else if (slot === "secondary") {
-      this.weaponId = this.secondaryWeaponId;
-      this.eff = this.secondaryEff;
-      this.sightDef = this.secondarySight;
-      this.ammoInMag = this.secondaryAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.secondaryWeaponId, attachments: attachmentMap(this.opts.loadout.secondaryAttachments),
+        slot: "secondary", ammoInMag: this.secondaryAmmoInMag,
+      }));
     } else if (slot === "melee") {
-      this.weaponId = this.meleeWeaponId;
-      this.eff = this.meleeEff;
-      this.sightDef = this.meleeSight;
-      this.ammoInMag = isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.meleeWeaponId, attachments: NO_ATTACHMENTS, slot: "melee",
+        ammoInMag: isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeAmmoInMag,
+      }));
     } else {
-      this.weaponId=this.wonderWeaponId;
-      this.eff=this.wonderEff;
-      this.sightDef=this.wonderSight;
-      this.ammoInMag=usesWonderCharges(weaponById(this.wonderWeaponId))
-        ? (this.wonderStates.get(this.wonderWeaponId)?.charges ?? 0)
-        : this.wonderAmmoInMag;
+      this.equipWeapon(equippedWeapon({
+        id: this.wonderWeaponId, attachments: NO_ATTACHMENTS, slot: "wonder",
+        ammoInMag: usesWonderCharges(weaponById(this.wonderWeaponId))
+          ? (this.wonderStates.get(this.wonderWeaponId)?.charges ?? 0)
+          : this.wonderAmmoInMag,
+      }));
     }
     this.reloading = false;
     this.useAkimboSlot(slot);
@@ -5733,6 +7318,42 @@ export class FPSEngine {
     if (this.opts.online && this.socket?.connected) {
       this.socket.emit("message", { t: "weaponSwap", slot } as any);
     }
+  }
+
+  // ---- Equip funnel ---------------------------------------------------------
+  // The ONLY place the equipped weapon changes.
+  //
+  // Round 26 follow-up: Gun Game used to change it inline in five places, and
+  // each copy set a different subset of "equipped". Nothing reset the incoming
+  // weapon's runtime state, so a launcher tier could arrive with the MGL's
+  // alternate-fire flag still set (the rocket path was skipped) and a crossbow
+  // tier with an empty chamber — the "in my hands but does nothing" reports.
+  // Every equip — loadout, slot swap, tier-up, pickup, revive, spawn — now goes
+  // through here, so the per-weapon state is reset by construction.
+  private equipWeapon(next: EquippedWeapon): void {
+    const previousId = this.equipped.id;
+    this.equipped = next;
+    this.ammoInMag = next.ammoInMag;
+    this.resetWeaponRuntime(previousId, next.id);
+    // Melee has no sight to aim down; every other weapon keeps the ADS state it
+    // had, so a tier change mid-aim does not snap the camera.
+    if (weaponById(next.id).category === "melee") { this.aiming = false; this.adsProgress = 0; }
+  }
+
+  /** Per-weapon runtime state that belongs to the outgoing weapon alone. */
+  private resetWeaponRuntime(previousId: string, nextId: string): void {
+    // Exactly WEAPON_RUNTIME_RESET_FIELDS; tests/equip-funnel.test.ts keeps the
+    // list and this body in step.
+    this.specialFireMode = false;
+    this.burstShotsLeft = 0; this.fanHammerBurstActive = false;
+    this.burstNextAt = 0; this.burstEndsAt = 0;
+    this.reloading = false; this.reloadEndsAt = 0; this.reloadStartedAt = 0;
+    this.boltActionUntil = 0;
+    this.railChargeAt = 0; this.railShotLocked = false;
+    // A crossbow arrives as a fresh chamber, and knives are spent from a pouch
+    // rather than a magazine.
+    if (needsFreshBoltChamber(previousId, nextId)) this.boltCharges = 0;
+    if (needsFullKnifePouch(nextId)) this.throwingKnifeState = fullThrowingKnives();
   }
 
   // Public getter for the current slot (used by the HUD).
@@ -5775,6 +7396,7 @@ export class FPSEngine {
     // Treat a mid-match leave as a loss (the player didn't win by leaving).
     const won = false;
     return {
+      matchRunId: this.matchRunId,
       kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won,
       score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: false, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
@@ -5782,7 +7404,15 @@ export class FPSEngine {
       perWeaponKills: Object.fromEntries(this.perWeaponKills),
       perWeaponActions: Object.fromEntries(this.perWeaponActions),
       perAttachmentKills: Object.fromEntries(this.perAttachmentKills),
+      ...(this.opts.mode==="searchdestroy"&&this.searchDestroyState?{modeStats:{searchDestroy:{
+        redRounds:this.searchDestroyState.roundWins.red,blueRounds:this.searchDestroyState.roundWins.blue,
+        roundsPlayed:this.searchDestroyState.round,
+        playerRoundsWon:this.opts.team==="red"?this.searchDestroyState.roundWins.red:this.searchDestroyState.roundWins.blue,
+        plants:this.searchDestroyPlants,defuses:this.searchDestroyDefuses,
+      }}}:{}),
+
       confirmations: this.confirmations, denials: this.denials,
+      ...(this.operation ? {operation:{...this.operation}} : {}),
       ...(isSurvival ? { survivalWaves: this.getSurvivalClearedWaves(), survivalTier: this.survivalTier } as any : {}),
     };
   }
@@ -5792,25 +7422,346 @@ export class FPSEngine {
   // attachments on the weapon the player is actually holding (not just the
   // primary). Gun Game always uses the primary's attachments (progression
   // weapons ignore sidearm attachments).
-  private getCurrentAttachments(): Record<AttachmentSlot, string | null> {
-    if (this.opts.mode === "gungame" || this.currentSlot==="wonder") return { sight: null, barrel: null, grip: null, magazine: null };
-    if (this.currentSlot === "secondary" && this.opts.loadout.secondaryAttachments) {
-      return {
-        sight: this.opts.loadout.secondaryAttachments.sight ?? null,
-        barrel: this.opts.loadout.secondaryAttachments.barrel ?? null,
-        grip: this.opts.loadout.secondaryAttachments.grip ?? null,
-        magazine: this.opts.loadout.secondaryAttachments.magazine ?? null,
-      };
+  private equippedSpecialAttachments(){
+    const atts=this.getCurrentAttachments();
+    return ATTACHMENTS.filter(a=>a.specialTag==="Special"&&Object.values(atts).includes(a.id));
+  }
+  private currentSpecialActionAttachment(){
+    const atts=this.getCurrentAttachments();
+    return ["grip_fan_hammer",...ALTERNATE_FIRE_ATTACHMENTS,"grip_bayonet_charge"].find(id=>Object.values(atts).includes(id))??null;
+  }
+  /** Touch/controller action wording only. The HUD never prints the generic
+   * "Special Action" or "Alt Fire": the V cluster shows the gear glyph and, for
+   * alt-fire launchers, which round is loaded. Same check re-runs every frame,
+   * so equip/swap/touch layout stay aligned. */
+  specialActionLabel():string|null{
+    const id=this.currentSpecialActionAttachment();
+    if(id==="grip_fan_hammer")return "Fan the Hammer";
+    if(id==="barrel_mgl_falcon")return "Grenade";
+    if(id==="barrel_smoke_launcher")return "Smoke";
+    if(id==="grip_bayonet_charge")return "Bayonet Charge";
+    return null;
+  }
+  touchSpecialAction(){
+    const id=this.currentSpecialActionAttachment();
+    if(id==="grip_fan_hammer"){
+      if(this.reloading||this.sprinting||!this.alive||this.matchEnded||this.burstShotsLeft>0)return;
+      if(this.ammoInMag<=0){this.sound.play("empty_click",{volume:.36});this.startReload();return;}
+      this.fanHammerBurstActive=true;
+      this.burstShotsLeft=this.ammoInMag;
+      this.burstNextAt=performance.now();
+      this.burstEndsAt=Infinity;
+      this.aiming=false;
+      this.manualAiming=false;
+      this.sound.play("swap",{volume:.18});
+      return;
     }
-    if (this.currentSlot === "melee" && this.opts.loadout.meleeAttachments) {
-      return {
-        sight: this.opts.loadout.meleeAttachments.sight ?? null,
-        barrel: this.opts.loadout.meleeAttachments.barrel ?? null,
-        grip: this.opts.loadout.meleeAttachments.grip ?? null,
-        magazine: this.opts.loadout.meleeAttachments.magazine ?? null,
-      };
+    if(id==="grip_bayonet_charge"){this.performBayonetCharge();return;}
+    if(id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"){
+      this.specialFireMode=!this.specialFireMode;
+      this.sound.play("swap",{volume:.28});
     }
-    return this.opts.loadout.attachments;
+  }
+  private specialAmmoKey(weaponId:string,attachmentId:string){return weaponId+":"+attachmentId;}
+  private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??2;}
+  private specialAttachmentNames(){return this.equippedSpecialAttachments().map(a=>a.name);}
+  /** Watchdog for the launcher tier: the local client paints the warhead at
+   *  trigger time, so an online shot must be confirmed by the server's shotFx
+   *  echo before we can claim it did anything at all. */
+  private launcherShotWatch: { weaponId: string; at: number; confirmed: boolean } | null = null;
+  /** Display names of the Gun Game kit fitted to `weaponId`, sight first. */  private gungameAttachmentNamesFor(weaponId:string):string[]{
+    const kit=this.gungameAttachments[weaponId];
+    if(!kit)return [];
+    const names:string[]=[];
+    for(const slot of ["sight","barrel","grip","magazine"] as const){
+      const id=kit[slot];
+      if(!id)continue;
+      const name=attachmentById(id)?.name;
+      if(name)names.push(name);
+    }
+    return names;
+  }
+  private updateSpecialSmoke(now:number){
+    for(const [id,cloud] of this.specialSmokeVisuals){
+      const remaining=cloud.expiresAt-now;
+      if(remaining<=0){this.scene.remove(cloud.group);cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});this.specialSmokeVisuals.delete(id);continue;}
+      // A smoke screen is furniture, not weather: keep it still so it reads as
+      // an opaque wall rather than a swirling effect that reveals shapes.
+      cloud.group.rotation.y+=.00002*Math.max(0,now-cloud.born);
+      // Only the last 1.2s fades; the cloud stays near-opaque for its lifetime.
+      const fade=Math.min(1,remaining/1200);
+      cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){
+        const m=o.material as THREE.MeshBasicMaterial;
+        m.opacity=(o.userData.coreSmoke? .94 : .82)*fade;
+      }});
+    }
+  }
+  /** Dense smoke screen. Opaque, many-layered puffs fill the volume so the
+   * cloud actually denies sightlines instead of reading as faint haze: the
+   * old 13 sphere pass at 0.22 opacity was see-through from every angle. */
+  /**
+   * Automatic vent for a heat CONVERSION whose gauge topped out.
+   *
+   * The old behaviour locked the trigger at 100% and waited for the player to
+   * press R, which read as "the gun stopped for no reason". A conversion keeps
+   * a real belt, so it now vents by itself after a short pause — long enough
+   * that a disciplined burst that stops early never triggers it (the passive
+   * cool-down above resumes after HEAT_CONVERSION_COOL_DELAY_MS and empties the
+   * gauge on its own), and short enough that holding the trigger costs one beat
+   * rather than a manual reload.
+   */
+  private updateHeatConversionVent(now:number){
+    if (this.matchEnded || !this.alive || this.reloading) return;
+    if (this.heatOverheatedAt === undefined) return;
+    const weapon = weaponById(this.weaponId);
+    const heatConfig = effectiveHeatConfig(weapon, this.getCurrentAttachments());
+    if (!heatConfig) { this.heatOverheatedAt = undefined; return; }
+    // A pure heat cannon has no belt and no reload to play: its gauge is the
+    // magazine, so it simply cools.
+    if (weapon.special?.kind === "heat") { this.heatOverheatedAt = undefined; return; }
+    if (now - this.heatOverheatedAt < HEAT_CONVERSION_VENT_DELAY_MS) return;
+    const state = this.heatStates.get(this.weaponId);
+    if (state && !state.locked && state.heat < heatConfig.overheatAt * 0.9) {
+      this.heatOverheatedAt = undefined;
+      return; // cooled on its own inside the delay: nothing to vent
+    }
+    this.heatOverheatedAt = undefined;
+    if (this.equipmentAction || this.sprinting) return;
+    // Offline vents locally; online the same call emits the `auto` reload the
+    // server validates against its own heat state.
+    this.startReload(true);
+  }
+
+  /** True when a world position sits inside a live smoke volume. Smoke blocks
+   *  vision on screen, so it must also block the markers drawn over it. */
+  private insideSmoke(pos:Vec3){
+    for(const cloud of this.specialSmokeVisuals.values()){
+      const g=cloud.group.position;
+      if(Math.hypot(pos[0]-g.x,pos[1]+1.0-g.y,pos[2]-g.z)<cloud.radius)return true;
+    }
+    return false;
+  }
+  private addSpecialSmoke(id:string,pos:Vec3,radius:number,expiresAt:number){
+    if(this.specialSmokeVisuals.has(id))return;
+    const group=new THREE.Group();
+    const puffs=46;
+    for(let i=0;i<puffs;i++){
+      const material=new THREE.MeshBasicMaterial({
+        color:i%3===0?0xa6adb3:0x82898f,transparent:true,
+        opacity:.86+Math.random()*.12,depthWrite:false,
+      });
+      const mesh=new THREE.Mesh(new THREE.SphereGeometry(.85+Math.random()*1.15,10,8),material);
+      const angle=Math.random()*Math.PI*2;
+      const spread=Math.sqrt(Math.random())*radius*.86;
+      mesh.position.set(Math.cos(angle)*spread,(Math.random()-.35)*2.6,Math.sin(angle)*spread);
+      mesh.scale.set(1.35+Math.random()*.7,.95+Math.random()*.7,1.35+Math.random()*.7);
+      // Opaque cores must not disappear as one another: draw order noise keeps
+      // the silhouette broken up like real particulate smoke.
+      mesh.renderOrder=1+(i%5);
+      group.add(mesh);
+    }
+    // Inner volume: one large soft sphere guarantees the middle of the cloud is
+    // never a hole the player can aim through.
+    const coreMat=new THREE.MeshBasicMaterial({color:0x8b9298,transparent:true,opacity:.94,depthWrite:false});
+    const core=new THREE.Mesh(new THREE.SphereGeometry(radius*.78,18,14),coreMat);
+    core.position.y=.6;core.renderOrder=0;core.userData.coreSmoke=true;group.add(core);
+    // A player standing INSIDE the cloud would otherwise look out through the
+    // gaps between puffs. This back-facing shell guarantees the screen fills
+    // the whole field of view from the middle of the volume too.
+    const inner=new THREE.Mesh(new THREE.SphereGeometry(radius*.94,20,14),
+      new THREE.MeshBasicMaterial({color:0x8b9298,transparent:true,opacity:.9,
+        side:THREE.BackSide,depthWrite:false}));
+    inner.position.y=.6;inner.renderOrder=0;inner.userData.coreSmoke=true;group.add(inner);
+    group.position.set(...pos);this.scene.add(group);
+    this.specialSmokeVisuals.set(id,{group,born:performance.now(),expiresAt,radius});
+  }
+  private spawnSpecialGrenadeFlight(from:Vec3,to:Vec3,weaponId:string,attachmentId:string,offline:boolean,lifeMs=600){
+    const material=new THREE.MeshBasicMaterial({color:attachmentId==="barrel_smoke_launcher"?0x8c969d:0xff9a32});
+    const mesh=new THREE.Mesh(new THREE.SphereGeometry(.14,10,8),material);
+    mesh.position.set(...from);this.scene.add(mesh);
+    this.specialGrenadeFlights.push({mesh,from:[...from],to:[...to],born:performance.now(),life:Math.max(250,lifeMs),weaponId,attachmentId,offline});
+  }
+  private updateSpecialGrenadeFlights(now:number){
+    for(let i=this.specialGrenadeFlights.length-1;i>=0;i--){
+      const flight=this.specialGrenadeFlights[i],t=Math.min(1,Math.max(0,(now-flight.born)/flight.life));
+      const x=flight.from[0]+(flight.to[0]-flight.from[0])*t,y=flight.from[1]+(flight.to[1]-flight.from[1])*t,z=flight.from[2]+(flight.to[2]-flight.from[2])*t;
+      const arc=Math.sin(t*Math.PI)*Math.max(1.1,Math.hypot(flight.to[0]-flight.from[0],flight.to[2]-flight.from[2])*.075);
+      flight.mesh.position.set(x,y+arc,z);
+      if(t<1)continue;
+      this.scene.remove(flight.mesh);flight.mesh.geometry.dispose();(flight.mesh.material as THREE.Material).dispose();this.specialGrenadeFlights.splice(i,1);
+      if(flight.attachmentId==="barrel_smoke_launcher"){
+        // Same radius/duration the server authorises, so the offline cloud is
+        // neither smaller nor shorter-lived than the online one.
+        if(flight.offline)this.addSpecialSmoke("offline_smoke_"+(++this.localWonderSequence),flight.to,6.2,now+7800);
+      }else{
+        this.spawnExplosion(new THREE.Vector3(...flight.to),undefined,3.35,flight.weaponId);
+        if(flight.offline){
+          this.damageDeployCoverBlast(flight.to,3.35,52);
+          for(const target of this.combatants.values()){
+            if(!target.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team))continue;
+            const distance=Math.hypot(target.pos[0]-flight.to[0],target.pos[1]+PLAYER_HEIGHT/2-flight.to[1],target.pos[2]-flight.to[2]);
+            if(distance>3.35||!this.hasLineOfSight(flight.to,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
+            const direct=distance<.85,damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/3.35,1.35)));
+            this.applyDamageLocal(target,damage,false,flight.weaponId);
+          }
+        }
+      }
+    }
+  }
+  private tickOfflineFlashBreacher(now:number){
+    // The lamp is a charge, not a per-target refresh: if nothing fills the
+    // sightline the flash stays armed, so the rearm timer only starts once a
+    // flash has actually been emitted. ADS with a target in the cone is the
+    // trigger — without it the lamp would be a permanent blind aura.
+    if(this.opts.online||!this.aiming||this.getCurrentAttachments().barrel!=="barrel_flash_breacher"||
+      now-this.localSpecialFlashAt<FLASH_BREACHER_REARM_MS)return;
+    // The flash must be observable in the Armory/Firing Range: the cone shows
+    // momentarily where the lamp fired, and the victim gets the blind halo.
+    this.spawnFlashCone();
+    const origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
+    let best:Combatant|null=null,bestT=8;
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const hit=rayCombatantHit(origin,dir,c.pos);
+      if(!hit||hit.t<0||hit.t>bestT||!this.hasLineOfSight(origin,[c.pos[0],c.pos[1]+1,c.pos[2]]))continue;
+      best=c;bestT=hit.t;
+    }
+    if(!best){
+      // Armory testing: with no bot in the cone the lamp still fires and the
+      // dummy at the aim point takes the flash, so the effect is verifiable.
+      this.localSpecialFlashAt=now;
+      this.spawnTacticalStatusVisual("__armory_dummy","flash",FLASH_BREACHER_FLASH_MS);
+      return;
+    }
+    // Use the shared blind duration so the offline Lamp matches the server rule
+    // (server: round(850 * facingExposure)).
+    const exposure=flashFacingExposure([best.pos[0],best.pos[1]+1,best.pos[2]],best.yaw??this.yaw,
+      [this.pos.x,this.pos.y,this.pos.z]);
+    const blindMs=Math.max(120,Math.round(FLASH_BREACHER_FLASH_MS*exposure));
+    this.localSpecialFlashAt=now;this.botFlashUntil.set(best.id,now+blindMs);
+    if(best.ai){best.ai.targetId=null;best.ai.lastSighting=null;best.ai.lastAlert=null;best.ai.nextDecisionAt=0;}
+    this.spawnTacticalStatusVisual(best.id,"flash",blindMs);
+  }
+  private applyOfflineLmgSuppression(origin:Vec3,dir:Vec3,range:number,now:number){
+    if(this.opts.online||weaponById(this.weaponId).category!=="lmg"||this.getCurrentAttachments().grip!=="grip_suppression")return;
+    // No HUD gauge: when a burst actually suppresses a bot, the bot itself
+    // flashes the stun halo, so the effect is visible without any read-out.
+    const end:Vec3=[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range];
+    let suppressedAny=false;
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const point=[c.pos[0],c.pos[1]+1.05,c.pos[2]] as Vec3,seg=[end[0]-origin[0],end[1]-origin[1],end[2]-origin[2]];
+      const len2=seg[0]*seg[0]+seg[1]*seg[1]+seg[2]*seg[2],t=len2?Math.max(0,Math.min(1,((point[0]-origin[0])*seg[0]+(point[1]-origin[1])*seg[1]+(point[2]-origin[2])*seg[2])/len2)):0;
+      const near=[origin[0]+seg[0]*t,origin[1]+seg[1]*t,origin[2]+seg[2]*t];
+      if(Math.hypot(point[0]-near[0],point[1]-near[1],point[2]-near[2])>2.25||!this.hasLineOfSight(origin,point))continue;
+      const old=this.offlineSuppressionProgress.get(c.id)??{value:0,lastAt:now};
+      const value=Math.min(100,Math.max(0,old.value-(now-old.lastAt)*.022)+22);
+      this.offlineSuppressionProgress.set(c.id,{value,lastAt:now});
+      if(value>=100&&(this.botSuppressionUntil.get(c.id)??0)<=now){
+        this.botSuppressionUntil.set(c.id,now+820);this.offlineSuppressionProgress.set(c.id,{value:0,lastAt:now});
+        if(c.ai)c.ai.nextShotAt=Math.max(c.ai.nextShotAt,now+340);
+        this.spawnTacticalStatusVisual(c.id,"stun",820);
+        suppressedAny=true;
+      }
+    }
+    // Armory battery: an LMG sweeping fire that never passes a body near a
+    // target still shows the cue on the dummy, so the conversion is testable.
+    if(!suppressedAny&&!this.combatants.size)
+      this.spawnTacticalStatusVisual("__armory_dummy","stun",620);
+  }
+  private fireSpecialAltShot(w:WeaponDef){
+    const attachmentId=this.currentSpecialActionAttachment();
+    if(attachmentId!=="barrel_mgl_falcon"&&attachmentId!=="barrel_smoke_launcher")return;
+    const mode=attachmentId==="barrel_mgl_falcon"?"grenade":"smoke",key=this.specialAmmoKey(w.id,attachmentId);
+    if(this.specialAmmoFor(w.id,attachmentId)<=0){this.sound.play("empty_click",{volume:.35});return;}
+    const now=performance.now(),origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
+    this.lastShotAt=now;this.triggerMuzzleFlash();
+    const launcherId="launcher_rocket";this.weaponAudio.play(this.weaponSoundCategory(launcherId),{weaponId:launcherId,aiming:this.aiming,environment:weaponAcousticSpace(this.map.id),suppressed:false,volume:.72});
+    if(!this.opts.online)this.publishBotNoise({sourceId:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z],at:now,kind:"gunshot",suppressed:false});
+    this.specialAmmoRemaining.set(key,this.specialAmmoFor(w.id,attachmentId)-1);this.specialFireMode=false;
+    if(this.opts.online){
+      this.socket?.emit("message",{t:"shot",origin,dir,weaponId:w.id,skinId:this.getCurrentSkinId(),aiming:this.aiming,specialMode:mode,specialAttachmentId:attachmentId} as C2S);
+      if(mode==="grenade")this.spawnRocketProjectile(origin,dir,this.getCurrentSkinId(),0,false,w.id);
+      return;
+    }
+    const range=mode==="grenade"?28:24,cover=closestCoverHit(this.coverForRay(origin,dir,range),origin,dir,range,rayBox);
+    let impactT=cover?.distance??range;
+    for(const c of this.combatants.values()){
+      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      const hit=rayCombatantHit(origin,dir,c.pos);if(hit&&hit.t<impactT)impactT=hit.t;
+    }
+    const impact:Vec3=[origin[0]+dir[0]*impactT,origin[1]+dir[1]*impactT,origin[2]+dir[2]*impactT];
+    this.spawnSpecialGrenadeFlight(origin,impact,w.id,attachmentId,true,Math.round(420+impactT*8));
+  }
+  private performBayonetCharge(){
+     const id=this.currentSpecialActionAttachment();
+     if(id!=="grip_bayonet_charge"||!this.alive||!this.sprinting||this.bayonetChargeActive||performance.now()<this.localBayonetReadyAt)return;
+     const from:Vec3=[this.pos.x,this.pos.y,this.pos.z],dir:Vec3=[Math.sin(this.yaw),0,Math.cos(this.yaw)];
+     this.bayonetChargeActive=true;this.bayonetChargeYaw=this.yaw;this.bayonetChargeDir.set(...dir);
+     this.bayonetChargeStartedAt=performance.now();this.sprinting=true;this.aiming=false;this.reloading=false;
+     this.vel.set(dir[0]*MOVEMENT.walk*MOVEMENT.sprintMultiplier,0,dir[2]*MOVEMENT.walk*MOVEMENT.sprintMultiplier);
+     this.startBayonetChargeVisuals();
+     if(this.opts.online)this.socket?.emit("message",{t:"bayonetCharge",origin:from,dir,weaponId:this.weaponId} as C2S);
+   }
+   private finishBayonetCharge(reason:"hit"|"exhausted"|"blocked",notifyServer=true){
+     if(!this.bayonetChargeActive)return;
+     this.bayonetChargeActive=false;this.sprinting=false;this.aiming=false;
+     this.localBayonetReadyAt=performance.now()+BAYONET_CHARGE_COOLDOWN_MS;
+     this.endBayonetChargeVisuals();
+     if(this.opts.online&&notifyServer)this.socket?.emit("message",{t:"bayonetChargeEnd",weaponId:this.weaponId,reason} as C2S);
+   }
+   private startBayonetChargeVisuals(){
+     this.endBayonetChargeVisuals();
+     // Charging is communicated by the thrust pose, the blade and the FOV kick.
+     // The old concentric torus "speed rings" were removed: they cluttered the
+     // centre of the screen and obscured what the charge was about to hit.
+     const tunnel=new THREE.Group();
+     // A very light forward vignette admits motion without drawing circles.
+     const sweep=new THREE.Mesh(new THREE.PlaneGeometry(1.9,1.2),
+       new THREE.MeshBasicMaterial({color:0x9bb7cc,transparent:true,opacity:.035,depthWrite:false,
+         side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));
+     sweep.position.set(0,-.06,-1.35);tunnel.add(sweep);
+     tunnel.userData.sweep=sweep;
+     this.camera.add(tunnel);this.bayonetTunnelGroup=tunnel;
+     const blade=new THREE.Group();
+     const steel=new THREE.Mesh(new THREE.ConeGeometry(.035,.46,4),
+       new THREE.MeshStandardMaterial({color:0xc9d9e8,metalness:.8,roughness:.25}));
+     steel.rotation.x=-Math.PI/2;steel.position.set(.10,-.08,-.78);blade.add(steel);
+     const guard=new THREE.Mesh(new THREE.BoxGeometry(.20,.025,.04),
+       new THREE.MeshStandardMaterial({color:0x5c6470,metalness:.7,roughness:.35}));
+     guard.position.set(.10,-.08,-.56);blade.add(guard);
+     this.camera.add(blade);this.bayonetChargeBlade=blade;
+     this.renderer.domElement.style.filter="blur(1px)";
+   }
+   private endBayonetChargeVisuals(){
+     if(this.bayonetTunnelGroup){this.camera.remove(this.bayonetTunnelGroup);this.bayonetTunnelGroup.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});this.bayonetTunnelGroup=null;}
+     if(this.bayonetChargeBlade){this.camera.remove(this.bayonetChargeBlade);this.bayonetChargeBlade.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();(o.material as THREE.Material).dispose();}});this.bayonetChargeBlade=null;}
+     if(this.renderer?.domElement)this.renderer.domElement.style.filter="";
+   }
+   private updateBayonetChargeVisuals(dt:number){
+     if(!this.bayonetChargeActive||!this.bayonetTunnelGroup)return;
+     const sweep=this.bayonetTunnelGroup.userData.sweep as THREE.Mesh|undefined;
+     if(!sweep)return;
+     const material=sweep.material as THREE.MeshBasicMaterial;
+     material.opacity=.03+Math.sin(performance.now()*.012)*.012;
+     sweep.position.x=Math.sin(performance.now()*.009)*.05;
+   }
+   private toggleSpecialFireMode(){
+    // The attachment list lives in weapon-behaviour so the toggle, the HUD label
+    // and the rotation cannot disagree about which attachments have a second
+    // firing mode.
+    if(!alternateFireAttachment(this.getCurrentAttachments()))return;
+    this.specialFireMode=!this.specialFireMode;this.sound.play("swap",{volume:.28});
+  }
+  /** Attachments of the equipped weapon.
+   *
+   * Resolved once, when the weapon was equipped (see equipWeapon), so the stats
+   * in use and the attachments they came from can never disagree. This used to
+   * re-derive the map from the slot, with a special branch for Gun Game's kit —
+   * three ways to answer one question.
+   */
+  private getCurrentAttachments(): AttachmentMap {
+    return this.equipped.attachments;
   }
 
   // Returns the weapon skin ID for the CURRENTLY active slot (primary/secondary/melee).
@@ -5952,14 +7903,25 @@ export class FPSEngine {
       const sp = this.pickSpawn(team);
       const teamSlot = team === "ffa" ? i : Math.floor(i/2);
       const archetype = botArchetypeForSlot(teamSlot);
-      const perk=botPerkForMode(this.opts.mode,1,Math.random,archetype);
-      const wid = isGungame ? this.gungameWeapons[0] : botArchetypeWeapon(archetype,Math.floor(Math.random()*botArchetypeWeapons(archetype).length));
+      const perk=this.opts.mode==="frontier"?undefined:botPerkForMode(this.opts.mode,1,Math.random,archetype);
+      const baseWid = isGungame ? this.gungameWeapons[0] : botArchetypeWeapon(archetype,Math.floor(Math.random()*botArchetypeWeapons(archetype).length));
+      const baseAttachments=botAttachmentsForMode(this.opts.mode,archetype,baseWid);
+      const frontierKit=this.opts.mode==="frontier"?frontierLoadoutForPreset({
+        weaponId:baseWid,weaponSkinId:"default",playerSkinId:botOperativeSkinId(i,skinRotation),
+        attachments:baseAttachments,
+      },FRONTIER_BOT_PRESET_BY_ARCHETYPE[archetype]):undefined;
+      const wid=frontierKit?(frontierKit.emptyPrimary?(frontierKit.secondaryWeaponId??"pistol_side"):frontierKit.weaponId):baseWid;
       const ai=this.makeBotAI(sp,undefined,archetype);
       ai.moveSpeed*=botMovementPerkMultiplier(perk);
-      ai.primaryWeaponId=wid;
-      ai.primaryAttachments=botAttachmentsForMode(this.opts.mode,archetype,wid);
-      ai.attachments=ai.primaryAttachments;
-      if(perk==="well_prepared"){
+      ai.primaryWeaponId=frontierKit?.weaponId??wid;
+      ai.primaryAttachments=frontierKit?.attachments??baseAttachments;
+      ai.attachments=frontierKit?.emptyPrimary?(frontierKit.secondaryAttachments??emptyBotAttachments()):ai.primaryAttachments;
+      if(frontierKit){
+        ai.secondaryWeaponId=frontierKit.secondaryWeaponId;
+        ai.secondaryAttachments=frontierKit.secondaryAttachments??emptyBotAttachments();
+        ai.secondaryAmmoInMag=frontierKit.emptyPrimary?0:botMagazineCapacity(frontierKit.secondaryWeaponId??"pistol_side",frontierKit.secondaryAttachments);
+        ai.frontierPresetId=frontierKit.frontierPresetId;
+      }else if(perk==="well_prepared"){
         ai.secondaryWeaponId=botSecondaryPrimary(wid,Math.random,archetype);
         ai.secondaryAttachments=botAttachmentsForMode(this.opts.mode,archetype,ai.secondaryWeaponId);
         ai.secondaryAmmoInMag=botMagazineCapacity(ai.secondaryWeaponId,ai.secondaryAttachments);
@@ -6060,6 +8022,7 @@ export class FPSEngine {
     (this.opts as any).team = "blue";
     this.survivalMaxReinforcements = 0;
     this.survivalReinforcements = 0;
+    this.survivalObjective=undefined;
     this.survivalWave = 0;
     this.survivalUpgradeRanks={};
     this.survivalPlayerRanks={};
@@ -6075,7 +8038,8 @@ export class FPSEngine {
     this.timeLeft = 99999;           // survival has no time limit
   }
 
-  private startSurvivalWave() {
+  private startSurvivalWave(reinforcement = false) {
+    if(!reinforcement){
     if(this.survivalUpgradeOffer){
       this.survivalUpgradeRanks=chooseSurvivalUpgrade(this.survivalUpgradeRanks,this.survivalUpgradeOffer.choices[0]);
       this.survivalUpgradeOffer=undefined;
@@ -6086,15 +8050,27 @@ export class FPSEngine {
     this.botWonderCharges.clear();
     this.survivalWave += 1;
     this.survivalWaveActive = true;
-    // Wave-start SFX: menacing horn to signal the next wave incoming.
-    this.sound.play("wave_start", { volume: 0.7 });
+    // Operations use clean mission-update cues rather than the low Survival horn.
+    if (this.operation) {
+      if (this.survivalWave === 1) this.announceOperationObjective();
+    } else {
+      this.sound.play("wave_start", { volume: 0.7 });
+    }
     // ---- Round 18-b: wave banner ----
     // Set the banner timestamp so the HUD shows "WAVE N — X enemies incoming"
     // for ~3.5 seconds after the wave starts.
     this.survivalWaveBannerAt = performance.now();
+    }
     const mutators=survivalWaveMutators(this.survivalTier,this.survivalWave);
-    const count=Math.min(40,Math.ceil(survivalWaveBotCount(this.survivalWave)*mutators.spawnMul))+(mutators.boss ? 1 : 0);
+    if(!reinforcement)this.survivalObjective=this.operation ? undefined : createSurvivalObjective(this.survivalWave,mutators.boss,this.map.spawns.ffa);
+    const squadSize=this.operation ? 1+[...this.combatants.values()].filter(c=>!c.isBot&&!c.isSelf&&c.alive).length : 1;
+    const encounter=this.operation ? operationEncounter(operationById(this.operation.missionId)!,this.operation.stage,this.operation.difficulty,squadSize,this.operation.optionalChallengeStatus==='failed'):undefined;
+    const count=(reinforcement ? encounter?.reinforcementCount : encounter?.count) ?? Math.min(40,Math.ceil(survivalWaveBotCount(this.survivalWave)*mutators.spawnMul))+(mutators.boss ? 1 : 0);
+    const bossWave=mutators.boss||!!encounter?.boss;
     const hpMul=survivalWaveHealthMul(this.survivalWave)*mutators.healthMul;
+    const commanderObjective=encounter?.boss&&this.operation?operationById(this.operation.missionId)?.objectives[this.operation.stage]:undefined;
+    const commanderSite=commanderObjective?operationSite(this.map,commanderObjective.site):undefined;
+    const escortPos=this.operation?.escortPos;
     // Curated Survival arsenal; launchers are allowed, long-range snipers excluded.
     const botWeapons = SURVIVAL_BOT_WEAPONS.map(w=>w.id);
     const skinRotation = Math.floor(Math.random()*BOT_OPERATIVE_SKINS.length);
@@ -6105,24 +8081,33 @@ export class FPSEngine {
     // direction. The pickSpawn function already maximizes distance from
     // other combatants + the player, so bots naturally spread out.
     for (let n = 0; n < count; n++) {
-      const boss=mutators.boss && n === count-1;
-      const elite=!boss && this.survivalWave>=5 && this.survivalWave%5===0 &&
-        n===count-(mutators.boss?2:1);
-      const id=(boss ? "svboss_" : elite ? "svelite_" : "svbot_")+this.survivalWave+"_"+n;
-      const sp = this.pickSpawn("ffa");
+      const boss=bossWave && n === count-1;
+      const elite=!boss && !bossWave && this.survivalWave>=5 && this.survivalWave%5===0 &&
+        n===count-1;
+      const id=(boss ? "svboss_" : elite ? "svelite_" : "svbot_")+this.survivalWave+"_"+n+(this.operation ? "_"+this.operation.pulse : "");
+      const commanderSpawn=boss&&commanderSite?this.map.spawns.ffa
+        .filter(p=>Math.hypot(p[0]-commanderSite[0],p[2]-commanderSite[2])>6&&
+          (!escortPos||Math.hypot(p[0]-escortPos[0],p[2]-escortPos[2])>6)&&
+          Math.hypot(p[0]-this.pos.x,p[2]-this.pos.z)>6&&
+          [...this.combatants.values()].every(c=>!c.alive||Math.hypot(p[0]-c.pos[0],p[2]-c.pos[2])>6))
+        .sort((a,b)=>Math.hypot(a[0]-commanderSite[0],a[2]-commanderSite[2])-Math.hypot(b[0]-commanderSite[0],b[2]-commanderSite[2]))[0]:undefined;
+      const sp=commanderSpawn?[...commanderSpawn] as Vec3:this.pickSpawn("ffa");
       const wid = boss ? "lmg_hv" : botWeapons[Math.floor(Math.random()*botWeapons.length)];
-      const perk=boss?"steady":botPerkForMode("survival",this.survivalWave);
+      const role=survivalRoleForSlot(encounter?.roleWave ?? this.survivalWave,n,boss,elite);
+      const perk=boss||role?"steady":botPerkForMode("survival",this.survivalWave);
       const wonderId=perk==="wonder_weapon"?botWonderForMode("survival"):undefined;
-      const ai=this.makeBotAI(sp,survivalBotDifficulty(this.survivalTier,this.survivalWave),botArchetypeForCategory(weaponById(wid).category));
+      const ai=this.makeBotAI(sp,this.operation?.difficulty==='mixed'?undefined:encounter?.difficulty ?? survivalBotDifficulty(this.survivalTier,this.survivalWave),botArchetypeForCategory(weaponById(wid).category));
       ai.moveSpeed*=mutators.speedMul*(boss ? 1.3:1)*botMovementPerkMultiplier(perk);
       ai.skill=Math.min(0.98,ai.skill+mutators.skillBoost);
       if(mutators.skillBoost>0) ai.difficulty="veteran";
       ai.ammoInMag=weaponById(wid).stats.magSize;
       if(boss) this.survivalBossTimers.set(id,{phase:0,nextPhaseAt:performance.now()+5000,nextSkillAt:performance.now()+8500});
       const c: Combatant = {
-        id, name: boss ? `BOSS · W${this.survivalWave}` : elite ? `ELITE · W${this.survivalWave}` : `W${this.survivalWave}·${n + 1}`, team: "red", isBot: true, isSelf: false,
+        survivalRole:role,survivalAbilityLeft:role==="engineer"?6:4,
+        survivalMaxHealth:Math.round(MAX_HEALTH*hpMul*(boss?6:elite?2.2:survivalRoleHealthMultiplier(role))),
+        id, name: role ? `${SURVIVAL_ROLE_INFO[role].label} · W${this.survivalWave}` : boss ? (encounter?.boss ? "COMMANDER · ZERO HOUR" : `BOSS · W${this.survivalWave}`) : elite ? `ELITE · W${this.survivalWave}` : `W${this.survivalWave}·${n + 1}`, team: "red", isBot: true, isSelf: false,
         perkId:perk,botWonderId:wonderId,
-        pos: sp, yaw: 0, pitch: 0, health: Math.round(MAX_HEALTH * hpMul * (boss ? 6 : elite ? 2.2 : 1)), alive: true,
+        pos: sp, yaw: 0, pitch: 0, health: Math.round(MAX_HEALTH * hpMul * (boss ? 6 : elite ? 2.2 : survivalRoleHealthMultiplier(role))), alive: true,
         bossMaxHealth:boss?Math.round(MAX_HEALTH*hpMul*6):undefined,
         eliteMaxHealth:elite?Math.round(MAX_HEALTH*hpMul*2.2):undefined,
         weaponId: wid, weaponSkinId: "default", playerSkinId: boss ? SURVIVAL_BOSS_SKIN_ID : botOperativeSkinId(n,skinRotation),
@@ -6142,7 +8127,35 @@ export class FPSEngine {
       }
       this.addCombatantMesh(c);
     }
-    this.survivalEnemiesLeft = count;
+    this.survivalEnemiesLeft = [...this.combatants.values()].filter(c=>c.isBot&&c.alive).length;
+  }
+
+  private announceOperationObjective() {
+    const mission = this.operation ? operationById(this.operation.missionId) : undefined;
+    const goal = mission?.objectives[this.operation?.stage ?? 0];
+    if (!goal) return;
+    this.operationNotice = { kind: "objective", message: "NEW OBJECTIVE · " + goal.label, at: performance.now() };
+    this.sound.play("objective_assigned", { volume: 0.75, throttleMs: 250 });
+  }
+
+  private applyOperationFeedback(events: ReturnType<typeof operationFeedbackEvents>) {
+    if (!events.length) return;
+    if (events.some(event => event.kind === "objective")) {
+      // A task transition can coincide with a sprint/burst/reload edge. Clear
+      // both local and server-side firing locks so the next task starts clean.
+      this.sprinting = false;
+      this.reloading = false;
+      this.burstShotsLeft = 0; this.fanHammerBurstActive = false;
+      this.burstNextAt = 0;
+      this.burstEndsAt = 0;
+    }
+    this.operationNotice = {
+      kind: events.some(event => event.kind === "objective") ? "objective" : events[0].kind,
+      message: events.map(event => event.message).join(" · "),
+      at: performance.now(),
+    };
+    this.sound.play(events.some(event => event.kind === "objective") ? "objective_complete" : "intel_recovered",
+      { volume: 0.8, throttleMs: 180 });
   }
 
   private updateSurvival(dt: number) {
@@ -6163,7 +8176,28 @@ export class FPSEngine {
     } else if (this.survivalWaveActive) {
       const aliveBots = [...this.combatants.values()].filter((c) => c.isBot && c.alive).length;
       this.survivalEnemiesLeft = aliveBots;
-      if (aliveBots === 0) {
+      this.tickSurvivalEncounters(dt);
+      const previousOperation=this.operation;
+      const previousStage=previousOperation?.stage,previousPulse=previousOperation?.pulse;
+      if(this.operation){
+        const operationActors=[
+          {id:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z] as Vec3,alive:this.alive&&!this.survivalDowned,kills:this.kills},
+          ...[...this.combatants.values()].filter(c=>!c.isBot&&!c.isSelf).map(c=>({id:c.id,pos:c.pos,alive:c.alive&&!c.downed,kills:c.kills})),
+        ];
+        this.operation=tickOperation(this.operation,this.map,operationActors,
+          [...this.combatants.values()].filter(c=>c.isBot).map(c=>({id:c.id,pos:c.pos,alive:c.alive,kills:c.kills})),dt);
+        if(!this.opts.online&&!previousOperation?.escortComplete&&this.operation.escortComplete&&
+          this.operation.escortPayload?.toLowerCase()==='juggernaut'&&this.operation.escortPos){
+          const yaw=this.operation.escortYaw??0,cart=this.operation.escortPos;
+          const dropPos=juggernautDropPoint(cart,yaw,this.map.cover,this.map.size)??juggernautDropPoint(cart,yaw+Math.PI/2,this.map.cover,this.map.size)??[...cart] as Vec3;
+          const landAt=Date.now()+JUGGERNAUT_DROP_MS,id=`operation_juggernaut_${this.operation.missionId}_${Math.floor(Date.now())}`;
+          this.addMechDrop(id,this.selfId,dropPos,landAt,landAt+25000,"",false);
+        }
+        this.applyOperationFeedback(operationFeedbackEvents(previousOperation!,this.operation));
+        if(this.operation.status!=="active"){this.survivalWaveActive=false;this.finalizeMatchLocal();return;}
+        if(this.operation.stage===previousStage&&this.operation.pulse!==previousPulse)this.startSurvivalWave(true);
+      }
+      if (this.operation ? this.operation.stage!==previousStage : aliveBots===0&&(!this.survivalObjective||this.survivalObjective.complete)) {
         // wave cleared — cleanup dead bots and start prep for next wave
         this.survivalWaveActive = false;
         for (const [id, c] of this.combatants) {
@@ -6178,7 +8212,7 @@ export class FPSEngine {
         }
         const bossCleared=survivalWaveMutators(this.survivalTier,this.survivalWave).boss;
         if(bossCleared)this.survivalRerolls++;
-        if(survivalUpgradeDue(this.survivalWave)||bossCleared){
+        if(!this.operation&&(survivalUpgradeDue(this.survivalWave)||bossCleared)){
           this.survivalPrepLeft=survivalPrepSeconds(this.survivalWave);
           this.survivalUpgradeOffer={wave:this.survivalWave,
             choices:generateSurvivalUpgradeChoices(this.survivalUpgradeRanks,Math.random,[],bossCleared),
@@ -6186,6 +8220,63 @@ export class FPSEngine {
         }else this.survivalPrepLeft=survivalPrepSeconds(this.survivalWave);
       }
     }
+  }
+
+  private updateSurvivalObjectiveMarkers(){
+    const o=this.survivalWaveActive?this.survivalObjective:undefined;
+    const key=o&&!o.complete?JSON.stringify([o.kind,o.sites,o.kind==="supplies"?!!o.carrierId:o.progress>=3]):"";
+    if(key===this.survivalObjectiveMarkerKey)return;
+    this.survivalObjectiveMarkerKey=key;
+    for(const marker of this.survivalObjectiveMarkers){
+      this.scene.remove(marker);
+      marker.traverse(node=>{
+        if(node instanceof THREE.Mesh)node.geometry.dispose();
+        if(node instanceof THREE.Mesh||node instanceof THREE.Sprite){
+          for(const m of Array.isArray(node.material)?node.material:[node.material]){
+            if("map" in m)(m.map as THREE.Texture|null)?.dispose();m.dispose();
+          }
+        }
+      });
+    }
+    this.survivalObjectiveMarkers=[];
+    if(!o||o.complete)return;
+    const site=survivalObjectiveSite(o),index=o.sites.indexOf(site);
+    const marker=new THREE.Group();marker.position.set(...site);
+    const ring=new THREE.Mesh(new THREE.RingGeometry(2.7,3,48),
+      new THREE.MeshBasicMaterial({color:0x22d3ee,side:THREE.DoubleSide,transparent:true,opacity:.8,depthWrite:false}));
+    ring.rotation.x=-Math.PI/2;ring.position.y=.08;marker.add(ring);
+    const beacon=new THREE.Mesh(new THREE.OctahedronGeometry(.4),new THREE.MeshBasicMaterial({color:0x22d3ee,depthTest:false}));
+    beacon.position.y=3;beacon.renderOrder=1000;marker.add(beacon);
+    const label=this.makeTextSprite((index===0?"A":"B")+" · "+(o.kind==="supplies"?(o.carrierId?"DELIVER":"SUPPLIES"):o.kind==="defend"?"DEFEND":"TERMINAL"),"blue");
+    label.position.y=3.8;label.material.depthTest=false;label.renderOrder=1001;marker.add(label);
+    this.scene.add(marker);this.survivalObjectiveMarkers.push(marker);
+  }
+
+  private tickSurvivalEncounters(dt:number){
+    const actors:SurvivalActor[]=[...this.combatants.values()].filter(c=>c.isBot).map(c=>({
+      id:c.id,pos:c.pos,alive:c.alive,health:c.health,maxHealth:c.survivalMaxHealth??MAX_HEALTH,
+      role:c.survivalRole,abilityLeft:c.survivalAbilityLeft}));
+    const visible=(a:Vec3,b:Vec3)=>this.hasLineOfSight([a[0],a[1]+1,a[2]],[b[0],b[1]+1,b[2]]);
+    const events=tickSurvivalSpecialists(actors,dt,visible);
+    for(const a of actors){const c=this.combatants.get(a.id);if(c)c.survivalAbilityLeft=a.abilityLeft;}
+    for(const e of events){
+      const owner=this.combatants.get(e.ownerId);if(!owner)continue;
+      const effect=this.combatants.get(e.targetId??e.ownerId);
+      if(effect)this.spawnEquipmentVisual([effect.pos[0],effect.pos[1]+1,effect.pos[2]],e.kind==="heal"?0x4ade80:e.kind==="pulse"?0xc084fc:0x38bdf8);
+      if(e.kind==="pulse")this.sound.play("equipment_taser",{volume:.2});
+      if(e.kind==="heal"){const target=this.combatants.get(e.targetId!);if(target)target.health=Math.min(target.survivalMaxHealth??MAX_HEALTH,target.health+(e.amount??0));}
+      if(e.kind==="sentry"){
+        const candidate=turretDeployPosition(owner.pos,owner.yaw,this.map.cover,this.map.size);
+        const pos:Vec3=[candidate[0],botGroundHeight(this.map.cover,candidate[0],candidate[2],candidate[1]),candidate[2]];
+        for(const [id,t] of this.bulletSpitters)if(t.ownerId===owner.id)this.removeBulletSpitter(id);
+        this.placeBulletSpitter("engineer_"+owner.id,owner.id,pos,owner.yaw,Date.now()+TURRET_LIFETIME_MS,true);
+      }
+      if(e.kind==="pulse"&&this.alive&&Math.hypot(this.pos.x-owner.pos[0],this.pos.y-owner.pos[1],this.pos.z-owner.pos[2])<=7&&visible(owner.pos,[this.pos.x,this.pos.y,this.pos.z]))
+        this.takeDamage(22*.65*survivalWaveDamageMul(this.survivalWave)*survivalWaveMutators(this.survivalTier,this.survivalWave).damageMul,owner.name,owner.team,false,owner.weaponId);
+    }
+    for(const [id,t] of this.bulletSpitters)if(this.combatants.get(t.ownerId)?.survivalRole==="engineer"&&!this.combatants.get(t.ownerId)?.alive)this.removeBulletSpitter(id);
+    tickSurvivalObjective(this.survivalObjective,[{id:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z],
+      alive:this.alive&&!this.survivalDowned,health:this.health,maxHealth:MAX_HEALTH}],actors,dt,visible);
   }
 
   private combatantAppearance(c:Combatant):string {
@@ -6334,6 +8425,11 @@ export class FPSEngine {
   // ---- Humanoid model builder ----
   // Articulated body: torso, head, arms (upper+lower), legs (upper+lower), weapon in hands.
   private addCombatantMesh(c: Combatant) {
+    // The local player is drawn by the first-person rig only. A second body for
+    // ourselves is the "impostor" bug: it stands at spawn wearing our name, our
+    // skin and our current weapon, never shoots, never dies and never appears on
+    // the scoreboard, because it has no simulation behind it at all.
+    if (c.isSelf || c.id === this.selfId) return;
     const skin = playerSkinById(c.playerSkinId);
     const isBoss = isSurvivalBoss(c.id, c.name, c.isBot);
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -6501,8 +8597,28 @@ export class FPSEngine {
     c.healthBar = bar;
     bar.visible = this.showHealthBars;
 
+    if(c.survivalRole){
+      const info=SURVIVAL_ROLE_INFO[c.survivalRole];
+      const badge=new THREE.Mesh(new THREE.OctahedronGeometry(.22),new THREE.MeshBasicMaterial({color:info.color}));
+      badge.position.set(0,2.8,0);root.add(badge);
+      if(c.survivalRole==="shield"){
+        const plate=new THREE.Mesh(new THREE.BoxGeometry(.82,.9,.16),new THREE.MeshStandardMaterial({color:info.color,metalness:.7,roughness:.4}));
+        plate.position.set(0,1.15,.32);root.add(plate);
+      }else if(c.survivalRole==="medic"){
+        for(const dims of [[.55,.14,.2],[.14,.55,.2]]){
+          const cross=new THREE.Mesh(new THREE.BoxGeometry(...dims as [number,number,number]),new THREE.MeshBasicMaterial({color:info.color}));
+          cross.position.set(0,1.5,.33);root.add(cross);
+        }
+      }else if(c.survivalRole==="engineer"){
+        const pack=new THREE.Mesh(new THREE.BoxGeometry(.7,.7,.4),new THREE.MeshStandardMaterial({color:info.color}));
+        pack.position.set(0,1.3,-.35);root.add(pack);
+      }else{
+        const warning=new THREE.Mesh(new THREE.RingGeometry(6.8,7,48),new THREE.MeshBasicMaterial({color:info.color,transparent:true,opacity:.8,side:THREE.DoubleSide,depthWrite:false}));
+        warning.visible=false;warning.name="survival_pulse_warning";warning.rotation.x=-Math.PI/2;warning.position.y=.1;root.add(warning);
+      }
+    }
     // ---- Team ring at feet (visible ground marker showing team color) ----
-    const ringColor = c.team === "red" ? 0xef4444 : c.team === "blue" ? 0x3b82f6 : 0x9ca3af;
+    const ringColor = teamIdentity(c.team)?.hex ?? "#9ca3af";
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.55, 0.7, 24),
       new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthTest: true })
@@ -6605,7 +8721,7 @@ export class FPSEngine {
       ctx.font="24px sans-serif";ctx.textAlign="left";ctx.fillText(plate.symbol,18,41);
     }
     ctx.fillStyle = plate?.id!=="standard" ? plate?.color??"#eeeeee" :
-      team === "red" ? "#ff6b6b" : team === "blue" ? "#6ba6ff" : "#dddddd";
+      teamIdentity(team)?.hex ?? "#dddddd";
     ctx.font = "bold 28px sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.lineWidth = 4;
@@ -6626,15 +8742,22 @@ export class FPSEngine {
       window.location,
       this.opts.socketPort,
     );
-    this.socket = ioClient(socketUrl, {
+    this.socket = this.opts.roomConnect ? acquireRoomSocket() : ioClient(socketUrl, {
       path: socketPath,
       transports: ["polling", "websocket"],
+      withCredentials: true,
       reconnection: true, reconnectionAttempts: 8, reconnectionDelay: 1000, timeout: 10000,
     });
-    if (typeof window !== "undefined") (window as any).__socket = this.socket;
-    this.socket.on("connect", () => {
+    if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
+      (window as any).__socket = this.socket;
+    }
+    const listen = (event: string, listener: (...args: any[]) => void) => {
+      this.socket.on(event, listener);
+      this.socketCleanup.push(() => this.socket?.off(event, listener));
+    };
+    const join = () => {
       this.movementSendBudget.reset();
-      const rc = this.opts.roomConnect;
+      const rc = this.opts.roomConnect ? useGame.getState().roomConnect ?? this.opts.roomConnect : undefined;
       if (rc?.kind === "create" && rc.config) {
         console.log("[FPS] socket connected, sending createRoom");
         this.socket.emit("message", {
@@ -6649,15 +8772,13 @@ export class FPSEngine {
           team: rc.team ?? "auto",
         } as any);
       } else {
-        console.log("[FPS] socket connected, sending joinMatch");
-        this.socket.emit("message", {
-          t: "joinMatch", playerKey: this.opts.playerKey, name: this.opts.playerName,
-          mode: this.opts.mode, botCount: this.opts.botCount, loadout: this.opts.loadout,
-          mapId: this.opts.mapId,
-        } as any);
+        this.socket.disconnect();
+        this.opts.onRoomError?.("Select or create a room before connecting.");
+        return;
       }
       this.lastPingAt = performance.now();
-    });
+    };
+    listen("connect", join);
     // Round 20a: Suppress noisy connect_error logs. The socket.io client retries
     // up to N times (1s apart), and each retry fires connect_error. Logging
     // every retry as console.error is noisy and looks like a crash. Instead:
@@ -6666,40 +8787,43 @@ export class FPSEngine {
     // - If all retries fail, the caller (GameCanvas) will show a toast and
     //   offer offline play.
     let connectErrorLogged = false;
-    this.socket.on("connect_error", (e: any) => {
+    listen("connect_error", (e: any) => {
       if (!connectErrorLogged) {
         connectErrorLogged = true;
         console.warn("[FPS] socket connect_error:", e.message || e, "— multiplayer may be unavailable. Offline play still works.");
       }
     });
-    this.socket.on("reconnect_failed", () => {
+    listen("reconnect_failed", () => {
       console.warn("[FPS] socket reconnect failed — multiplayer unavailable. Use offline play instead.");
       this.opts.onSocketError?.();
     });
-    this.socket.on("disconnect", (r: string) => {
+    listen("disconnect", (r: string) => {
       console.log("[FPS] socket disconnected:", r);
       if (this.turretDeployPending) {
         this.turretDeployPending = false;
         this.turretDeployFailedAt = performance.now();
       }
     });
-    this.socket.on("message", (msg: S2C) => this.onServerMessage(msg));
-    setInterval(() => {
+    listen("message", (msg: S2C) => this.onServerMessage(msg));
+    const pingTimer = setInterval(() => {
       if (this.socket?.connected) {
         this.lastPingAt = performance.now();
         this.socket.emit("ping", Date.now());
       }
     }, 2000);
-    this.socket.on("pong", (t: number) => {
+    listen("pong", (t: number) => {
       this.ping = Math.round(performance.now() - this.lastPingAt);
       void t;
     });
+    this.socketCleanup.push(() => clearInterval(pingTimer));
+    if (this.socket.connected) join();
   }
 
   private onServerMessage(msg: S2C) {
     switch (msg.t) {
-      case "joined":
+      case "joined": {
         this.selfId = msg.selfId;
+        this.reclaimSelfCombatants();
         this.scoreLimit = msg.config.scoreLimit;
         this.configuredTimeLimitSec = msg.config.timeLimit;
         this.denialScoreEnabled = msg.config.denialScoreEnabled === true;
@@ -6726,6 +8850,7 @@ export class FPSEngine {
           this.cameraFeetY=assignedSpawn[1];
         }
         break;
+      }
       case "clusterVolley":
         this.addClusterVolley({...msg.volley,launchedAt:gravityClientTime(msg.volley.launchedAt,msg.serverNow,Date.now())},false);
         break;
@@ -6734,7 +8859,12 @@ export class FPSEngine {
         // The next authoritative snapshot refreshes the same expiry.
         this.onlineBurning.set(msg.victimId,Date.now()+Math.max(0,msg.durationMs));
         break;
-      case "snapshot":
+      case "snapshot": {
+        if(msg.droppedWeapons){
+          const live=new Set(msg.droppedWeapons.map(d=>d.id));
+          for(const drop of msg.droppedWeapons)this.addDroppedWeapon(drop.id,drop.weaponId,drop.pos,drop.loadout,drop.expiresAt);
+          for(const id of this.droppedWeaponMeshes.keys())if(!live.has(id))this.removeDroppedWeapon(id);
+        }
         if(msg.deployedCovers)this.reconcileDeployCovers(msg.deployedCovers);
         for(const volley of msg.clusterVolleys??[])this.addClusterVolley({...volley,launchedAt:msg.serverNow?gravityClientTime(volley.launchedAt,msg.serverNow,Date.now()):volley.launchedAt},false);
         // Authoritative poison status is sent to everyone, not just the
@@ -6834,7 +8964,7 @@ export class FPSEngine {
           for(const mine of msg.stormMines)
             this.addStormMine(mine.id,mine.pos,msg.serverNow
               ? gravityClientTime(mine.expiresAt,msg.serverNow,Date.now())
-              : mine.expiresAt,false,"","");
+              : mine.expiresAt,false,mine.ownerId??"",mine.ownerTeam??"");
           for(const [id,mine] of this.stormMines)
             if(!mine.offline&&!active.has(id))this.removeStormMine(id);
         }
@@ -6864,6 +8994,48 @@ export class FPSEngine {
           }
         }
         this.teamScores = msg.teamScores;
+        // The server now owns objective scoring in Hardpoint: its snapshot
+        // `scores` carry time-on-point seconds for everyone, so mirror them onto
+        // the local combatants and keep the standings honest.
+        if(this.opts.mode==="hardpoint"&&msg.scores){
+          for(const [id,value] of Object.entries(msg.scores)){
+            if(id===this.selfId){this.objectiveScoreSeconds=value;continue;}
+            const c=this.combatants.get(id);
+            if(c&&!c.isBot)c.score=value;
+          }
+        }
+        if(msg.hardpoint){
+          const previous=this.hardpointState,next=msg.hardpoint;
+          if(previous&&previous.owner!==next.owner){
+            this.sound.play("objective_assigned",{volume:0.72,throttleMs:700});
+          }
+          if(previous?.phase==="active"&&next.phase==="transition"){
+            this.sound.play("countdown_tick",{volume:0.8,throttleMs:700});
+          }
+          if(previous?.phase==="transition"&&next.phase==="active"&&previous.activeIndex!==next.activeIndex){
+            this.sound.play("objective_complete",{volume:0.62,throttleMs:1000});
+          }
+          this.hardpointState=next;
+        }else this.hardpointState=undefined;
+        this.updateHardpointZoneMarkers();
+        const previousSearchDestroy=this.searchDestroyState;
+        this.searchDestroyState=msg.searchDestroy;
+        // Detonation is a cosmetic event only: the server remains authoritative
+        // for round scoring, but every client sees/hears the blast at the planted
+        // bomb's final position when the round transitions out of "planted".
+        if(this.opts.mode==="searchdestroy"&&previousSearchDestroy?.phase==="planted"&&
+          msg.searchDestroy?.phase==="round_end"&&msg.searchDestroy.lastRoundReason==="detonation"){
+          this.spawnExplosion(new THREE.Vector3(...msg.searchDestroy.bomb.pos),undefined,12);
+          this.sound.play("equipment_mine_detonate",{volume:0.92});
+        }
+        if(this.opts.mode==="searchdestroy"&&msg.searchDestroy?.phase==="planted"&&msg.searchDestroy.bomb.detonatesAt!==null){
+          const seconds=Math.max(0,Math.ceil((msg.searchDestroy.bomb.detonatesAt-Date.now())/1000));
+          if(seconds>0&&seconds<=10&&seconds!==this.lastSearchDestroyBombTickSecond){
+            this.lastSearchDestroyBombTickSecond=seconds;
+            this.sound.play("countdown_tick",{volume:Math.min(1,.78+(10-seconds)*.022)});
+          }
+        }else this.lastSearchDestroyBombTickSecond=-1;
+        if(msg.frontierAmmoRemaining)this.frontierAmmoRemaining=msg.frontierAmmoRemaining[this.selfId];
         this.trackScoreDeficit();
         if(this.opts.mode==="ctf")this.ctfCaptures=msg.scores[this.selfId]??this.ctfCaptures;
         if(reactorObjective(this.map)){
@@ -6911,13 +9083,20 @@ export class FPSEngine {
         // or older server must not repeatedly reset the running elapsed clock.
         if (typeof msg.elapsedSeconds === "number" && Number.isFinite(msg.elapsedSeconds))
           this.elapsedSeconds = Math.max(this.elapsedSeconds, msg.elapsedSeconds);
+        if(msg.operation){
+          const previousOperation=this.operation;
+          this.operation=msg.operation;
+          if(previousOperation)this.applyOperationFeedback(operationFeedbackEvents(previousOperation,msg.operation));
+        }
         // Survival: sync wave/reinforcement state from the server.
         if (this.opts.mode === "survival") {
           const serverWave = (msg as any).wave ?? this.survivalWave;
           // Round 18-b: detect wave change to trigger the wave banner.
           if (serverWave > this.survivalWave) {
             this.survivalWaveBannerAt = performance.now();
+            if (this.operation && this.survivalWave === 0) this.announceOperationObjective();
           }
+          this.survivalObjective=msg.survivalObjective;
           this.survivalWave = serverWave;
           this.survivalEnemiesLeft = (msg as any).enemiesLeft ?? this.survivalEnemiesLeft;
           this.survivalReinforcements = (msg as any).reinforcements ?? this.survivalReinforcements;
@@ -6946,22 +9125,25 @@ export class FPSEngine {
         // or if the matchStarted broadcast was missed). This keeps all clients
         // on the same per-match progression.
         if (this.opts.mode === "gungame") {
+          const kitFromSnapshot = (msg as any).gungameAttachments as GunGameAttachmentKits | undefined;
+          if (kitFromSnapshot && Object.keys(kitFromSnapshot).length) this.gungameAttachments = kitFromSnapshot;
           const serverGw = (msg as any).gungameWeapons as string[] | undefined;
           if (serverGw && serverGw.length > 0) {
             // Only adopt if our list differs (avoids resetting mid-match).
             if (this.gungameWeapons.length !== serverGw.length || this.gungameWeapons.some((id, i) => id !== serverGw[i])) {
               this.gungameWeapons = serverGw;
               if (this.gungameIndex === 0 && this.weaponId !== serverGw[0]) {
-                this.weaponId = serverGw[0];
-                const w = weaponById(this.weaponId);
-                this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-                this.sightDef = sightDefForType(this.eff.sightType);
-                this.ammoInMag = this.eff.magSize;
+                const tierId = serverGw[0];
+                this.equipWeapon(equippedWeapon({
+                  id: tierId, attachments: this.gungameAttachments[tierId] ?? NO_ATTACHMENTS, slot: "primary",
+                  ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
+                }));
               }
             }
           }
         }
         break;
+      }
       case "shieldBashPush":
         if(msg.victimId===this.selfId && this.alive){
           // The authoritative server collision-checked the shove. Apply it to
@@ -7031,7 +9213,7 @@ export class FPSEngine {
             // event itself eliminates any race and guarantees per-weapon skin
             // challenges (Breacher, Longshot, etc.) progress on the weapon
             // actually used for the kill.
-            if (msg.weaponId !== "perk_explonando") this.recordPerWeaponKill(msg.weaponId, !!msg.headshot, this.combatants.get(msg.victimId));
+            if (msg.weaponId !== "equipment_frag") this.recordPerWeaponKill(msg.weaponId, !!msg.headshot, this.combatants.get(msg.victimId));
             // Kill confirmation SFX (headshot chime is brighter).
             if (msg.headshot) this.sound.play("headshot", { volume: 0.8 });
             this.sound.play("kill", { volume: 0.6 });
@@ -7057,7 +9239,8 @@ export class FPSEngine {
             // and alive=true), so this is a client-side estimate that makes
             // the countdown visible during the wait.
             const respawnDelay = this.opts.mode === "survival" ? SURVIVAL_RESPAWN_MS : RESPAWN_DELAY_MS;
-            this.respawnAt = this.opts.mode === "survival" ? 0 : performance.now() + respawnDelay;
+            this.respawnAt = this.opts.mode === "survival" || this.opts.mode === "searchdestroy"
+              ? 0 : performance.now() + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? respawnDelay);
             this.sound.play("death", { volume: 0.8 });
           }
           // Trigger the death-fall animation on the victim's combatant (if it's
@@ -7098,20 +9281,22 @@ export class FPSEngine {
         break;
       case "loadoutQueued":
         this.pendingLoadout = msg.loadout;
+        if(msg.applyImmediately)this.equipQueuedLoadout();
         break;
       case "respawn":
         if (msg.playerId === this.selfId) {
           this.equipQueuedLoadout();
           this.pos.set(msg.pos[0], msg.pos[1], msg.pos[2]);
-          this.health = msg.health; this.alive = true; this.respawnAt = 0; this.lastDeath=undefined;
+          this.health = msg.health; this.alive = true; this.respawnAt = 0; this.respawnReady = false; this.lastDeath=undefined;
           this.mechActive=null;this.mechRightDown=false;
           this.lastPlayerRespawnAt = performance.now();
           // Wonder charges persist without a refill. New queued kits start empty.
           this.refillAmmoOnRespawn(); this.reloading = false; this.equipmentAction = null;
+    this.magazineKillsByWeapon.clear();
           this.heatStates.clear(); this.boltCharges = 0; this.poisonByVictim.clear();
           this.equipmentCharges = equipmentById(this.opts.loadout.equipmentId).charges;
     this.equipmentNextRechargeAt=0;
-          this.equipmentAdsBlockedUntil=0;this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;
+          this.equipmentAdsBlockedUntil=0;this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;this.specialFireMode=false;this.specialAmmoRemaining.clear();this.localSuppressionUntil=0;this.offlineSuppressionProgress.clear();this.botSuppressionUntil.clear();
           this.lastServerHealth = MAX_HEALTH;
         }
         break;
@@ -7172,7 +9357,7 @@ export class FPSEngine {
       case "mechShotFx":
         if(msg.attackerId!==this.selfId){
           if(msg.mode==="swarm")this.spawnRocketProjectile(msg.origin,msg.dir,"default",0,false,"launcher_swarm");
-          else this.spawnTracer(msg.origin,msg.dir,"default",0,msg.mode==="minigun"?70:17);
+          else this.spawnTracer(msg.origin,msg.dir,"default",0,msg.mode==="minigun"?70:17,undefined,msg.mode==="minigun"?"lmg_hv":"shotgun_combat");
           this.playEnemyFireSound(msg.origin,msg.mode==="swarm"?"launcher_swarm":msg.mode==="minigun"?"lmg_hv":"shotgun_combat",false);
         }
         break;
@@ -7186,7 +9371,7 @@ export class FPSEngine {
         const d=this.harbingerDrones.get(msg.id);
         if(d){
           const dir=this.normalize([msg.target[0]-d.pos[0],msg.target[1]-d.pos[1],msg.target[2]-d.pos[2]]);
-          this.spawnTracer(d.pos,dir,"default",0,Math.hypot(msg.target[0]-d.pos[0],msg.target[1]-d.pos[1],msg.target[2]-d.pos[2]));
+          this.spawnTracer(d.pos,dir,"default",0,Math.hypot(msg.target[0]-d.pos[0],msg.target[1]-d.pos[1],msg.target[2]-d.pos[2]),undefined,"wonder_harbinger");
           this.playEnemyFireSound(d.pos,"wonder_harbinger",false);
         }
         break;
@@ -7226,7 +9411,7 @@ export class FPSEngine {
           const targetYaw = Math.atan2(delta[0], delta[2]);
           turret.yawPivot.rotation.y = Math.atan2(Math.sin(targetYaw - turret.yaw), Math.cos(targetYaw - turret.yaw));
           turret.barrelPivot.rotation.x = -Math.atan2(delta[1],Math.hypot(delta[0],delta[2]));
-          this.spawnTracer(origin,[delta[0]/len,delta[1]/len,delta[2]/len], "default");
+          this.spawnTracer(origin,[delta[0]/len,delta[1]/len,delta[2]/len], "default",0,len,undefined,"wonder_turret");
           // Network turrets emit turretFired rather than ordinary shotFx.
           this.playEnemyFireSound(origin, "wonder_turret", false);
         }
@@ -7242,6 +9427,12 @@ export class FPSEngine {
           this.survivalRerolls=msg.offer.rerollsRemaining;
         }
         break;
+      case "survivalAbility": {
+        const c=this.combatants.get(msg.targetId??msg.ownerId);
+        if(c)this.spawnEquipmentVisual([c.pos[0],c.pos[1]+1,c.pos[2]],msg.kind==="heal"?0x4ade80:msg.kind==="pulse"?0xc084fc:0x38bdf8);
+        if(msg.kind==="pulse")this.sound.play("equipment_taser",{volume:.2});
+        break;
+      }
       case "survivalUpgradeChosen":
         if(this.opts.mode==="survival"){
           this.survivalUpgradeRanks=msg.ranks;
@@ -7254,13 +9445,17 @@ export class FPSEngine {
           this.saveAmmoToSlot(this.currentSlot);
           this.survivalDowned = true;
           this.survivalDownedUntil=msg.selfReviveUntil??0;
-          this.alive = true; this.health = 1; this.respawnAt = 0;
+          this.alive = true; this.health = 1; this.respawnAt = 0; this.respawnReady = false;
           this.sprinting = false; this.reloading = false;
+          this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
           // Downed status disallows the normal swap action, so activate the
           // sidearm slot directly without sending a rejected swap packet.
-          this.currentSlot = "secondary"; this.weaponId = this.secondaryWeaponId;
-          this.eff = this.secondaryEff; this.sightDef = this.secondarySight;
-          this.ammoInMag = this.secondaryAmmoInMag; this.buildViewmodel();
+          this.currentSlot = "secondary";
+          this.equipWeapon(equippedWeapon({
+            id: this.secondaryWeaponId, attachments: attachmentMap(this.opts.loadout.secondaryAttachments),
+            slot: "secondary", ammoInMag: this.secondaryAmmoInMag,
+          }));
+          this.buildViewmodel();
         }
         break;
       case "survivalReviveExpired":
@@ -7277,9 +9472,14 @@ export class FPSEngine {
           this.survivalDownedUntil=0;
           this.lastPlayerRespawnAt = performance.now();
           this.pos.set(...msg.pos); this.vel.set(0,0,0);
-          this.alive = true; this.health = msg.health; this.respawnAt = 0; this.lastDeath = undefined;
-          this.currentSlot = "primary"; this.weaponId = this.primaryWeaponId;
-          this.eff = this.primaryEff; this.sightDef = this.primarySight;
+          this.alive = true; this.health = msg.health; this.respawnAt = 0; this.respawnReady = false; this.lastDeath = undefined;
+          this.sprinting = false; this.reloading = false;
+          this.burstShotsLeft = 0; this.fanHammerBurstActive = false; this.burstNextAt = 0; this.burstEndsAt = 0;
+          this.currentSlot = "primary";
+          this.equipWeapon(equippedWeapon({
+            id: this.primaryWeaponId, attachments: attachmentMap(this.opts.loadout.attachments),
+            slot: "primary", ammoInMag: this.primaryAmmoInMag,
+          }));
           // Survival wave recovery is also a fresh deployment with full ammo.
           this.refillAmmoOnRespawn(); this.buildViewmodel();
           this.equipmentAdsBlockedUntil=0;this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;
@@ -7294,6 +9494,50 @@ export class FPSEngine {
         break;
       case "scavengerDrop":
         if (this.activePerkId === "scavenger") this.spawnScavengerPickup(msg.id, msg.pos, msg.expiresAt);
+        break;
+      case "weaponPickup":
+        this.removeDroppedWeapon(msg.id);
+        if(msg.playerId===this.selfId){
+          if(msg.loadout){
+            this.pendingLoadout=msg.loadout;
+            this.equipQueuedLoadout();
+            this.frontierAmmoRemaining=msg.ammoRemaining;
+            this.sound.play("swap",{volume:.65});
+            break;
+          }
+          const receivedAttachments=msg.attachments??{};
+          const attachments={sight:receivedAttachments.sight??null,barrel:receivedAttachments.barrel??null,
+            grip:receivedAttachments.grip??null,magazine:receivedAttachments.magazine??null};
+          const weapon=weaponById(msg.weaponId);
+          const effective=computeEffectiveStats(weapon,attachments);
+          if(msg.slot==="primary"){
+            this.primaryWeaponId=msg.weaponId;this.opts.loadout.weaponId=msg.weaponId;
+            this.opts.loadout.weaponSkinId=msg.skinId;this.opts.loadout.attachments=attachments;
+            this.primaryEff=effective;this.primarySight=sightDefForType(effective.sightType);
+            this.primaryAmmoInMag=Math.min(effective.magSize,msg.ammoRemaining);
+          }else{
+            this.secondaryWeaponId=msg.weaponId;this.opts.loadout.secondaryWeaponId=msg.weaponId;
+            this.opts.loadout.secondaryWeaponSkinId=msg.skinId;this.opts.loadout.secondaryAttachments=attachments;
+            this.secondaryEff=effective;this.secondarySight=sightDefForType(effective.sightType);
+            this.secondaryAmmoInMag=Math.min(effective.magSize,msg.ammoRemaining);
+          }
+          if(this.currentSlot===msg.slot){
+            this.equipWeapon(equippedWeapon({
+              id: msg.weaponId, attachments, slot: msg.slot === "secondary" ? "secondary" : "primary",
+              ammoInMag: Math.min(effective.magSize, msg.ammoRemaining),
+            }));
+            this.startWeaponSwapVisual(0);
+          }
+          if(usesBoltCharges(msg.weaponId)){
+            // A picked-up crossbow is a fresh chamber, even when it replaces
+            // another crossbow: discard stale cocking state.
+            this.boltCharges=0;
+            if(this.currentSlot===msg.slot){this.reloading=false;this.reloadEndsAt=0;this.reloadStartedAt=0;}
+          }
+          // Frontier reserve is a player-level pool, including pickups for the inactive slot.
+          this.frontierAmmoRemaining=msg.ammoRemaining;
+          this.sound.play("swap",{volume:.65});
+        }
         break;
       case "scavengerRemove":
         this.removeScavengerPickup(msg.id);
@@ -7330,6 +9574,28 @@ export class FPSEngine {
       case "deployedCoverRemoved":
         this.removeDeployCover(msg.id);
         break;
+      case "suppressionStatus":
+        this.localSuppressionUntil=Math.max(this.localSuppressionUntil,performance.now()+msg.durationMs);
+        break;
+      case "specialAmmo":
+        this.specialAmmoRemaining.set(this.specialAmmoKey(msg.weaponId,msg.attachmentId),msg.remaining);
+        break;
+      case "smokeFx":
+        this.addSpecialSmoke(msg.id,msg.pos,msg.radius,performance.now()+Math.max(0,msg.expiresAt-Date.now()));
+        break;
+      case "specialDetonationFx":
+        this.spawnExplosion(new THREE.Vector3(...msg.pos),undefined,msg.radius);
+        break;
+      case "bayonetChargeFx":
+        if(msg.playerId===this.selfId){
+          if(msg.to)this.pos.set(...msg.to);
+          if(msg.phase==="end"||msg.phase==="hit")this.finishBayonetCharge(msg.phase==="hit"?"hit":"exhausted",false);
+        }else{
+          const target=this.combatants.get(msg.playerId);
+          if(target&&msg.phase==="start"){target.pos=[...msg.from];this.actorIndex?.update(target);}
+          if(target&&(msg.phase==="end"||msg.phase==="hit")&&msg.to){target.pos=[...msg.to];this.actorIndex?.update(target);}
+        }
+        break;
       case "equipmentStatus":
         if(msg.effect==="cryo"){
           // Whiteout slows locomotion and adds frost, but does not stun
@@ -7346,9 +9612,24 @@ export class FPSEngine {
         }
         break;
       case "equipmentStatusFx":
-        this.spawnTacticalStatusVisual(msg.victimId,msg.effect==="taser"?"stun":"flash",msg.durationMs);
+        // Our own lamp report: the emitter went off, show the cooldown locally.
+        if(msg.effect==="flashEmitter"){this.localSpecialFlashAt=performance.now();break;}
+        this.spawnTacticalStatusVisual(msg.victimId,
+          msg.effect==="taser"||msg.effect==="stun"?"stun":"flash",msg.durationMs);
         break;
       case "equipmentFx": {
+        if(msg.equipmentId==="stim"){
+          if(msg.ownerId===this.selfId){
+            this.health=Math.min(MAX_HEALTH,this.health+STIM_HEAL_AMOUNT);
+            this.equipmentFlashUntil=0;
+            this.equipmentFlashAudioUntil=0;
+            this.equipmentAdsBlockedUntil=0;
+            this.stimBoostUntil=Math.max(this.stimBoostUntil,performance.now()+STIM_BOOST_MS);
+          }
+          this.playEquipmentCue("stim","deploy",msg.position);
+          this.spawnEquipmentVisual(msg.position,0x4ade80);
+          break;
+        }
         if(msg.mineState==="placed" && msg.mineId){
           const existing=this.remoteEquipmentMines.get(msg.mineId);
           if(existing)this.removeMineMarker(existing);
@@ -7388,7 +9669,7 @@ export class FPSEngine {
         this.spawnWonderBeam(msg.from, msg.to, msg.kind);
         break;
       case "stormMinePlaced":
-        this.addStormMine(msg.id,msg.pos,msg.expiresAt,false,"","");
+        this.addStormMine(msg.id,msg.pos,msg.expiresAt,false,msg.ownerId??"",msg.ownerTeam??"");
         break;
       case "stormMineRemoved":
         this.removeStormMine(msg.id);
@@ -7417,6 +9698,14 @@ export class FPSEngine {
         this.displayBallisticImpact(msg.impact);
         break;
       case "shotFx":
+        // An accepted shot always echoes back to the shooter, so the echo is the
+        // only trustworthy proof that a launcher round was actually resolved.
+        if (this.launcherShotWatch && !this.launcherShotWatch.confirmed &&
+            msg.attackerId === this.selfId && msg.weaponId === this.launcherShotWatch.weaponId) {
+          this.launcherShotWatch.confirmed = true;
+        }
+        if(msg.specialAttachmentId&&msg.specialImpact)
+          this.spawnSpecialGrenadeFlight(msg.origin,msg.specialImpact,msg.weaponId,msg.specialAttachmentId,false,msg.specialFlightMs);
         if (msg.attackerId !== this.selfId) {
           // Every shotFx originates from a server-accepted shot. Use it as a
           // redundant radar reveal source because some targeted radarPing
@@ -7431,38 +9720,50 @@ export class FPSEngine {
               expiresAt: radarExpiresAt(Date.now(), this.activePerkId),
             });
           }
-          // Rocket launchers spawn a projectile + explosion instead of a tracer.
-          if(isThrowingKnife(msg.weaponId)){
+          if(msg.specialAttachmentId&&msg.specialImpact){ /* alternate projectile handled above */ }
+          else if(isThrowingKnife(msg.weaponId)){
              this.spawnThrowingKnifeProjectile(msg.origin,msg.dir);
            } else if(msg.weaponId===CLUSTER_ID){
             // The server-authored volley owns every shell and bomblet visual.
           } else if (!!weaponById(msg.weaponId).explosive || ["singularity","corrosion"].includes(weaponById(msg.weaponId).wonder?.kind ?? "")) {
             // Other players' rockets: visual only (server applies damage). damage=0, applyLocalSplash=false.
             this.spawnRocketProjectile(msg.origin, msg.dir, msg.skinId, 0, false, msg.weaponId);
+          } else if (["turret", "chrono", "decoy", "mech", "drone", "seismic", "cryo", "ricochet", "smart", "sludge"].includes(weaponById(msg.weaponId).wonder?.kind ?? "")) {
+            // Dedicated world/beam events own these effects; no phantom bullets.
           } else if (msg.weaponId==="wonder_stormweaver") {
             // Server broadcasts the seven pellet paths and their chain arcs.
           } else if (msg.weaponId==="wonder_hellfire") {
             this.spawnFlameSpray(msg.origin,msg.dir);
           } else {
             const shotStats=weaponById(msg.weaponId).stats;
-            this.spawnTracer(msg.origin,msg.dir,msg.skinId,msg.coverPower??shotStats.coverPenetration??0,shotStats.range,msg.traceStop);
+            this.spawnTracer(msg.origin,msg.dir,msg.skinId,msg.coverPower??shotStats.coverPenetration??0,shotStats.range,msg.traceStop,msg.weaponId);
           }
           // Trigger recoil animation on the firing combatant
           const shooter = this.combatants.get(msg.attackerId);
           if (shooter) shooter.lastFireRecoil = performance.now();
           // Enemy fire sound: distance-attenuated + muffled if suppressed.
-          if(!isThrowingKnife(msg.weaponId))this.playEnemyFireSound(msg.origin, msg.weaponId, !!msg.suppressed);
+          if(!isThrowingKnife(msg.weaponId))this.playEnemyFireSound(msg.origin, msg.specialAttachmentId?"launcher_rocket":msg.weaponId, !!msg.suppressed);
         } else {
           // Self-fired shots were already given immediate audio/muzzle flash.
-          // Draw only their authoritative trajectory; do not replay the sound.
+          // Special launcher trajectories were created from the authoritative impact above.
+          if(msg.specialAttachmentId&&msg.specialImpact){ /* special projectile handled above */ }
+          else {
           const confirmed = weaponById(msg.weaponId);
+          // The launcher's own projectile was already spawned optimistically
+          // when the trigger was pulled (it has to be: the echo is not the only
+          // source of the visual). Spawning again here drew a SECOND rocket for
+          // every shot — two warheads, one explosion, which is what made the
+          // launcher look like it "hit but did nothing" in Gun Game. One shot
+          // now draws exactly one rocket in both modes.
           if (!!confirmed.explosive || ["singularity", "corrosion"].includes(confirmed.wonder?.kind ?? "")) {
-            this.spawnRocketProjectile(msg.origin, msg.dir, msg.skinId, 0, false, msg.weaponId);
+            // Self echo: visuals are owned by the local spawn; damage is the
+            // server's. Nothing to do.
           } else if(confirmed.category !== "melee" &&
             !["cluster", "flame", "storm", "sludge", "seismic", "cryo", "ricochet",
               "smart", "decoy", "turret", "mech", "chrono", "drone"].includes(confirmed.wonder?.kind ?? "")) {
             this.spawnTracer(msg.origin,msg.dir,msg.skinId,
-              msg.coverPower??confirmed.stats.coverPenetration??0,confirmed.stats.range,msg.traceStop);
+              msg.coverPower??confirmed.stats.coverPenetration??0,confirmed.stats.range,msg.traceStop,msg.weaponId);
+          }
           }
         }
         break;
@@ -7483,6 +9784,22 @@ export class FPSEngine {
         if(msg.playerId===this.selfId)this.grantOrbitalReaper(msg.active);
         // No Reaper claim pop-ups.
         break;
+      case "modeEvent":
+        if(this.opts.mode==="searchdestroy"){
+          if(msg.event.type==="planted"){
+            // Shared non-directional cue; it does not announce the site.
+            this.sound.play("countdown_tick",{volume:.9});
+            if(msg.event.playerId===this.selfId)this.searchDestroyPlants++;
+          }else if(msg.event.type==="defused"&&msg.event.playerId===this.selfId)this.searchDestroyDefuses++;
+          else if(msg.event.type==="round_won"){
+            this.searchDestroyRoundNotice={
+              text:msg.event.winner===this.opts.team?"ROUND WON":"ROUND LOST",
+              at:Date.now(),
+            };
+            this.searchDestroyRoundFinaleStartedAt=performance.now();
+          }
+        }
+        break;
       case "ctfEvent":
         if (this.opts.mode === "ctf") {
           if (msg.action === "capture" && msg.playerId === this.selfId) this.ctfCaptures++;
@@ -7491,16 +9808,20 @@ export class FPSEngine {
         }
         break;
       case "matchEnd":
-        this.finalizeMatch(msg.standings, msg.winnerTeam, msg.teamScores);
+        this.finalizeMatch(msg.standings, msg.winnerTeam, msg.teamScores, msg.modeStats, msg.onlineMatchToken);
         break;
       case "chat":
         break;
       case "error":
         console.warn("[server error]", msg.message);
         break;
-      case "roomJoined":
+      case "roomJoined": {
+        if (msg.config.timeOfDay) this.applyTimeOfDay(msg.config.timeOfDay);
+        this.operation=operationById(msg.config.operationId) ? createOperationState(msg.config.operationId!) : undefined;
+        this.ctfResetDurationMs = ctfResetMs(msg.config.ctfFlagResetMs);
         // Same semantics as "joined" but for the room-lobby flow.
         this.selfId = msg.selfId;
+        this.reclaimSelfCombatants();
         this.scoreLimit = msg.config.scoreLimit;
         this.configuredTimeLimitSec = msg.config.timeLimit;
         this.denialScoreEnabled = msg.config.denialScoreEnabled === true;
@@ -7530,6 +9851,7 @@ export class FPSEngine {
         this.emitLobbyState();
         console.log("[FPS] roomJoined:", msg.roomName, "team:", msg.team, "state:", msg.state, "host:", msg.isHost);
         break;
+      }
       case "lobbySnapshot":
         // Lobby roster update (join/leave). Refresh the overlay's player list.
         this.lobbyPlayers = msg.players;
@@ -7539,7 +9861,9 @@ export class FPSEngine {
         this.lobbyIsHost = msg.hostSocketId === this.selfId;
         this.emitLobbyState();
         break;
-      case "matchStarted":
+      case "matchStarted": {
+        // A queued kit also applies when a fresh round starts before the player dies.
+        if(this.pendingLoadout)this.equipQueuedLoadout();
         // Server transitioned the room from lobby → playing. Hide the lobby
         // overlay and reset the match clock so the timer/score display starts fresh.
         this.lobbyActive = false;
@@ -7596,6 +9920,7 @@ export class FPSEngine {
         // instance per match (field defaults are 0) but the explicit reset is
         // harmless and keeps the two paths symmetric.
         this.multikillsCount = 0;
+        this.searchDestroyPlants=0;this.searchDestroyDefuses=0;
         this.currentNoDeathStreak = 0;
         this.maxNoDeathStreak = 0;
         this.defenseKills = 0;
@@ -7615,13 +9940,14 @@ export class FPSEngine {
           this.gungameWeapons = (serverWeapons && serverWeapons.length > 0)
             ? serverWeapons
             : this.resolveGungameWeaponsLocal();
+          // Pure offline matches resolve the very same kit locally so a local
+          // Gun Game behaves like an online one.
+          const kitFromServer = (msg as any).gungameAttachments as GunGameAttachmentKits | undefined;
+          this.gungameAttachments = (kitFromServer && Object.keys(kitFromServer).length)
+            ? kitFromServer
+            : this.resolveGungameAttachmentsLocal(this.gungameWeapons);
           this.gungameIndex = 0;
-          this.weaponId = this.gungameWeapons[0];
-          const w = weaponById(this.weaponId);
-          this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-          this.sightDef = sightDefForType(this.eff.sightType);
-          if(isThrowingKnife(this.weaponId))this.throwingKnifeState=fullThrowingKnives();
-          this.ammoInMag = isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:this.eff.magSize;
+          this.equipGungameTier(0);
           // Round 20: Rebuild the viewmodel so it shows the correct first-tier
           // weapon. The constructor built it from the initial weaponId, but
           // the server's gungame weapon list may differ from the local resolution.
@@ -7630,6 +9956,7 @@ export class FPSEngine {
         }
         this.emitLobbyState();
         break;
+      }
       case "roomError":
         console.warn("[room error]", msg.message);
         this.opts.onRoomError?.(msg.message);
@@ -7649,14 +9976,18 @@ export class FPSEngine {
         // via the snapshot (their `weaponId` field).
         if (msg.playerId === this.selfId) {
           this.gungameIndex = msg.weaponIndex;
-          this.weaponId = msg.weaponId;
-          if (weaponById(this.weaponId).category === "melee") { this.aiming = false; this.adsProgress = 0; }
-          const w = weaponById(this.weaponId);
-          this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-          this.sightDef = sightDefForType(this.eff.sightType);
-          if(isThrowingKnife(this.weaponId))this.throwingKnifeState=fullThrowingKnives();
-          this.ammoInMag=isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:this.eff.magSize;
-          this.reloading = false;
+          // One authority (stage D): online, the server owns progression and this
+          // packet is the only thing that moves the player's weapon. If the two
+          // sides ever disagree, say so loudly instead of shooting with a weapon
+          // the server is not scoring.
+          const tierId = this.gungameWeapons[msg.weaponIndex] ?? msg.weaponId;
+          if (tierId !== msg.weaponId) {
+            console.warn(`[gungame] tier ${msg.weaponIndex} resolves to ${tierId} locally but the server says ${msg.weaponId}; adopting the server's`);
+          }
+          this.equipGungameTier(msg.weaponIndex, msg.weaponId);
+          if (this.weaponId !== msg.weaponId) {
+            console.warn(`[gungame] equipped ${this.weaponId} after a server tier change to ${msg.weaponId}`);
+          }
           // ---- Play the weapon-swap animation + SFX ----
           // Each Gun Game tier-up is effectively a weapon swap (the player's
           // gun changes), so we trigger the same swap animation + sound as a
@@ -7687,6 +10018,7 @@ export class FPSEngine {
       isHost: this.lobbyIsHost,
       players: this.lobbyPlayers,
       roomName: this.lobbyRoomName,
+      hostSocketId: getRoomStatus()?.hostSocketId,
     });
   }
 
@@ -7708,6 +10040,7 @@ export class FPSEngine {
     if (this.socket?.connected) {
       this.socket.emit("message", { t: "leaveRoom" } as any);
     }
+    if (this.opts.roomConnect) releaseRoomSession();
     this.lobbyActive = false;
     this.lobbyPlayers = [];
     this.emitLobbyState();
@@ -7752,8 +10085,33 @@ export class FPSEngine {
     this.addCombatantMesh(c);
   }
 
+  /** Strip the body (if any) that was built for the local player by mistake. */
+  private dropSelfBody(c: Combatant): void {
+    c.isSelf = true;
+    if (!c.group) return;
+    this.scene.remove(c.group);
+    this.disposeCombatantObject(c.group);
+    this.frozenFx?.delete(c.id);
+    c.riotShieldModel = undefined;
+    c.group = undefined;
+    c.parts = undefined;
+    c.bossVisual = undefined;
+  }
+
+  /** Snapshots can reach us before the server tells us which id is ours, and a
+   *  room can hand out ids in any order. Any combatant that turns out to be the
+   *  local player loses its third-person body the moment we learn the id. */
+  private reclaimSelfCombatants(): void {
+    if (!this.selfId) return;
+    for (const c of this.combatants.values())
+      if (c.id === this.selfId) this.dropSelfBody(c);
+  }
+
   private ensureCombatant(p: SnapshotPlayer): Combatant {
     let c = this.combatants.get(p.id);
+    // Late self-identification: entries created before we knew our own id are
+    // repaired here instead of keeping a cosmetic clone at spawn forever.
+    if (c && !c.isSelf && p.id === this.selfId) this.dropSelfBody(c);
     if (!c) {
       c = {
         id: p.id, name: p.name, team: p.team, isBot: p.isBot, isSelf: p.id === this.selfId,
@@ -7763,6 +10121,7 @@ export class FPSEngine {
         akimboSightId:p.akimboSightId,akimboBarrelId:p.akimboBarrelId,
         charmId:p.charmId,nameplateId:p.nameplateId,
         kills: p.kills, deaths: p.deaths, score: 0,
+        survivalRole:p.survivalRole,survivalMaxHealth:p.survivalMaxHealth,survivalAbilityLeft:p.survivalAbilityLeft,
         bossMaxHealth:p.bossMaxHealth,eliteMaxHealth:p.eliteMaxHealth,bossCharge:p.bossCharge,downed:p.downed,
         spawnProtectedUntil: p.spawnProtectedUntil,
       };
@@ -7789,6 +10148,7 @@ export class FPSEngine {
       // Round 19e: Sync spawn protection from the snapshot.
       c.spawnProtectedUntil = p.spawnProtectedUntil;
     }
+    c.survivalRole=p.survivalRole;c.survivalMaxHealth=p.survivalMaxHealth;c.survivalAbilityLeft=p.survivalAbilityLeft;
     c.bossMaxHealth=p.bossMaxHealth;
     c.eliteMaxHealth=p.eliteMaxHealth;
     c.bossCharge=p.bossCharge;
@@ -7803,7 +10163,7 @@ export class FPSEngine {
   private pickSpawn(team: string): Vec3 {
     const occupants=[...this.combatants.values()].filter(c=>c.alive).map(c=>({pos:c.pos as Vec3,team:c.team}));
     if(this.alive)occupants.push({pos:[this.pos.x,this.pos.y,this.pos.z],team:this.opts.team});
-    return chooseSpawn(this,this.map,team,occupants);
+    return chooseSpawn(this,this.map,team,occupants,Date.now(),Math.random,this.opts.mode);
   }
 
   /** Ordinary firearms refill on spawn; Wonder charges and cooldowns do not.
@@ -7821,10 +10181,42 @@ export class FPSEngine {
         : this.eff.magSize;
   }
 
+  /** Show the death screen's click-to-respawn prompt (timer elapsed). */
+  private armRespawnPrompt(now: number) {
+    const state = resolveRespawnPromptState({
+      alive: this.alive, respawnAt: this.respawnAt, now,
+      eliminationOnly: this.opts.mode === "searchdestroy" || this.opts.mode === "survival",
+    });
+    this.respawnReady = state === "ready";
+  }
+
+  /** The player asked to come back: click on the death screen, Space, or the
+   *  prompt button. Offline revives immediately; online the server decides and
+   *  answers with the authoritative "respawn" event. */
+  requestRespawn() {
+    const state = resolveRespawnPromptState({
+      alive: this.alive, respawnAt: this.respawnAt, now: performance.now(),
+      eliminationOnly: this.opts.mode === "searchdestroy" || this.opts.mode === "survival",
+    });
+    if (!canRequestRespawn(state) || !this.respawnReady) return;
+    const now = performance.now();
+    if (this.opts.online) {
+      if (now - this.respawnRequestedAt < 400) return;
+      this.respawnRequestedAt = now;
+      this.socket?.emit("message", { t: "respawnRequest" });
+      return;
+    }
+    this.respawnSelf();
+  }
+
   private respawnSelf() {
     this.equipQueuedLoadout();
     const sp = this.pickSpawn(this.opts.team as string);
-    this.pos.set(sp[0], sp[1], sp[2]);
+    const transition = resolveRespawnState({
+      position: sp, maxHealth: MAX_HEALTH, now: Date.now(),
+      spawnProtectionMs: this.opts.online ? 0 : 3000,
+    });
+    this.pos.set(...transition.position);
     this.cameraFeetY=this.pos.y;
     this.vel.set(0, 0, 0);
     this.onGround = true;
@@ -7834,19 +10226,19 @@ export class FPSEngine {
     this.touchJumpQueued = false;
     this.touchAutoSprintActive = false;
     if(this.wonderWeaponId!==RIOT_SHIELD_ID){this.riotShieldHp=RIOT_SHIELD_HP;this.riotShieldReadyAt=0;}
-    this.health = MAX_HEALTH; this.alive = true;
+    this.health = transition.health; this.alive = transition.alive;
     this.lastPlayerRespawnAt = performance.now();
-    this.lastServerHealth = MAX_HEALTH; // reset so the next snapshot doesn't sync down
+    this.lastServerHealth = transition.health; // reset so the next snapshot doesn't sync down
     this.refillAmmoOnRespawn();
     this.reloading = false;
     this.heatStates.clear(); this.boltCharges = 0; this.poisonByVictim.clear();
     this.equipmentCharges = equipmentById(this.opts.loadout.equipmentId).charges;
     this.equipmentNextRechargeAt=0;
     this.equipmentFlashUntil=0;this.equipmentFlashAudioUntil=0;this.equipmentAdsBlockedUntil=0;
-    // Round 20h: Local player spawn protection (offline only — online is
-    // handled by the server). 3 seconds of immunity.
-    if (!this.opts.online) this.selfSpawnProtectedUntil = Date.now() + 3000;
-    this.respawnAt = 0;
+    // Offline protection is part of the shared fresh-life transition; online
+    // protection is assigned authoritatively by the server.
+    if (!this.opts.online) this.selfSpawnProtectedUntil = transition.spawnProtectedUntil;
+    this.respawnAt = 0; this.respawnReady = false;
   }
 
   private spawnScavengerPickup(id: string, pos: Vec3, expiresAt: number) {
@@ -7974,8 +10366,17 @@ export class FPSEngine {
         id === this.secondaryWeaponId ? (this.opts.loadout.secondaryAttachments ?? {sight:null,barrel:null,grip:null,magazine:null}) :
         {sight:null,barrel:null,grip:null,magazine:null};
       const heat = effectiveHeatConfig(weaponById(id),heatAtts);
-      if (heat) this.heatStates.set(id, coolHeat(state, heat, dt, now));
+      if (!heat) continue;
+      const cooled = coolHeat(state, heat, dt, now);
+      // Holding the sight on the Precision Charge emitter charges the very same
+      // gauge instead of a parallel one; a blown emitter cannot be charged.
+      const charging = id===this.weaponId&&this.aiming&&!cooled.locked&&
+        id==="rifle_electron"&&(heatAtts?.grip??null)==="grip_precision_charge";
+      this.heatStates.set(id, charging
+        ? { ...cooled, heat: precisionChargeHeatForHold(Math.max(0,now-this.precisionChargeStartedAt), cooled.heat) }
+        : cooled);
     }
+    this.updateHeatConversionVent(now);
     const time=Date.now();
     this.updateStormMines(time);
     for(const [id,field] of this.wonderFields){
@@ -8051,10 +10452,10 @@ export class FPSEngine {
     const boltPickupRadius = boltSpecial?.kind === "bolt" ? boltSpecial.pickupRadius : 2;
     for (const [id, bolt] of this.boltPickups) {
       if (Date.now() >= bolt.expiresAt) { this.removeBoltPickup(id); continue; }
-      if (bolt.ownerId !== this.selfId || !this.alive || !this.pointerLocked && !this.touchMode) continue;
+      if (bolt.ownerId !== this.selfId || !this.alive || !this.pointerLocked && !(this.touchMode||this.controllerActive) && !this.controllerActive) continue;
       if (Math.hypot(this.pos.x - bolt.pos[0], this.pos.z - bolt.pos[2]) > boltPickupRadius) continue;
       if (this.getCurrentAttachments().magazine==="mag_bolt_quiver" &&
-          this.weaponId==="crossbow_reclaimer") continue;
+          usesBoltCharges(this.weaponId)) continue;
       if (this.opts.online) {
         if (now >= bolt.retryAt) {
           bolt.retryAt = now + 600;
@@ -8087,7 +10488,7 @@ export class FPSEngine {
       this.sound.play("reload",{volume:.28});
       return;
     }
-    if (this.weaponId === "crossbow_reclaimer" && this.reloading) {
+    if (usesBoltCharges(this.weaponId) && this.reloading) {
       // Keep the HUD/animation timeline aligned with an accelerated nock.
       const newEnd = Math.min(this.reloadEndsAt,
         performance.now() + crossbowReloadCycleMs(this.eff.reloadTime, special.quickReloadSeconds, true));
@@ -8097,6 +10498,90 @@ export class FPSEngine {
       this.boltCharges = Math.min(3, this.boltCharges + 1);
     }
     this.sound.play("reload", { volume: 0.28 });
+  }
+
+  private dropOfflineFrontierLoadout(victim:Combatant):void {
+    if(this.opts.mode!=="frontier"||this.opts.online||!victim.isBot||!victim.ai)return;
+    const ai=victim.ai;
+    const primaryId=ai.primaryWeaponId??victim.weaponId;
+    const secondaryId=ai.secondaryWeaponId??(primaryId==="pistol_side"?"pistol_bastion":"pistol_side");
+    const toWire=(a?:BotAttachmentMap)=>({sight:a?.sight??null,barrel:a?.barrel??null,grip:a?.grip??null,magazine:a?.magazine??null});
+    const loadout:LoadoutWire=cloneFrontierLoadout({
+      frontierPresetId:ai.frontierPresetId,emptyPrimary:ai.frontierPresetId==="gunslinger",
+      weaponId:primaryId,secondaryWeaponId:secondaryId,meleeWeaponId:"knife_tactical",
+      weaponSkinId:victim.weaponSkinId||"default",secondaryWeaponSkinId:"default",meleeWeaponSkinId:"default",
+      playerSkinId:victim.playerSkinId||"default",attachments:toWire(ai.primaryAttachments??ai.attachments),
+      secondaryAttachments:toWire(ai.secondaryAttachments??emptyBotAttachments()),
+      nameplateId:victim.nameplateId??"standard",primaryCharmId:victim.charmId??"none",
+      secondaryCharmId:"none",meleeCharmId:"none",
+    });
+    const dropped=frontierDropWeapon(loadout,victim.weaponId);
+    this.addDroppedWeapon("offline_loadout_"+victim.id+"_"+Date.now(),dropped.weaponId,[...victim.pos] as Vec3,loadout,Date.now()+45000);
+  }
+
+  private dropOfflineFrontierPlayerLoadout():void {
+    if(this.opts.mode!=="frontier"||this.opts.online)return;
+    const copy=cloneFrontierLoadout(this.opts.loadout);
+    const dropped=frontierDropWeapon(copy,this.weaponId);
+    this.addDroppedWeapon("offline_loadout_"+this.selfId+"_"+Date.now(),dropped.weaponId,[this.pos.x,this.pos.y,this.pos.z],copy,Date.now()+45000);
+  }
+
+  private tryPickupNearbyWeapon():boolean {
+    if(this.opts.mode!=="frontier"||!this.alive)return false;
+    if(this.opts.online&&!this.socket?.connected)return false;
+    let closest:string|undefined,best=2.25;
+    for(const [id,mesh] of this.droppedWeaponMeshes){
+      if((mesh.userData.expiresAt??Infinity)<=Date.now()){this.removeDroppedWeapon(id);continue;}
+      const distance=Math.hypot(this.pos.x-mesh.position.x,this.pos.z-mesh.position.z);
+      if(distance<best){best=distance;closest=id;}
+    }
+    if(!closest)return false;
+    if(this.opts.online){
+      this.socket!.emit("message",{t:"pickupWeapon",dropId:closest} as C2S);
+      return true;
+    }
+    const drop=this.droppedWeaponMeshes.get(closest);
+    const droppedLoadout=drop?.userData.loadout as LoadoutWire|undefined;
+    if(!droppedLoadout)return false;
+    const loadout=cloneFrontierLoadout(droppedLoadout);
+    this.pendingLoadout=loadout;
+    this.equipQueuedLoadout();
+    const primaryMag=loadout.emptyPrimary?0:this.primaryEff.magSize;
+    this.frontierAmmoRemaining=primaryMag+this.secondaryEff.magSize+
+      frontierReserveAmmo(Math.max(primaryMag,this.secondaryEff.magSize)*3);
+    this.removeDroppedWeapon(closest);
+    this.sound.play("swap",{volume:.65});
+    return true;
+  }
+
+  private addDroppedWeapon(id:string,weaponId:string,position:Vec3,loadout?:LoadoutWire,expiresAt?:number){
+    if(this.droppedWeaponMeshes.has(id))return;
+    const group=new THREE.Group();
+    const body=new THREE.Mesh(new THREE.BoxGeometry(.82,.12,.16),
+      new THREE.MeshStandardMaterial({color:0x64748b,metalness:.72,roughness:.3,emissive:0x172554,emissiveIntensity:.28}));
+    body.position.y=.18;group.add(body);
+    const stock=new THREE.Mesh(new THREE.BoxGeometry(.25,.1,.13),
+      new THREE.MeshStandardMaterial({color:0x334155,roughness:.75}));
+    stock.position.set(-.48,.16,0);group.add(stock);
+    const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,.42,7),
+      new THREE.MeshStandardMaterial({color:0x94a3b8,metalness:.8,roughness:.25}));
+    barrel.rotation.z=Math.PI/2;barrel.position.set(.55,.19,0);group.add(barrel);
+    const glow=new THREE.Mesh(new THREE.TorusGeometry(.22,.018,5,20),
+      new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:.75}));
+    glow.rotation.x=Math.PI/2;glow.position.y=.08;group.add(glow);
+    group.position.set(position[0],Math.max(.12,position[1]),position[2]);
+    group.userData.weaponId=weaponId;
+    if(loadout)group.userData.loadout=loadout;
+    if(expiresAt)group.userData.expiresAt=expiresAt;
+    group.rotation.y=weaponId.length*.17;
+    this.scene.add(group);this.droppedWeaponMeshes.set(id,group);
+  }
+
+  private removeDroppedWeapon(id:string){
+    const mesh=this.droppedWeaponMeshes.get(id);if(!mesh)return;
+    this.scene.remove(mesh);
+    mesh.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>m.dispose());}});
+    this.droppedWeaponMeshes.delete(id);
   }
 
   private spawnBoltPickup(id: string, ownerId: string, position: Vec3, expiresAt: number) {
@@ -8227,7 +10712,7 @@ export class FPSEngine {
       }
       const mesh=new THREE.Mesh(new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3(points),28,.042,5,false),
-        new THREE.MeshBasicMaterial({color:0x8deeff,transparent:true,
+        new THREE.MeshBasicMaterial({color:combatIdentity("wonder_stormweaver").color,transparent:true,
           opacity:.97,depthWrite:false}));
       this.scene.add(mesh);
       this.stormArcMeshes.push({mesh,born:performance.now(),life:440});
@@ -8236,7 +10721,7 @@ export class FPSEngine {
     mid.y+=Math.min(2.5,start.distanceTo(end)*.055);
     const points=new THREE.QuadraticBezierCurve3(start,mid,end).getPoints(24);
     const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({color:kind==="cryo"?0x80e8ff:0xff527f,transparent:true,opacity:.94}));
+      new THREE.LineBasicMaterial({color:combatIdentity(kind==="cryo"?"wonder_whiteout":"wonder_deadlock").color,transparent:true,opacity:.94}));
     this.scene.add(line);this.tracers.push({line,born:performance.now(),life:340});
   }
   /** Offline paths mirror server pellet hits, mine triggers and chain falloff. */
@@ -8282,7 +10767,11 @@ export class FPSEngine {
   }
   private addStormMine(id:string,pos:Vec3,expiresAt:number,offline:boolean,
     ownerId:string,ownerTeam:string){
-    if(this.stormMines.has(id))return;
+    const existing=this.stormMines.get(id);
+    if(existing){
+      if(ownerId){existing.ownerId=ownerId;existing.ownerTeam=ownerTeam;}
+      return;
+    }
     const group=new THREE.Group();
     const bright=new THREE.MeshBasicMaterial({color:0x81f7ff,depthWrite:false});
     const dim=new THREE.MeshBasicMaterial({color:0x2779ff,transparent:true,opacity:.75,depthWrite:false});
@@ -8344,18 +10833,43 @@ export class FPSEngine {
   }
   private addWonderField(id:string,ownerId:string,ownerTeam:string,weaponId:string,kind:"flame"|"sludge",pos:Vec3,radius:number,expiresAt:number,offline:boolean){
     if(this.wonderFields.has(id))return;
-    const mesh=new THREE.Mesh(new THREE.CircleGeometry(radius,40),new THREE.MeshBasicMaterial({color:kind==="flame"?0xff752c:0x78c932,transparent:true,opacity:kind==="flame"?.34:.28,depthWrite:false,side:THREE.DoubleSide}));
+    const mesh=new THREE.Mesh(new THREE.CircleGeometry(radius,40),new THREE.MeshBasicMaterial({color:combatIdentity(weaponId).color,transparent:true,opacity:kind==="flame"?.34:.28,depthWrite:false,side:THREE.DoubleSide}));
     mesh.rotation.x=-Math.PI/2;mesh.position.set(pos[0],pos[1]+.05,pos[2]);
     this.scene.add(mesh);
     this.wonderFields.set(id,{mesh,offline,ownerId,ownerTeam,weaponId,kind,pos,radius,expiresAt,tickAt:Date.now()+500});
   }
   private spawnArcBeam(from: Vec3, to: Vec3) {
+    // A short, jagged electrical bolt makes each chain jump unmistakable.
+    // Build the offsets deterministically so local and server FX look consistent.
+    const start = new THREE.Vector3(...from);
+    const end = new THREE.Vector3(...to);
+    const direction = end.clone().sub(start);
+    const length = direction.length();
+    if (length < 0.001) return;
+    const axis = direction.normalize();
+    const reference = Math.abs(axis.y) < 0.9
+      ? new THREE.Vector3(0, 1, 0)
+      : new THREE.Vector3(1, 0, 0);
+    const side = new THREE.Vector3().crossVectors(axis, reference).normalize();
+    const vertical = new THREE.Vector3().crossVectors(axis, side).normalize();
+    const points: THREE.Vector3[] = [start];
+    const segments = Math.max(5, Math.min(10, Math.ceil(length / 1.5)));
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const envelope = Math.sin(Math.PI * t);
+      const sign = i % 2 === 0 ? 1 : -1;
+      const offset = 0.16 * envelope * sign;
+      points.push(start.clone().lerp(end, t)
+        .addScaledVector(side, offset)
+        .addScaledVector(vertical, offset * (i % 3 === 0 ? -0.7 : 0.45)));
+    }
+    points.push(end);
     const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...from), new THREE.Vector3(...to)]),
-      new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.95 }),
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.98 }),
     );
     this.scene.add(line);
-    this.tracers.push({ line, born: performance.now(), life: 190 });
+    this.tracers.push({ line, born: performance.now(), life: 230 });
   }
 
   private chainArcOffline(first: Combatant, originWeaponId: string) {
@@ -8404,7 +10918,7 @@ export class FPSEngine {
       return;
     }
     if(kind==="cryo"){
-      const module=wonderModuleEffects(w.id,this.wonderModuleId),cosine=Math.cos(.20*module.radiusMul);
+      const mod=wonderModuleEffects(w.id,this.wonderModuleId),cosine=Math.cos(.20*mod.radiusMul);
       const end:Vec3=[origin[0]+dir[0]*this.eff.range,origin[1]+dir[1]*this.eff.range,origin[2]+dir[2]*this.eff.range];
       this.spawnWonderBeam(origin,end,"cryo");
       for(const target of enemies()){
@@ -8412,16 +10926,16 @@ export class FPSEngine {
         if(!wonderConeHit(origin,dir,point,this.eff.range,cosine)||!this.hasLineOfSight(origin,point))continue;
         this.applyDamageLocal(target,this.eff.damage,false,w.id);
         if(target.alive){
-          this.botCryoSlowUntil.set(target.id,performance.now()+CRYO_SLOW_MS*module.durationMul);
-          this.frozenUntil.set(target.id,performance.now()+CRYO_SLOW_MS*module.durationMul);
+          this.botCryoSlowUntil.set(target.id,performance.now()+CRYO_SLOW_MS*mod.durationMul);
+          this.frozenUntil.set(target.id,performance.now()+CRYO_SLOW_MS*mod.durationMul);
         }
       }
       return;
     }
     if(kind==="ricochet"){
-      const module=wonderModuleEffects(w.id,this.wonderModuleId);
+      const mod=wonderModuleEffects(w.id,this.wonderModuleId);
       const visited=new Set<string>();
-      for(const segment of ripperSegments(origin,dir,this.map.cover,this.eff.range,module.targets||4)){
+      for(const segment of ripperSegments(origin,dir,this.map.cover,this.eff.range,mod.targets||4)){
         const vector:Vec3=[segment.to[0]-segment.from[0],segment.to[1]-segment.from[1],segment.to[2]-segment.from[2]];
         const distance=Math.hypot(...vector);
         if(distance<.05)continue;
@@ -8565,7 +11079,7 @@ export class FPSEngine {
       const target=targets[0],point:Vec3=[target.pos[0],target.pos[1]+1,target.pos[2]];
       const dir=this.normalize([point[0]-d.pos[0],point[1]-d.pos[1],point[2]-d.pos[2]]);
       d.nextShotAt=time+HARBINGER_INTERVAL_MS;
-      this.spawnTracer(d.pos,dir,"default",0,Math.hypot(point[0]-d.pos[0],point[1]-d.pos[1],point[2]-d.pos[2]));
+      this.spawnTracer(d.pos,dir,"default",0,Math.hypot(point[0]-d.pos[0],point[1]-d.pos[1],point[2]-d.pos[2]),undefined,"wonder_harbinger");
       this.playEnemyFireSound(d.pos,"wonder_harbinger",false);
       if(target.id===this.selfId)this.takeDamage(tune.damage,"Harbinger",d.ownerTeam,false,"wonder_harbinger");
       else{
@@ -8834,7 +11348,7 @@ export class FPSEngine {
     this.weaponAudio.play(mode==="secondary"?(isSwarm?"launcher":"shotgun"):"lmg",{
       weaponId:mode==="minigun"?"lmg_hv":isSwarm?"launcher_swarm":"shotgun_combat",
       volume:mode==="minigun"?.46:.75});
-    if(mode!=="secondary"||!isSwarm)this.spawnTracer(origin,dir,"default",0,mode==="minigun"?70:17);
+    if(mode!=="secondary"||!isSwarm)this.spawnTracer(origin,dir,"default",0,mode==="minigun"?70:17,undefined,mode==="minigun"?"lmg_hv":"shotgun_combat");
   }
 
   private shieldRaised():boolean{
@@ -8963,12 +11477,17 @@ export class FPSEngine {
   // BOTH gun-fire and melee attacks — melee weapons route through tryMeleeAttack
   // instead of the ray-based gun path so they feel like real melee (short-range
   // arc hit, swing animation, no ammo, no tracer).
-  private fireOneShot(w: WeaponDef, akimboHand?: AkimboHand) {
+  private fireOneShot(w: WeaponDef, akimboHand?: AkimboHand, fanHammerShot = false) {
     if (!this.alive || this.reloading || this.matchEnded || performance.now() < this.swapReadyAt) return;
     if (w.disabled || !!this.mechActive || shieldBlocksFire(w.id,this.shieldRaised(),this.riotShieldHp)) return;
     // Can't fire while sprinting — must release sprint or ADS first (arcade rule).
     if (this.sprinting) return;
     const now = performance.now();
+    // Alternate fire is an attachment capability, not a global flag: a stale
+    // specialFireMode must never swallow a normal shot (that is exactly how a
+    // launcher tier appeared to fire nothing in Gun Game).
+    if(this.specialFireMode&&hasAlternateFire(this.getCurrentAttachments())){this.fireSpecialAltShot(w);return;}
+    if(w.id==="sniper_scout" && now<this.boltActionUntil)return;
     if(isThrowingKnife(w.id)){
       this.throwThrowingKnife(w,now,false);
       return;
@@ -8980,11 +11499,52 @@ export class FPSEngine {
       return;
     }
     const special = w.special;
-    if (special?.kind === "heat") {
-      const state = this.heatStates.get(w.id) ?? freshHeat();
-      const next = addHeat(state, effectiveHeatConfig(w,this.getCurrentAttachments()) ?? special, now);
-      if (!next) return; // locked by overheat; no bullets or energy consumed
-      this.heatStates.set(w.id, next);
+    const currentAttachments=this.getCurrentAttachments();
+    const precisionChargeActive=w.id==="rifle_electron"&&currentAttachments.grip==="grip_precision_charge"&&this.aiming;
+    const heatConfig = effectiveHeatConfig(w,currentAttachments);
+    // Charge and heat are the same number. Holding the sight drives the weapon's
+    // own gauge up; the shot is worth whatever the gauge reads when it leaves.
+    const heatStateNow = this.heatStates.get(w.id) ?? freshHeat();
+    const precisionHeat = precisionChargeActive&&heatConfig
+      ? precisionChargeHeatForHold(Math.max(0,now-this.precisionChargeStartedAt), heatStateNow.heat) : 0;
+    const precisionMultiplier=precisionChargeActive?precisionChargeMultiplier(precisionHeat):1;
+    // A maximum-charge shot is spent: the emitter must cool before it can fire
+    // again, exactly like a reload. Lockout is refunded only when the shot is.
+    const precisionMaxCharge = precisionChargeActive&&heatConfig!==null&&!heatStateNow.locked&&
+      precisionChargeConsumesLockout(precisionHeat);
+    if(precisionMaxCharge&&this.precisionChargeLockedUntil>now)return;
+    const heatConversion = heatConfig!==null && w.special?.kind!=="heat";
+    if (heatConfig) {
+      const state = heatStateNow;
+      // The gauge is the magazine for a heat weapon, but a CONVERSION weapon
+      // (Hailstrom + Overdrive, Electron + Precision Charge) still owns a real
+      // belt. Refuse only the shot that would trip the overheat lockout and
+      // leave headroom to keep firing, so heat fills and empties readably
+      // instead of stopping the gun at a fraction of the gauge.
+      // The charged shot is fired at the top of the track by definition, so it
+      // is never the shot the conversion guard exists to refuse.
+      const chargedState = precisionChargeActive
+        ? { ...state, heat: Math.max(state.heat, precisionHeat) } : state;
+      const shotHeat = precisionChargeActive&&!precisionMaxCharge ? PRECISION_CHARGE_SHOT_HEAT : 0;
+      const blocked = heatConversion && !precisionMaxCharge &&
+        (this.heatOverheatedAt !== undefined || shotWouldOverheat(chargedState, heatConfig, shotHeat));
+      if (blocked) {
+        // The gauge is full: refuse the shot instead of silently cutting the
+        // burst short, and let the update loop start the vent a beat later so
+        // the player sees the top of the track before it opens.
+        this.heatOverheatedAt ??= now;
+      } else {
+        const next = addHeat(chargedState, heatConfig, now, shotHeat);
+        if (!next) return; // locked by overheat; no bullets or energy consumed
+        this.heatStates.set(w.id, next);
+      }
+    }
+    if(precisionMaxCharge){
+      // The lethal shot dumps the rest of the gauge: the emitter is blown and
+      // has to cool before the next charge can start.
+      const after = this.heatStates.get(w.id) ?? heatStateNow;
+      this.heatStates.set(w.id, { ...after, heat: heatConfig?.overheatAt ?? PRECISION_CHARGE_FULL_HEAT, locked: true });
+      this.precisionChargeLockedUntil=now+PRECISION_CHARGE_LOCKOUT_MS;
     }
     if (w.wonder?.kind === "turret" && this.opts.online) {
       if (this.turretDeployPending) return;
@@ -9049,6 +11609,10 @@ export class FPSEngine {
       this.akimboKick[akimboHand]=1;
     }
     this.lastShotAt = now;
+    if(w.id==="sniper_scout"){
+      this.boltActionStartedAt=now;
+      this.boltActionUntil=now+1050;
+    }
     if(w.wonder?.kind==="seismic"){this.meleeSwingAt=now;this.meleeSwingDur=660;}
     this.selfSpawnProtectedUntil = 0; // protection ends when the attack actually fires
     if (usesWonderCharges(w)) this.ammoInMag = this.wonderStates.get(w.id)!.charges;
@@ -9065,8 +11629,7 @@ export class FPSEngine {
         this.addHarbinger("offline_harbinger_"+(++this.localWonderSequence),this.selfId,this.opts.team as string,
           pos,Date.now()+tune.durationMs,tune.health,this.wonderModuleId,true);
       }
-      this.spawnTracer(origin,dir,"default",0,14);
-      this.sound.play("swap",{volume:.55});return;
+      this.weaponAudio.play(w.category,{weaponId:w.id,volume:.55});return;
     }
     if(w.wonder?.kind==="chrono"||w.wonder?.kind==="decoy"||w.wonder?.kind==="mech"){
       const origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z];
@@ -9090,7 +11653,7 @@ export class FPSEngine {
         if(pos)this.addMechDrop("offline_mech_"+(++this.localWonderSequence),this.selfId,pos,
           Date.now()+JUGGERNAUT_DROP_MS,Date.now()+JUGGERNAUT_DROP_MS+25000,this.wonderModuleId,false);
       }
-      this.sound.play("swap",{volume:.56});return;
+      this.weaponAudio.play(w.category,{weaponId:w.id,volume:.56});return;
     }
     if (w.wonder?.kind === "turret") {
       // Deploy equipment into the world; it is NOT a bullet, cannot hit a
@@ -9130,7 +11693,11 @@ export class FPSEngine {
     // for weapons that actually have a reload (melee/launcher have reloadTime 0
     // and are handled separately).
     const justEmptied = this.ammoInMag <= 0;
-    if (!usesWonderCharges(w) && special?.kind !== "heat" && justEmptied && !this.reloading && this.eff.reloadTime > 0) {
+    // A heat conversion's reload IS the vent, so an emptied belt must never
+    // start a magazine reload behind the player's back — that is the phantom
+    // reload animation the Hailstrom/Overdrive report described.
+    if (!usesWonderCharges(w) && special?.kind !== "heat" && !heatConversion &&
+        justEmptied && !this.reloading && this.eff.reloadTime > 0) {
       this.startReload();
     }
 
@@ -9148,13 +11715,14 @@ export class FPSEngine {
     // restores hipfire after 95ms rather than the ordinary 300ms.
     const sprintRecovery=this.aiming?1:sprintRecoverySpreadMultiplier(
       now,this.lastSprintAt,this.getCurrentAttachments().grip);
-    const spread = shotSpread(this.eff, w.category, this.aiming, this.currentSpread, this.shotBloom, steadyAds)*taserSpread*sprintRecovery;
+    const spread = shotSpread(this.eff, w.category, this.aiming, this.currentSpread, this.shotBloom, steadyAds)*taserSpread*sprintRecovery*(fanHammerShot?FAN_HAMMER_SPREAD_MULTIPLIER:1)*(performance.now()<this.localSuppressionUntil?1.35:1);
     // Buckshot pellets originate at the true crosshair ray. Their individual
     // deviations are resolved once by the shared shotgun pattern function.
     const multiPelletShotgun = w.category === "shotgun" && !w.wonder && (this.eff.pellets ?? 1) > 1;
     // Online: send the clean aim ray; only the server rolls bullet dispersion.
     // Offline: apply the exact same shared sampler here, once.
     const dir = this.aimDir(this.opts.online || multiPelletShotgun ? 0 : spread);
+    if(!this.opts.online)this.applyOfflineLmgSuppression(origin,dir,this.eff.range,now);
     // Apply recoil after locking the current shot's trajectory. Subsequent shots
     // must contend with the physical camera kick, not only cosmetic gun motion.
     this.applyRecoil();
@@ -9180,7 +11748,7 @@ export class FPSEngine {
     }
     // Turrets already return through the placement path, so any remaining
     // wonder weapon here is an explosive projectile.
-    const isRocket = !!w.explosive || (usesWonderCharges(w)&&w.wonder?.kind!=="rail");
+    const isRocket = firesProjectileRound(w.id) || (usesWonderCharges(w)&&w.wonder?.kind!=="rail");
 
     if (isRocket) {
       // Rocket: fires a visible projectile that travels to the impact point and
@@ -9189,11 +11757,18 @@ export class FPSEngine {
       // matches the "Splash damage on impact" weapon description.
       if (this.opts.online) {
         // Server applies the splash damage authoritatively; we just emit the shot.
+        // Start the echo watchdog so the HUD can tell an accepted shot from one
+        // the server silently dropped (both paint an identical local warhead).
+        if (w.explosive) this.launcherShotWatch = { weaponId: this.weaponId, at: performance.now(), confirmed: false };
         this.socket?.emit("message", { t: "shot", origin, dir, weaponId: this.weaponId, skinId: this.getCurrentSkinId() });
       }
-      // Offline: damage is applied locally when the projectile arrives (below).
-      if (!this.opts.online)
-        this.spawnRocketProjectile(origin, dir, this.getCurrentSkinId(), w.stats.damage, true);
+      // The shooter's own rocket is drawn locally in BOTH modes. Online it used
+      // to ride the server echo, which the client filters out as "my own shot" —
+      // so the visual only ever appeared while the echo still looked like
+      // somebody else's (before this client had learned its own id). Every later
+      // rocket spent ammo and drew nothing: the Gun Game launcher report.
+      this.spawnRocketProjectile(origin, dir, this.getCurrentSkinId(),
+        this.opts.online ? 0 : w.stats.damage, !this.opts.online);
       if (!this.opts.online) {
         const first = closestCoverHit(this.coverForRay(origin,dir,this.eff.range), origin, dir, this.eff.range, rayBox);
         if (first?.box.environmentId && this.environmentWalls.has(first.box.environmentId)) {
@@ -9212,20 +11787,84 @@ export class FPSEngine {
       this.socket?.emit("message", {
         t:"shot", origin, dir, weaponId:this.weaponId,
         skinId:this.getCurrentSkinId(), aiming:akimboHand?false:this.aiming,
-        akimboHand,
+        akimboHand, fanHammerShot,
       } as C2S);
       // Multiplayer tracers use the server's accepted, spread-adjusted shotFx
       // direction, not a speculative local ray that might register elsewhere.
     } else {
       // Capture the tracer against PRE-destruction geometry; the finishing
       // shot is still blocked by the panel it breaks.
-      if(special?.kind!=="bolt")this.spawnTracer(origin,dir,this.getCurrentSkinId(),this.eff.coverPenetration??0,this.eff.range);
+      // Bolts draw their own muted streak too: an online match gets one from the
+      // server's accepted shotFx, so skipping it here left the crossbow firing
+      // completely invisible shots in solo play.
+      this.spawnTracer(origin,dir,this.getCurrentSkinId(),this.eff.coverPenetration??0,this.eff.range);
       for (let i = 0; i < pellets; i++) {
         const pdir = multiPelletShotgun
           ? shotgunPelletDirection(dir, {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery}, this.aiming, undefined, i)
           : pellets > 1 ? this.normalize(this.add(dir, this.randSpread(spread))) : dir;
-        const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false);
-        if (victim && special?.kind === "arc") this.chainArcOffline(victim, w.id);
+        const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false, precisionMultiplier);
+        if(victim && this.getCurrentAttachments().barrel==="barrel_explosive_payload"){
+          const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
+          for(const target of this.combatants.values()){
+            if(!target.alive||target.id===victim.id||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+            const distance=blastExposureDistance(blastCenter,targetPoint,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
+            if(distance!==null)this.applyDamageLocal(target,explosivePayloadSplashDamage(distance),false,w.id);
+          }
+          this.damageLocalBallisticCoverExplosion(blastCenter,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,EXPLOSIVE_PAYLOAD_BLAST_DAMAGE,w.id);
+          this.spawnExplosion(new THREE.Vector3(...blastCenter),undefined,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,w.id);
+        }
+        // A drill round also detonates on the material surface it punched through,
+        // not only when a body was on the far side of the panel.
+        const drill=this.offlineCoverStoppedAt(origin,pdir);
+        if(drill!==null&&this.getCurrentAttachments().magazine==="mag_drillcharge"){
+          const detonation:Vec3=[origin[0]+pdir[0]*drill,origin[1]+pdir[1]*drill,origin[2]+pdir[2]*drill];
+          for(const target of this.combatants.values()){
+            if(!target.alive||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+            const distance=blastExposureDistance(detonation,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
+            if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
+          }
+          this.damageLocalBallisticCoverExplosion(detonation,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,w.id);
+          this.spawnExplosion(new THREE.Vector3(...detonation),undefined,DRILLCHARGE_BLAST_RADIUS);
+        }
+        if(victim && this.getCurrentAttachments().magazine==="mag_drillcharge"){
+          const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
+          for(const target of this.combatants.values()){
+            if(!target.alive||target.id===victim.id||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
+            const distance=blastExposureDistance(blastCenter,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
+            if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
+          }
+          this.damageLocalBallisticCoverExplosion(blastCenter,DRILLCHARGE_BLAST_RADIUS,DRILLCHARGE_BLAST_DAMAGE,w.id);
+          this.spawnExplosion(new THREE.Vector3(...blastCenter),undefined,DRILLCHARGE_BLAST_RADIUS,w.id);
+        }
+        if(victim && this.getCurrentAttachments().barrel==="barrel_cdp" && victim.alive){
+          const progress=advanceCdpHitCount(this.offlineCdpHits);this.offlineCdpHits=progress.hits;
+          if(progress.pulse){
+            const now=performance.now(),until=now+CDP_FLASH_MS;
+            for(const target of this.combatants.values()){
+              if(!target.alive || target.id===this.selfId || this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+              const distance=Math.hypot(target.pos[0]-victim.pos[0],target.pos[1]-victim.pos[1],target.pos[2]-victim.pos[2]);
+              if(distance>CDP_PULSE_RADIUS || !this.hasLineOfSight([victim.pos[0],victim.pos[1]+1.1,victim.pos[2]],[target.pos[0],target.pos[1]+1.1,target.pos[2]]))continue;
+              this.botFlashUntil.set(target.id,Math.max(this.botFlashUntil.get(target.id)??0,until));
+              if(target.ai){target.ai.aiming=false;target.ai.targetId=null;target.ai.lastSighting=null;}
+              this.spawnTacticalStatusVisual(target.id,"flash",CDP_FLASH_MS);
+            }
+          }
+        }
+        if (victim && special?.kind === "arc") {
+          // The Feedback Loop grip turns the discharge into a taser on the SAME
+          // victim, so it must not chain to anybody else.
+          if(arcChainsEnabled(this.getCurrentAttachments().grip))this.chainArcOffline(victim, w.id);
+          if(this.getCurrentAttachments().grip==="grip_feedback_loop" && victim.alive){
+            const until=performance.now()+FEEDBACK_LOOP_TASER_MS;
+            this.botTacticalAdsBlockedUntil.set(victim.id,Math.max(this.botTacticalAdsBlockedUntil.get(victim.id)??0,until));
+            if(victim.ai)victim.ai.aiming=false;
+            this.spawnArcBeam([victim.pos[0],victim.pos[1]+1.1,victim.pos[2]],origin);
+            this.spawnTacticalStatusVisual(victim.id,"stun",FEEDBACK_LOOP_TASER_MS);
+          }
+        }
       }
       if (special?.kind === "bolt") {
         if(this.getCurrentAttachments().magazine!=="mag_bolt_quiver"){
@@ -9239,7 +11878,7 @@ export class FPSEngine {
   /** Two finite steel knives shared by F and the melee slot. All damage
    * happens on the short ray, never through walls or behind another target. */
   private throwThrowingKnife(w:WeaponDef,now:number,quick:boolean){
-    const gap=1000/Math.max(.1,w.stats.fireRate);
+    const gap=weaponFireIntervalMs(w.stats.fireRate,.1);
     if(now-this.lastThrowingKnifeAt<gap || now-this.lastShotAt<gap)return;
     const spent=spendThrowingKnife(this.throwingKnifeState,now,this.opts.mode==="gungame");
     if(!spent){this.sound.play("empty_click",{volume:.35});return;}
@@ -9303,7 +11942,9 @@ export class FPSEngine {
     this.lastShotAt = now;
     this.selfSpawnProtectedUntil = 0;
     this.meleeSwingAt = now;
-    this.meleeSwingDur = quickMeleeProfile(w.stats,w.id).swingMs;
+    // Heavy weapons draw their wind-up and crash into a shorter frame than the
+    // fire-rate cooldown, so the charge reads instead of becoming a slow sweep.
+    this.meleeSwingDur = meleeSwingMs(w.id,quickMeleeProfile(w.stats,w.id).swingMs);
     // Actual swing event, not button press (respects melee cooldown).
     this.weaponAudio.play("melee", { weaponId: this.weaponId, volume: 0.85 });
 
@@ -9358,7 +11999,7 @@ export class FPSEngine {
     if(burn)this.poisonByVictim.set(victim.id,{...burn,weaponId:this.weaponId});
   }
 
-  private localFireRay(origin: Vec3, dir: Vec3, headshotMult: number, isMelee = false) {
+  private localFireRay(origin: Vec3, dir: Vec3, headshotMult: number, isMelee = false, damageMultiplier = 1) {
     // The mine is a physical, shootable floor target, not an enemy entity.
     // Compare the intersection against both blocking cover and the nearest
     // combatant, so bullets cannot detonate a mine through someone or a wall.
@@ -9389,6 +12030,10 @@ export class FPSEngine {
         if (t !== undefined) contacts.push({ target: c, t, head: shieldFirst ? false : !!body?.head,
           shield: shieldFirst, protected: (c.spawnProtectedUntil ?? 0) > Date.now() });
       }
+      const resolved = resolveMaterialPenetrationShot(contacts,this.coverForRay(origin,dir,maxDistance),
+        origin,dir,maxDistance,this.eff.bodyPenetration,this.eff.coverPenetration??0,
+        this.weaponId==="wonder_phasebreaker");
+      const hits = resolved.hits;
       const cover = closestCoverHit(this.coverForRay(origin,dir,maxDistance), origin, dir, maxDistance, rayBox);
       const firstBody = selectBodyPenetrationHits(contacts, maxDistance, Infinity)[0];
       if (cover?.box.environmentId && this.environmentWalls.has(cover.box.environmentId) &&
@@ -9396,9 +12041,8 @@ export class FPSEngine {
         this.damageEnvironmentWall(cover.box.environmentId, this.eff.damage);
         return null;
       }
-      const resolved=resolveMaterialPenetrationShot(contacts,this.coverForRay(origin,dir,maxDistance),origin,dir,maxDistance,
-        this.eff.bodyPenetration,this.eff.coverPenetration,this.weaponId==="wonder_phasebreaker");
-      const hits=resolved.hits;
+      // The escort cart is an opaque, non-friendly objective collider. Player
+      // fire must not damage it; the shared cart cover box absorbs the shot.
       this.damageLocalBallisticCover(origin,dir,maxDistance,this.eff.coverPenetration??0,this.eff.damage,
         resolved.stoppedAt);
       let firstVictim: Combatant | null = null;
@@ -9413,7 +12057,7 @@ export class FPSEngine {
           this.sound.play("melee_hit", { volume: .45 });
           break;
         }
-        const base = this.eff.damage * (hit.head ? headshotMult : 1);
+        const base = this.eff.damage * damageMultiplier * (hit.head ? headshotMult : 1);
         const damage = damageAtRange(base, hit.t, this.eff.range, this.eff) * hit.damageScale;
         const willKill = victim.health - damage <= 0 && victim.alive;
         this.applyDamageLocal(victim, damage, hit.head);
@@ -9462,6 +12106,8 @@ export class FPSEngine {
       const t = rayBox(origin, dir, cov.pos, cov.size);
       if (t !== null && t < blockedT) blockedT = t;
     }
+    // The cart is represented by the same opaque collision box as its visible
+    // model; only hostile AI is allowed to damage it.
     // Ordinary calibers still crack, splinter or mark the first tagged panel,
     // even when they have no penetration budget at all.
     this.damageLocalBallisticCover(origin,dir,maxWeaponHitRange(this.eff.range,this.eff),0,this.eff.damage,
@@ -9479,12 +12125,12 @@ export class FPSEngine {
         nearest.c.riotShieldHp=next.hp;nearest.c.riotShieldReadyAt=next.readyAt;
         this.sound.play("melee_hit",{volume:.45});return null;
       }
-      const baseDmg = this.eff.damage * (nearest.head ? headshotMult : 1);
+      const baseDmg = this.eff.damage * damageMultiplier * (nearest.head ? headshotMult : 1);
       const dmg = damageAtRange(baseDmg, nearest.t, this.eff.range, this.eff);
       const willKill = nearest.c.health - dmg <= 0 && nearest.c.alive;
       this.applyDamageLocal(nearest.c, dmg, nearest.head);
       this.igniteDragonBreath(nearest.c);
-      if (this.weaponId === "crossbow_reclaimer" && this.getCurrentAttachments().barrel === "barrel_poison" && nearest.c.alive) {
+      if (usesBoltCharges(this.weaponId) && this.getCurrentAttachments().barrel === "barrel_poison" && nearest.c.alive) {
         this.poisonByVictim.set(nearest.c.id, { expiresAt: performance.now() + 4000, tickAt: performance.now() + 500, weaponId: this.weaponId });
       }
       this.hitMarkerAt = performance.now();
@@ -9536,29 +12182,30 @@ export class FPSEngine {
     // friendly offline bot finishing the same enemy can award an assist.
     if (!this.opts.online && victim.team !== this.opts.team &&
         (this.opts.mode==="tdm"||this.opts.mode==="killconfirmed"||this.opts.mode==="ctf"||this.opts.mode==="survival")) {
+      const now=performance.now();
       const old=this.offlineAssistDamage.get(victim.id);
-      this.offlineAssistDamage.set(victim.id,{
-        damage:(old && performance.now()-old.at<=10000?old.damage:0)+Math.max(0,Math.min(damage,victim.health)),
-        at:performance.now(),
-      });
+      this.offlineAssistDamage.set(victim.id,accumulateDamageContribution(old,damage,victim.health,now));
     }
     if(victim.ai && victim.team!==this.opts.team){
       victim.ai.lastAlert=botRememberHit(this.selfId,[this.pos.x,this.pos.y,this.pos.z],performance.now());
       victim.ai.nextDecisionAt=0;
     }
     if(this.opts.mode==="survival"&&victim.isBot&&!this.opts.online){
-      damage*=survivalOutgoingMultiplier(this.survivalUpgradeRanks,{
+      damage=applyDamageFactors(damage,survivalOutgoingMultiplier(this.survivalUpgradeRanks,{
         headshot:head,
         distance:Math.hypot(this.pos.x-victim.pos[0],this.pos.z-victim.pos[2]),
         boss:!!victim.bossMaxHealth,aiming:this.aiming,
         healthFraction:this.health/MAX_HEALTH,
         sinceKillMs:performance.now()-this.survivalLastKillAt,
         sinceHeadshotKillMs:performance.now()-this.survivalLastHeadshotKillAt,
-      });
+      }));
     }
     if(directLethal)damage=tacticalDirectDamage(damage,victim.health,!!victim.bossMaxHealth);
-    victim.health -= damage;
-    if (victim.health <= 0 && victim.alive) {
+    if(this.opts.mode==="survival"&&victim.isBot&&!this.opts.online&&sourceWeaponId!==LAVA_DEATH_SOURCE)
+      damage=applyDamageFactors(damage,survivalFrontalArmor(victim.survivalRole,victim.yaw,victim.pos,[this.pos.x,this.pos.y,this.pos.z],head));
+    const healthResult = resolveHealthDamage(victim.health, damage, victim.alive);
+    victim.health = healthResult.health;
+    if (healthResult.killed) {
       if(sourceWeaponId==="wonder_deadlock"&&this.wonderModuleId==="tag_relay"){
         const expire=this.smartTags.get(victim.id)??0;
         if(expire>performance.now()){
@@ -9581,6 +12228,7 @@ export class FPSEngine {
       if(sourceWeaponId===this.wonderWeaponId && this.wonderKillEffectId)this.showWonderBurst(victim.pos,this.wonderKillEffectId);
       this.offlineAssistDamage.delete(victim.id);
       victim.alive = false;
+      this.dropOfflineFrontierLoadout(victim);
       // Do not resurrect the burn overlay on a respawn or leave it on a
       // falling corpse after Dragon's Breath finishes the target.
       this.localBurning.delete(victim.id);
@@ -9599,8 +12247,11 @@ export class FPSEngine {
           this.survivalDowned=false;
           this.survivalDownedUntil=0;
           this.health=SURVIVAL_SELF_REVIVE_HP;
-          this.currentSlot="primary";this.weaponId=this.primaryWeaponId;
-          this.eff=this.primaryEff;this.sightDef=this.primarySight;
+          this.currentSlot="primary";
+          this.equipWeapon(equippedWeapon({
+            id: this.primaryWeaponId, attachments: attachmentMap(this.opts.loadout.attachments),
+            slot: "primary", ammoInMag: this.primaryAmmoInMag,
+          }));
           this.refillAmmoOnRespawn();this.buildViewmodel();
         }
         const reward=survivalKillReward(this.survivalUpgradeRanks,head);
@@ -9621,7 +12272,7 @@ export class FPSEngine {
       // for Gun Game (where the player cycles through every progression weapon):
       // per-weapon skin challenges (Breacher, Longshot, etc.) read this map to
       // progress on the weapon actually used, not the match-start weapon.
-      if (!this.opts.firingRange && sourceWeaponId !== "perk_explonando") this.recordPerWeaponKill(sourceWeaponId, head, victim);
+      if (!this.opts.firingRange && sourceWeaponId !== "equipment_frag") this.recordPerWeaponKill(sourceWeaponId, head, victim);
       if (this.opts.mode === "ctf" && (this.opts.team === "red" || this.opts.team === "blue") &&
         isFlagDefenseKill(flagAtHome(this.ctfFlags[this.opts.team]), victim.pos, ctfHome(this.opts.team, this.map.id))) this.defenseKills++;
       if (this.opts.mode === "tdm") this.teamScores[this.opts.team as "red" | "blue"] += 1;
@@ -9650,7 +12301,7 @@ export class FPSEngine {
       this.registerPlayerKill();
       // Gun Game: advance the local player's tier on each kill. If they were
       // already on the final weapon (the knife), this kill wins the match.
-      if (this.opts.mode === "gungame" && sourceWeaponId !== "perk_explonando") {
+      if (this.opts.mode === "gungame") {
         const won = this.advanceLocalGungameTier();
         if (won) { this.finalizeMatchLocal(); return; }
       }
@@ -9667,22 +12318,43 @@ export class FPSEngine {
     return buildGunGameWeapons(this.opts.gungamePreset, this.opts.gungameMultiplier);
   }
 
-  // Advance the local player's Gun Game tier after a kill. Updates weaponId,
-  // effective stats, sight, and ammo to the next progression weapon. Returns
-  // true if the player was already on the final tier (the knife) — meaning
-  // this kill wins the match.
+  // Offline Gun Game resolves the same shared attachment kit the server does.
+  private resolveGungameAttachmentsLocal(weapons: readonly string[]) {
+    return buildGunGameAttachments(weapons);
+  }
+
+  // Equip the weapon of Gun Game tier `index`.
+  //
+  // One implementation for every caller (offline advance, match start, and the
+  // server's gungameProgress). The tier is a primary slot whose attachments come
+  // from the shared per-match kit, and it goes through the same equip funnel as a
+  // loadout swap — which is what resets the outgoing weapon's runtime state
+  // (alternate fire, bolt chamber, bursts, reload) that a bare `weaponId =`
+  // assignment used to leave behind.
+  private equipGungameTier(index: number, serverWeaponId?: string): void {
+    const tierId = serverWeaponId ?? this.gungameWeapons[index] ?? this.gungameWeapons[0];
+    this.equipWeapon(equippedWeapon({
+      id: tierId,
+      attachments: this.gungameAttachments[tierId] ?? NO_ATTACHMENTS,
+      slot: "primary",
+      ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
+    }));
+  }
+
+  // Advance the local player's Gun Game tier after a kill. Returns true if the
+  // player was already on the final tier (the knife) — meaning this kill wins
+  // the match.
   private advanceLocalGungameTier(): boolean {
     const last = this.gungameWeapons.length - 1;
     if (canCompleteGunGame(this.gungameIndex, this.gungameWeapons, this.weaponId)) return true;
-    this.gungameIndex = Math.min(last, this.gungameIndex + 1);
-    this.weaponId = this.gungameWeapons[this.gungameIndex];
-    if (weaponById(this.weaponId).category === "melee") { this.aiming = false; this.adsProgress = 0; }
-    const w = weaponById(this.weaponId);
-    this.eff = computeEffectiveStats(w, this.getCurrentAttachments());
-    this.sightDef = sightDefForType(this.eff.sightType);
-    if(isThrowingKnife(this.weaponId))this.throwingKnifeState=fullThrowingKnives();
-    this.ammoInMag = isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:this.eff.magSize;
-    this.reloading = false;
+    // One authority (stage D): online, the server advances progression and sends
+    // gungameProgress. A client that also advanced itself could run a tier ahead
+    // of the weapon the server scores shots with — the "hit but no damage"
+    // symptom. Offline the engine is the only authority.
+    if (!this.opts.online) {
+      this.gungameIndex = Math.min(last, this.gungameIndex + 1);
+      this.equipGungameTier(this.gungameIndex);
+    }
     // ---- Play the weapon-swap animation + SFX on tier-up ----
     this.startWeaponSwapVisual();
     this.sound.play("swap", { volume: 0.5 });
@@ -9750,7 +12422,8 @@ export class FPSEngine {
     // Armory challenge or permanent weapon mastery progression.
     if(weaponId===ORBITAL_REAPER_ID)return;
     // Count only attachments mounted on the weapon credited for the elimination.
-    // Gun Game weapons have no authored attachments regardless of saved loadout.
+    // Gun Game tiers carry the match's SHARED kit, not a personal build, so their
+    // attachments never advance personal mastery or attachment challenges.
     if (weaponId === this.weaponId && this.opts.mode !== "gungame") {
       for (const attachmentId of Object.values(this.getCurrentAttachments())) {
         if (attachmentId) this.perAttachmentKills.set(attachmentId, (this.perAttachmentKills.get(attachmentId) ?? 0) + 1);
@@ -9760,9 +12433,13 @@ export class FPSEngine {
     const actions = this.perWeaponActions.get(weaponId) ?? {};
     const bump = (metric: WeaponConditionMetric) => { actions[metric] = (actions[metric] ?? 0) + 1; };
     if (weaponId === this.weaponId) {
-      const slots = weaponAttachmentSlots(weaponById(weaponId));
+      const currentWeapon = weaponById(weaponId);
+      if (recordMagazineKill(this.magazineKillsByWeapon, weaponId, currentWeapon.category === "lmg"))
+        bump("double_kills_without_reload");
+      const slots = weaponAttachmentSlots(currentWeapon);
       const atts = this.getCurrentAttachments();
-      // Gun Game deliberately does not auto-award no-attachment challenges.
+      // Gun Game deliberately does not auto-award no-attachment challenges:
+      // its kit is shared by the lobby rather than chosen by the player.
       if (slots.length > 0 && this.opts.mode !== "gungame") {
         if (slots.every(slot => !atts[slot])) bump("bare_kills");
         if (slots.every(slot => !!atts[slot])) bump("fully_equipped_kills");
@@ -9881,7 +12558,7 @@ export class FPSEngine {
     this.addKillConfirmedTag({
       id: "offline-tag-" + (++this.kcNextTagId),
       victimId, victimTeam, pos: [...pos] as Vec3,
-      expiresAt: Date.now() + KC_TAG_LIFETIME_MS,
+      expiresAt: killConfirmedTagExpiresAt(Date.now(), KC_TAG_LIFETIME_MS),
     });
   }
   private animateKillConfirmedTags(now: number) {
@@ -9950,20 +12627,22 @@ export class FPSEngine {
     }
     this.mouseDown = false;
     this.touchFiring = false;
-    this.burstShotsLeft = 0;
+    this.burstShotsLeft = 0; this.fanHammerBurstActive = false;
   }
 
   private deliverMatchEnd(result: MatchEndResult) {
-    this.matchFinishingLabel = result.won ? "VICTORY" : "MATCH COMPLETE";
+    const payload: MatchEndResult = { matchRunId: this.matchRunId, ...result };
+    this.matchFinishingLabel = payload.won ? "VICTORY" : "MATCH COMPLETE";
     this.emitHud(performance.now()); // Final standings are available before the results screen.
     this.finaleTimer = setTimeout(() => {
       this.finaleTimer = null;
-      if (!this.disposed) this.opts.onMatchEnd(result);
+      if (!this.disposed) this.opts.onMatchEnd(payload);
     }, MATCH_FINALE_DURATION_MS);
   }
 
   private finalizeMatchLocal() {
     if (this.matchEnded) return;
+    if(this.operation&&this.operation.status==="active")this.operation={...this.operation,status:"failed"};
     this.beginMatchFinale();
     const isSurvival = this.opts.mode === "survival";
     const objectiveScore = this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills;
@@ -9990,7 +12669,7 @@ export class FPSEngine {
     const isFfaStyle = this.opts.mode === "ffa" || this.opts.mode === "gungame";
     const ownTeam = this.opts.team as "red" | "blue";
     const otherTeam = ownTeam === "red" ? "blue" : "red";
-    const won = isSurvival ? (this.survivalTier==="default" && this.getSurvivalClearedWaves()>=30)
+    const won = this.operation ? this.operation.status==="won" : isSurvival ? (this.survivalTier==="default" && this.getSurvivalClearedWaves()>=30)
       : this.opts.mode === "killconfirmed" ? this.teamScores[ownTeam] > this.teamScores[otherTeam]
       : isFfaStyle ? (standings[0]?.id === this.selfId)
       : (this.teamScores[this.opts.team as "red" | "blue"] >
@@ -10006,11 +12685,12 @@ export class FPSEngine {
       perWeaponActions: Object.fromEntries(this.perWeaponActions),
       perAttachmentKills: Object.fromEntries(this.perAttachmentKills),
       confirmations: this.confirmations, denials: this.denials,
+      ...(this.operation ? {operation:{...this.operation}} : {}),
       ...(isSurvival ? { survivalWaves: this.getSurvivalClearedWaves(), survivalTier: this.survivalTier } as any : {}),
     });
   }
 
-  private finalizeMatch(standings: any, winnerTeam: string | null, teamScores?: { red: number; blue: number }) {
+  private finalizeMatch(standings: any, winnerTeam: string | null, teamScores?: { red: number; blue: number }, modeStats?: MatchEndResult["modeStats"], onlineMatchToken?: string) {
     if (this.matchEnded) return;
     // A score-limit matchEnd may arrive without another periodic snapshot.
     // Apply the server's definitive scores and each player's final K/D first.
@@ -10049,14 +12729,16 @@ export class FPSEngine {
     // winner id differently. Treat gungame like ffa: the local player wins if
     // they're at the top of the standings.
     const isFfaStyle = this.opts.mode === "ffa" || this.opts.mode === "gungame";
-    const won = isSurvival ? (this.survivalTier==="default" && winnerTeam === "blue")
-      : (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf") ? winnerTeam === this.opts.team
+    if(this.operation)this.operation={...this.operation,status:winnerTeam==="blue" ? "won" : "failed"};
+    const won = this.operation ? winnerTeam==="blue" : isSurvival ? (this.survivalTier==="default" && winnerTeam === "blue")
+      : (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" || this.opts.mode === "searchdestroy" || this.opts.mode === "hardpoint" || this.opts.mode === "frontier") ? winnerTeam === this.opts.team
       : isFfaStyle ? (winnerTeam === "ffa" ? (standings[0]?.id === this.selfId) : (standings[0]?.id === this.selfId))
       : true;
     // End-of-match SFX: victory fanfare or defeat tone.
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
+      onlineMatchToken,
       kills: me?.kills ?? this.kills, deaths: me?.deaths ?? this.deaths, headshots: this.headshots, assists:me?.assists??0, won: !!won,
       score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: true, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
@@ -10064,7 +12746,17 @@ export class FPSEngine {
       perWeaponKills: Object.fromEntries(this.perWeaponKills),
       perWeaponActions: Object.fromEntries(this.perWeaponActions),
       perAttachmentKills: Object.fromEntries(this.perAttachmentKills),
+      modeStats:{
+        ...modeStats,
+        ...(modeStats?.searchDestroy?{searchDestroy:{...modeStats.searchDestroy,
+          playerRoundsWon:this.opts.team==="red"?modeStats.searchDestroy.redRounds:modeStats.searchDestroy.blueRounds,
+          plants:modeStats.searchDestroy.plants??this.searchDestroyPlants,
+          defuses:modeStats.searchDestroy.defuses??this.searchDestroyDefuses}}:{}),
+        ...(modeStats?.hardpoint?{hardpoint:{...modeStats.hardpoint,playerObjectiveSeconds:modeStats.hardpoint.playerObjectiveSeconds??0}}:{}),
+        ...(this.opts.mode==="frontier"?{frontier:{ammoRemaining:this.frontierAmmoRemaining??0}}:{}),
+      },
       confirmations: this.confirmations, denials: this.denials,
+      ...(this.operation ? {operation:{...this.operation}} : {}),
       ...(isSurvival ? { survivalWaves: this.getSurvivalClearedWaves(), survivalTier: this.survivalTier } as any : {}),
     });
   }
@@ -10084,19 +12776,19 @@ export class FPSEngine {
       weapon.id === "pistol_bastion" ? 0.75 : 0.6;
     this.yaw += (Math.random() - 0.5) * kick * yawVariance;
     // A heavy shot must also be visible in the weapon/hands, not just the
-    // camera. This remains rigid-body motion shared by all viewmodel parts.
-    const visualWeight = Math.max(1, Math.min(1.7,
-      this.eff.recoil / 1.65 + (weapon.category === "lmg" ? 0.25 : 0)));
-    const perk = recoilMultiplier(this.activePerkId);
-    this.vmRecoilZ = Math.min(0.115, this.vmRecoilZ + 0.04 * visualWeight * perk);
-    this.vmRecoilPitch = Math.min(0.17, this.vmRecoilPitch + 0.05 * visualWeight * perk);
+    // camera. This remains rigid-body motion shared by all viewmodel parts, but
+    // close-quarter automatics get a much smaller model kick: at 700+ rpm a big
+    // vertical model punch reads as permanent shake over the target.
+    const modelKick = viewmodelKickPerShot(weapon.category, this.eff.recoil, recoilMultiplier(this.activePerkId));
+    this.vmRecoilZ = Math.min(modelKick.travelCap, this.vmRecoilZ + modelKick.travel);
+    this.vmRecoilPitch = Math.min(modelKick.pitchCap, this.vmRecoilPitch + modelKick.pitch);
   }
 
   private triggerMuzzleFlash(akimboHand?: AkimboHand) {
     // The crossbow has no firearm flash. Bulwark's integrated P-9 also hides
     // its first-person flash: the camera-space effect obscures the shield visor.
     // The standalone P-9 keeps its normal flash and all shots still fire.
-    if (this.weaponId === "crossbow_reclaimer" || this.weaponId === RIOT_SHIELD_ID) return;
+    if (usesBoltCharges(this.weaponId) || this.weaponId === RIOT_SHIELD_ID) return;
     const suppressed = this.getCurrentAttachments().barrel === "barrel_suppressor";
     const flash=akimboHand==="left"&&this.akimboLeftFlash?this.akimboLeftFlash:this.muzzleFlash;
     const light=akimboHand==="left"&&this.akimboLeftLight?this.akimboLeftLight:this.muzzleLight;
@@ -10174,6 +12866,22 @@ export class FPSEngine {
     this.ballisticDecals.delete(id);
     // Mutating cover invalidates the optional city broadphase immediately.
     invalidateMapCoverIndex(this.map);
+  }
+
+  /** Distance at which the current shot's material trace was stopped by cover,
+   * or null when the round was not absorbed by a surface inside its range.
+   * Used by drill rounds to detonate on the panel instead of only in a body. */
+  private offlineCoverStoppedAt(origin:Vec3,dir:Vec3):number|null{
+    const range=maxWeaponHitRange(this.eff.range,this.eff);
+    const trace=traceCoverPenetration(this.coverForRay(origin,dir,range),origin,dir,range,
+      this.eff.coverPenetration??0,this.weaponId==="wonder_phasebreaker");
+    if(!Number.isFinite(trace.blockedAt)||trace.blockedAt>range||!trace.blockedBox)return null;
+    // Identical rule to the server: a drill round only detonates on a soft
+    // surface it can punch through, never on concrete or unlabelled solids.
+    const box=trace.blockedBox;
+    if(box.kind!=="cover"||box.environmentId||
+      !box.material||!["glass","thin_wood","light_cover","sheet_metal"].includes(box.material))return null;
+    return Math.max(.05,trace.blockedAt-.06);
   }
 
   private damageLocalBallisticCover(origin:Vec3,dir:Vec3,range:number,power:number,damage:number,stopAt=Infinity){
@@ -10268,24 +12976,24 @@ export class FPSEngine {
     if(destroyed)this.hideBrokenBallisticCover(impact.coverId);
   }
 
-  private spawnTracer(origin: Vec3, dir: Vec3, skinId: string, penetrationPower = 0, range = this.eff.range, serverStop?:number) {
-    const skin = weaponSkinById(skinId);
+  private spawnTracer(origin: Vec3, dir: Vec3, _skinId: string, penetrationPower = 0, range = this.eff.range, serverStop?:number, sourceWeaponId = this.weaponId) {
+    const cue = tracerIdentity(sourceWeaponId);
     // Visual path must match the damage ray: punching through thin cover cannot
     // draw a tracer that stops at the entry face. Structural cover still stops it.
     const maxT = Math.max(0,Math.min(range,serverStop!==undefined&&Number.isFinite(serverStop)
-      ?serverStop:traceCoverPenetration(this.coverForRay(origin,dir,range), origin, dir, range, penetrationPower, this.weaponId==="wonder_phasebreaker").blockedAt));
+      ?serverStop:traceCoverPenetration(this.coverForRay(origin,dir,range), origin, dir, range, penetrationPower, sourceWeaponId==="wonder_phasebreaker").blockedAt));
     const endX = origin[0] + dir[0] * maxT, endY = origin[1] + dir[1] * maxT, endZ = origin[2] + dir[2] * maxT;
     const geo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(origin[0] - this.pos.x, origin[1] - (this.pos.y + EYE_HEIGHT), origin[2] - this.pos.z),
       new THREE.Vector3(endX - this.pos.x, endY - (this.pos.y + EYE_HEIGHT), endZ - this.pos.z),
     ]);
-    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(skin.emissive ?? "#ffcc66"), transparent: true, opacity: 0.45 });
+    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(cue.color), transparent: true, opacity: 0.45 });
     const line = new THREE.Line(geo, mat);
     line.position.set(this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z);
     this.scene.add(line);
     // Short life + low opacity so tracers are a subtle visual cue, not a screen-obscuring
     // mess. Especially important on the death screen where many tracers can accumulate.
-    this.tracers.push({ line, born: performance.now(), life: 45 });
+    this.tracers.push({ line, born: performance.now(), life: cue.life });
   }
 
   // Spawn a visible rocket projectile that travels from `origin` along `dir`
@@ -10307,6 +13015,11 @@ export class FPSEngine {
       const t = rayBox(origin, ndir, cov.pos, cov.size);
       if (t !== null && t < maxT) maxT = t;
     }
+    // A rocket always has to leave the tube. Firing from inside a cover volume
+    // (a deck hatch, a doorway) started the ray *inside* a box, so maxT came out
+    // at ~0: the projectile lived for one frame at the camera and the shot read
+    // as "ammo spent, nothing fired".
+    if (!Number.isFinite(maxT) || maxT < .2) maxT = 1.6;
     // Include the actual local human as an impact candidate when a bot launches.
     const rocketOwnerId=shooter?.id??this.selfId;
     const rocketOwnerTeam=shooter?.team??(this.opts.team as string);
@@ -10534,31 +13247,46 @@ export class FPSEngine {
     }
   }
 
-  private startReload() {
+  private startReload(auto=false) {
     if (this.equipmentAction) return;
     if (usesWonderCharges(weaponById(this.weaponId))) return;
     const special = weaponById(this.weaponId).special;
-    if (special?.kind === "heat") {
+    const heatConfig = effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments());
+    // `weapon.special.kind === heat` and a heat CONVERSION attachment are both
+    // vented with R. `special` stays the catalog special so the vent timeline
+    // below (and the HUD's VENTING read-out) keep working for both.
+    if (heatConfig) {
       const heat = this.heatStates.get(this.weaponId)?.heat ?? 0;
       if (this.reloading || !this.alive || heat <= 0) return;
       if (this.sprinting && this.activePerkId !== "field_loader") return;
       this.reloading = true;
       this.fpReloadRecoveryUntil=0;
       this.reloadStartedAt = performance.now();
-      this.reloadDurationMs = (effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ?? special).ventSeconds * 1000 * reloadDurationMultiplier(this.activePerkId);
+      // Vent time is proportional to the current heat (and longer after an
+      // overheat, and longer still with the Precision Charge emitter).
+      this.reloadDurationMs = heatVentDurationMs(heatConfig,heat/(heatConfig.overheatAt||100),{
+        precisionCharge:this.getCurrentAttachments().grip==="grip_precision_charge",
+        perkMultiplier:reloadDurationMultiplier(this.activePerkId),
+      });
       this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
       this.sound.play("reload", { volume: 0.55 });
-      this.socket?.emit("message", { t: "reload" });
+      // `auto` tells the server this vent was triggered by a topped-out gauge,
+      // so it validates against the lockout instead of stored heat alone.
+      this.socket?.emit("message", { t: "reload", ...(auto ? {auto:true} : {}) });
       return;
     }
-    if (this.weaponId==="crossbow_reclaimer" &&
+    if (usesBoltCharges(this.weaponId) &&
         this.getCurrentAttachments().magazine==="mag_bolt_heavy") return; // scavenged heavy arrows only
     if (this.reloading || this.ammoInMag >= this.eff.magSize || !this.alive ||
         !canStartWeaponReload(weaponById(this.weaponId).stats, this.ammoInMag)) return;
+    if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined&&
+      this.frontierAmmoRemaining<=this.ammoInMag)return;
     if (this.sprinting && this.activePerkId !== "field_loader") return;
     // Melee weapons don't reload.
     if (weaponById(this.weaponId).category === "melee") return;
     this.reloading = true;
+    // A reload breaks the sustained-fire streak, even if the magazine was not empty.
+    resetMagazineKillCount(this.magazineKillsByWeapon, this.weaponId);
     this.fpReloadRecoveryUntil=0;
     this.reloadRoundInserted = false;
     this.reloadShellCycleIndex=0;
@@ -10575,11 +13303,102 @@ export class FPSEngine {
       duration = crossbowReloadCycleMs(this.eff.reloadTime, special.quickReloadSeconds, reclaimed) / 1000;
     }
     this.reloadStartedAt = performance.now();
-    this.reloadDurationMs = duration * 1000 * reloadDurationMultiplier(this.activePerkId) *
-      (this.opts.mode==="survival"?survivalReloadMultiplier(this.survivalUpgradeRanks,performance.now()-this.survivalLastKillAt):1);
+    // Frontier reloads are deliberately longer, but topping up only one
+    // akimbo cylinder is quicker than servicing both.
+    const frontierAkimboReloadCount: 1 | 2 | undefined = this.opts.mode==="frontier"&&this.isAkimboActive()
+      ? [this.akimboAmmo.left,this.akimboAmmo.right].filter(n=>n<akimboHandCapacity(this.eff.magSize)).length as 1 | 2
+      : undefined;
+    this.reloadDurationMs = weaponReloadDurationMs(duration, {
+      frontier: this.opts.mode === "frontier",
+      perkMultiplier: reloadDurationMultiplier(this.activePerkId),
+      survivalMultiplier: this.opts.mode === "survival"
+        ? survivalReloadMultiplier(this.survivalUpgradeRanks,performance.now()-this.survivalLastKillAt) : 1,
+      akimboSingleHand: frontierAkimboReloadCount === 1,
+    });
     this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
     this.sound.play(this.weaponId==="pistol_bastion" ? "revolver_reload" : "reload", { volume: 0.55 });
-    this.socket?.emit("message", { t: "reload" });
+    this.socket?.emit("message", { t: "reload", ...(frontierAkimboReloadCount ? {frontierAkimboReloadCount}: {}) });
+  }
+
+  private updateOperationBeacons() {
+    if(!this.operation)return;
+    syncOperationCartCollider(this.map,this.operation);
+    const mission=operationById(this.operation.missionId),goal=mission?.objectives[this.operation.stage];
+    const escortPos=this.operation.escortPos;
+    const showEscort=!!escortPos&&(goal?.kind==='escort'||(goal?.kind==='survive'&&goal.targetHp!==undefined)||this.operation.escortComplete===true);
+    if(showEscort&&escortPos){
+      const payloadName=goal?.kind==='escort'?goal.payload??'Escort vehicle':this.operation.escortPayload??'Escort vehicle';
+      if(!this.operationEscortMesh||this.operationEscortPayload!==payloadName){
+        if(this.operationEscortMesh){
+          this.operationEscortMesh.removeFromParent();
+          this.operationEscortMesh.traverse(o=>{if(o instanceof THREE.Mesh){
+            o.geometry.dispose();for(const material of Array.isArray(o.material)?o.material:[o.material])material.dispose();
+          }});
+          this.operationEscortMesh=undefined;
+        }
+        const group=new THREE.Group();
+        const metal=new THREE.MeshStandardMaterial({color:0x64748b,metalness:.65,roughness:.42});
+        const dark=new THREE.MeshStandardMaterial({color:0x202a34,metalness:.35,roughness:.75});
+        const deck=new THREE.Mesh(new THREE.BoxGeometry(2.05,.22,3.05),metal);deck.position.y=.62;group.add(deck);
+        const chassis=new THREE.Mesh(new THREE.BoxGeometry(1.45,.35,2.35),dark);chassis.position.y=.39;group.add(chassis);
+        for(const x of [-1.02,1.02])for(const z of [-1.12,1.12]){
+          const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.22,14),new THREE.MeshStandardMaterial({color:0x111827,roughness:.95}));
+          wheel.rotation.z=Math.PI/2;wheel.position.set(x,.39,z);group.add(wheel);
+        }
+        if(payloadName.toLowerCase().includes('juggernaut')){
+          const armor=new THREE.MeshStandardMaterial({color:0x8a783b,metalness:.72,roughness:.34});
+          const trim=new THREE.MeshStandardMaterial({color:0x303b36,metalness:.48,roughness:.5});
+          const torso=new THREE.Mesh(new THREE.BoxGeometry(.9,1.02,.58),armor);torso.position.set(0,1.55,0);group.add(torso);
+          const helmet=new THREE.Mesh(new THREE.SphereGeometry(.34,14,10),trim);helmet.position.set(0,2.25,0);group.add(helmet);
+          const visor=new THREE.Mesh(new THREE.BoxGeometry(.42,.12,.035),new THREE.MeshStandardMaterial({color:0xf59e0b,emissive:0x7c3f00,emissiveIntensity:.8}));
+          visor.position.set(0,2.28,-.3);group.add(visor);
+          for(const side of [-1,1]){
+            const shoulder=new THREE.Mesh(new THREE.BoxGeometry(.48,.42,.62),armor);shoulder.position.set(side*.68,1.85,0);group.add(shoulder);
+            const arm=new THREE.Mesh(new THREE.BoxGeometry(.3,.72,.36),trim);arm.position.set(side*.72,1.34,0);group.add(arm);
+            const leg=new THREE.Mesh(new THREE.BoxGeometry(.34,.62,.42),trim);leg.position.set(side*.24,.98,.05);group.add(leg);
+          }
+          const weapon=new THREE.Mesh(new THREE.BoxGeometry(.18,.22,.95),dark);weapon.position.set(.82,1.38,-.43);group.add(weapon);
+        }else if(payloadName.toLowerCase()==='pc'){
+          const pcCase=new THREE.Mesh(new THREE.BoxGeometry(.48,.82,.52),dark);pcCase.position.set(-.48,1.18,.3);group.add(pcCase);
+          const monitor=new THREE.Mesh(new THREE.BoxGeometry(.98,.64,.12),metal);monitor.position.set(.32,1.45,-.24);group.add(monitor);
+          const screen=new THREE.Mesh(new THREE.BoxGeometry(.82,.47,.025),new THREE.MeshStandardMaterial({color:0x0e7490,emissive:0x0891b2,emissiveIntensity:1.1,metalness:.1,roughness:.3}));
+          screen.position.set(.32,1.46,-.315);group.add(screen);
+          const keyboard=new THREE.Mesh(new THREE.BoxGeometry(.62,.045,.24),dark);keyboard.position.set(.28,1.12,-.08);group.add(keyboard);
+          const cable=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x22d3ee,transparent:true,opacity:.95}));cable.name='pc-connection-cable';group.add(cable);
+        }
+        const barGroup=new THREE.Group();barGroup.name='escort-health-group';barGroup.position.set(0,3.05,0);
+        const bg=new THREE.Mesh(new THREE.PlaneGeometry(2.2,.18),new THREE.MeshBasicMaterial({color:0x111827,depthTest:false}));
+        const bar=new THREE.Mesh(new THREE.PlaneGeometry(2.05,.11),new THREE.MeshBasicMaterial({color:0x22c55e,depthTest:false}));
+        bar.position.z=.012;bar.name='escort-health';barGroup.add(bg,bar);group.add(barGroup);
+        this.scene.add(group);this.operationEscortMesh=group;this.operationEscortPayload=payloadName;
+      }
+      this.operationEscortMesh.visible=this.operation.status==='active'&&!this.lobbyActive;
+      this.operationEscortMesh.position.set(...escortPos);
+      const destination=goal?.kind==='escort'?(goal.destination??operationSite(this.map,goal.site??0)):this.operation.escortDestination??escortPos;
+      const dx=destination[0]-escortPos[0],dz=destination[2]-escortPos[2];
+      this.operationEscortMesh.rotation.y=this.operation.escortYaw??Math.atan2(dx,dz);
+      const cable=this.operationEscortMesh.getObjectByName('pc-connection-cable') as THREE.Line|undefined;
+      if(cable){cable.visible=this.operation.escortComplete===true;const target=this.operation.escortConnectionTarget??this.operation.escortDestination;if(target){const local=this.operationEscortMesh.worldToLocal(new THREE.Vector3(target[0],target[1],target[2]));cable.geometry.setFromPoints([new THREE.Vector3(.32,1.46,-.315),local]);cable.geometry.computeBoundingSphere();}}
+      const bar=this.operationEscortMesh.getObjectByName('escort-health') as THREE.Mesh|undefined;
+      if(bar){
+        const ratio=Math.max(0,Math.min(1,(this.operation.escortHp??0)/(this.operation.escortMaxHp??650)));
+        bar.scale.x=ratio;bar.position.x=-(1-ratio)*1.025;
+        (bar.material as THREE.MeshBasicMaterial).color.set(ratio>.5?0x22c55e:ratio>.25?0xf59e0b:0xef4444);
+      }
+      this.operationEscortMesh.getObjectByName('escort-health-group')?.lookAt(this.camera.position);
+    }else if(this.operationEscortMesh)this.operationEscortMesh.visible=false;
+    const sites=[operationTarget(this.operation,this.map),this.operation.intel ? undefined : operationSite(this.map,mission!.optionalObjective.site),goal?.kind==='escort'?(goal.destination??operationSite(this.map,goal.site??0)):undefined];
+    for(let i=0;i<3;i++){
+      if(!this.operationBeacons[i]){
+        const group=new THREE.Group(),material=new THREE.MeshBasicMaterial({color:i===0?0xfbbf24:i===1?0xffffff:0x22c55e,transparent:true,opacity:.75,depthWrite:false});
+        const ring=new THREE.Mesh(new THREE.TorusGeometry(i===1?2:3.5,.08,6,32),material);
+        ring.rotation.x=Math.PI/2;ring.position.y=.12;group.add(ring);
+        const diamond=new THREE.Mesh(new THREE.OctahedronGeometry(.65),material);diamond.position.y=3;group.add(diamond);
+        this.scene.add(group);this.operationBeacons[i]=group;
+      }
+      const group=this.operationBeacons[i],site=sites[i];group.visible=!!site&&this.operation.status==='active'&&!this.lobbyActive;
+      if(site)group.position.set(site[0],site[1],site[2]);group.children[1].rotation.y=performance.now()/1500;
+    }
   }
 
   // ---- Loop ----
@@ -10594,6 +13413,7 @@ export class FPSEngine {
     this.renderer.info.reset();
     this.botRouteBudget.beginWindow(frameStart,this.isCityMap()?1:2);
     this.update(dt);
+    this.updateOperationBeacons();
     if(this.cityInteriorDetailGroups.length)this.updateCityDetailVisibility(performance.now());
     this.worldLightBudget?.update(frameStart,this.camera.position);
     const renderStart=performance.now();
@@ -10611,7 +13431,10 @@ export class FPSEngine {
   };
 
   private update(dt: number) {
+    this.pollController(dt);
     this.updateWonderWorld(performance.now());
+    this.updateSpecialSmoke(performance.now());
+    this.updateSpecialGrenadeFlights(performance.now());
     const survivalPaused=this.opts.mode==="survival"&&
       (this.opts.online?this.survivalServerPaused:(this.survivalMenuPaused||!!this.survivalUpgradeOffer));
     if(survivalPaused&&!this.matchEnded&&!this.lobbyActive){
@@ -10638,6 +13461,7 @@ export class FPSEngine {
       this.survivalPauseStartedAt=0;
     }
     this.tickDeployCovers();
+    this.updateModeInteraction(performance.now());
     this.updateFlashAudio(performance.now());
     // Cinematic finish: keep recently killed operatives visible but never
     // simulate another combat tick or change match results after the verdict.
@@ -10656,6 +13480,16 @@ export class FPSEngine {
       }
       return;
     }
+    if(this.opts.mode==="searchdestroy"&&this.searchDestroyState?.phase==="round_end"){
+      const now=performance.now(),started=this.searchDestroyRoundFinaleStartedAt||now;
+      this.updateCombatantMeshes(dt*MATCH_FINALE_PLAYBACK_RATE,now);
+      this.explosionEffects?.update(started+(now-started)*MATCH_FINALE_PLAYBACK_RATE,this.camera.position);
+      this.camera.position.set(this.pos.x,this.pos.y+EYE_HEIGHT,this.pos.z);
+      this.camera.rotation.set(this.pitch,this.yaw+Math.PI,0,"YXZ");
+      if(now-this.lastHudAt>80){this.lastHudAt=now;this.emitHud(now);}
+      return;
+    }
+    this.searchDestroyRoundFinaleStartedAt=0;
     this.tickDeathBombs();
     this.tickBulletSpitters();
     if (this.opts.mode === "killconfirmed") this.animateKillConfirmedTags(performance.now());
@@ -10751,10 +13585,26 @@ export class FPSEngine {
     // move, shoot, or play weapon animations. This prevents the jarring
     // effect of the gun continuing to sway/recoil while the player is dead.
     if (!this.alive && !this.matchEnded) {
+      if(this.bayonetChargeActive)this.finishBayonetCharge("blocked",false);
       this.updateRiotModels(); // hide the local panel and continue remote stance updates
-      // Keep the camera at the death position (don't follow movement — there is none).
-      this.camera.position.set(this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z);
-      this.camera.rotation.set(this.pitch, this.yaw + Math.PI, 0, "YXZ");
+      // Follow the selected living teammate in S&D. The dead-player branch
+      // returns before the normal camera update below, so it must do this here.
+      const spectatorTargets=this.opts.mode==="searchdestroy"
+        ? [...this.combatants.values()].filter(c=>c.id!==this.selfId&&c.alive&&c.team===this.opts.team)
+        : [];
+      let spectatorTarget=spectatorTargets.find(c=>c.id===this.spectatorTargetId);
+      if(spectatorTargets.length&&!spectatorTarget){
+        spectatorTarget=[...spectatorTargets].sort((a,b)=>
+          Math.hypot(a.pos[0]-this.pos.x,a.pos[2]-this.pos.z)-Math.hypot(b.pos[0]-this.pos.x,b.pos[2]-this.pos.z))[0];
+        this.spectatorTargetId=spectatorTarget.id;
+      }else if(!spectatorTargets.length)this.spectatorTargetId=undefined;
+      if(spectatorTarget){
+        this.camera.position.set(spectatorTarget.pos[0],spectatorTarget.pos[1]+EYE_HEIGHT,spectatorTarget.pos[2]);
+        this.camera.rotation.set(spectatorTarget.pitch??0,(spectatorTarget.yaw??0)+Math.PI,0,"YXZ");
+      }else{
+        this.camera.position.set(this.pos.x,this.pos.y+EYE_HEIGHT,this.pos.z);
+        this.camera.rotation.set(this.pitch,this.yaw+Math.PI,0,"YXZ");
+      }
       // Hide the entire first-person rig. In particular the articulated
       // support ARM is a separate camera child, not a vmPart: hiding only
       // the glove left a detached raised forearm after combat/lava deaths.
@@ -10786,11 +13636,16 @@ export class FPSEngine {
       this.projectiles = [];
       // Still tick respawns (offline) + emit HUD so the respawn countdown shows.
       const now = performance.now();
-      if (!this.opts.online && this.respawnAt === 0) {
-        this.respawnAt = now + (this.opts.mode === "survival" ? SURVIVAL_RESPAWN_MS : RESPAWN_DELAY_MS);
+      if (!this.opts.online && this.opts.mode !== "searchdestroy" && this.respawnAt === 0) {
+        this.respawnAt = now + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? RESPAWN_DELAY_MS);
       }
-      if (!this.opts.online && this.respawnAt && now >= this.respawnAt) {
-        this.respawnSelf();
+      // The death timer only ARMS the prompt: nothing comes back on its own.
+      // Online too — the client estimate is what draws the prompt, and the
+      // server waits for the click. Survival reinforcement is a shared wave
+      // pool with no death timer, so it keeps its automatic return.
+      if (this.opts.mode !== "searchdestroy" && this.respawnAt && now >= this.respawnAt) {
+        if (this.opts.mode === "survival") { if (!this.opts.online) this.respawnSelf(); }
+        else this.armRespawnPrompt(now);
       }
       if (now - this.lastHudAt > 100) {
         this.lastHudAt = now;
@@ -10801,6 +13656,8 @@ export class FPSEngine {
       this.updateCombatantMeshes(dt, now);
       return;
     }
+    if(this.opts.mode==="survival")this.updateSurvivalObjectiveMarkers();
+
     // Survival wave management (offline)
     if (!this.opts.online && this.opts.mode === "survival" && !this.matchEnded) {
       this.updateSurvival(dt);
@@ -10860,8 +13717,21 @@ export class FPSEngine {
       }
     } else if (this.reloading && performance.now() >= this.reloadEndsAt) {
       this.reloading = false;
-      if (weaponById(this.weaponId).special?.kind === "heat") this.heatStates.set(this.weaponId, freshHeat());
-      else this.ammoInMag = this.eff.magSize;
+      // Vent finished. A heat CANNON has no belt; a heat CONVERSION (Hailstrom +
+      // Overdrive) does, so its vent also hands back a full belt — otherwise the
+      // gun would keep "reloading" empty forever after the gauge reached zero.
+      if (weaponById(this.weaponId).special?.kind === "heat") {
+        this.heatStates.set(this.weaponId, freshHeat());
+      }
+      else if(heatConversionReloadIsVent(weaponById(this.weaponId),this.getCurrentAttachments())){
+        this.heatStates.set(this.weaponId, freshHeat());
+        this.ammoInMag = this.eff.magSize;
+        this.sound.play("reload",{volume:.4});
+      }
+      else if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
+        const reserve=Math.max(0,this.frontierAmmoRemaining-this.ammoInMag);
+        this.ammoInMag=Math.min(this.eff.magSize,this.ammoInMag+reserve);
+      }else this.ammoInMag = this.eff.magSize;
       if(this.weaponId==="pistol_bastion")this.sound.play("revolver_close",{volume:.54});
       if(this.isAkimboActive())this.refillCurrentAkimboAmmo();
       this.saveAmmoToSlot(this.currentSlot);
@@ -10879,21 +13749,28 @@ export class FPSEngine {
       if(isThrowingKnife(this.weaponId))this.ammoInMag=refreshedKnives.charges;
     }
     const akimbo=this.isAkimboActive();
+    const fanHammerActive=isFanHammer(this.weaponId,this.getCurrentAttachments().grip);
     const wantFire = !this.inputSuspended && ((this.mouseDown&&this.pointerLocked) ||
       (akimbo&&!this.mechActive&&this.akimboRightDown&&this.pointerLocked) ||
-      (this.touchMode&&(this.touchFiring||(akimbo&&this.touchAkimboRight))));
-    const inputActive = !this.inputSuspended && (this.pointerLocked || this.touchMode);
+      ((this.touchMode||this.controllerActive)&&(this.touchFiring||(akimbo&&this.touchAkimboRight))));
+    const inputActive = !this.inputSuspended && (this.pointerLocked || this.touchMode || this.controllerActive);
     // Effective aim: manually held ADS (RMB / ADS button) OR auto-ADS-while-firing.
-    const fanHammer=isFanHammer(this.weaponId,this.getCurrentAttachments().grip);
-    const wantsAds = !this.mechActive && !fanHammer && !akimbo && (this.manualAiming || (this.weaponId!==RIOT_SHIELD_ID && this.autoAdsOnFire && wantFire && this.alive));
+    const wantsAds = !this.mechActive && !akimbo && !this.fanHammerBurstActive && (this.manualAiming || (this.weaponId!==RIOT_SHIELD_ID && this.autoAdsOnFire && wantFire && this.alive));
     // Shift / mobile auto-sprint takes priority: ADS cannot silently cancel sprint.
+    const aimNow=performance.now(),wasAiming=this.aiming;
     this.aiming = !this.equipmentAction && !this.reloading && wantsAds &&
-      !isTaserAdsBlocked(this.equipmentAdsBlockedUntil,performance.now()) &&
+      !isTaserAdsBlocked(this.equipmentAdsBlockedUntil,aimNow) &&
       !this.sprinting;
+    if(this.aiming){if(!wasAiming)this.precisionChargeStartedAt=aimNow;}
+    else this.precisionChargeStartedAt=-Infinity;
+    // The HUD charge window reopens only after a full-charge lockout has cooled.
+    if(this.precisionChargeStartedAt<this.precisionChargeLockedUntil)
+      this.precisionChargeStartedAt=this.precisionChargeLockedUntil;
+    this.tickOfflineFlashBreacher(performance.now());
     if(this.mechActive){
       const now=performance.now();
       if(wantFire)this.fireMech("minigun",now);
-      if((this.mechRightDown&&this.pointerLocked)||(this.touchMode&&this.touchAiming))this.fireMech("secondary",now);
+      if((this.mechRightDown&&this.pointerLocked)||((this.touchMode||this.controllerActive)&&this.touchAiming))this.fireMech("secondary",now);
       this.mousePressedThisFrame=false;this.touchPressedThisFrame=false;this.mechRightPressed=false;
       this.akimboRightPressedThisFrame=false;this.touchAkimboRightPressedThisFrame=false;
     } else if(akimbo&&!this.equipmentAction&&!this.inputSuspended&&inputActive){
@@ -10940,7 +13817,7 @@ export class FPSEngine {
          this.akimboRightPressedThisFrame||this.touchAkimboRightPressedThisFrame))this.startReload();
       this.mousePressedThisFrame=false;this.touchPressedThisFrame=false;
       this.akimboRightPressedThisFrame=false;this.touchAkimboRightPressedThisFrame=false;
-    } else if (!this.equipmentAction && (wantFire || this.burstShotsLeft > 0)) {
+    } else if (!this.equipmentAction && (wantFire || this.burstShotsLeft > 0 || this.fanHammerBurstActive)) {
       const w = weaponById(this.weaponId);
       const now = performance.now();
       // Semi-auto and burst weapons used to skip fireOneShot at zero ammo.
@@ -10956,16 +13833,28 @@ export class FPSEngine {
         this.sound.play("wonder_error", { volume: .7, throttleMs: 240 });
       }
       // ---- Burst-fire in progress: continue the burst even after trigger release ----
-      if (this.burstShotsLeft > 0 && now >= this.burstNextAt && this.ammoInMag > 0) {
-        this.fireOneShot(w);
+      if (this.burstShotsLeft > 0 && now >= this.burstNextAt && this.ammoInMag > 0 &&
+          (!this.fanHammerBurstActive || (!this.reloading&&!this.sprinting&&this.alive&&!this.matchEnded))) {
+        const fanHammerShot=this.fanHammerBurstActive;
+        this.fireOneShot(w,undefined,fanHammerShot);
         this.burstShotsLeft -= 1;
         if (this.burstShotsLeft > 0) {
-          // Shared burst cadence is faster than inter-burst recovery, but DMRs
-          // deliberately space precision shots further apart.
-          this.burstNextAt = now + burstShotIntervalMs(this.eff.fireRate, w.category);
+          // Fan the Hammer empties the remaining cylinder at its dedicated cadence.
+          // Ordinary bursts use their weapon-specific burst interval.
+          this.burstNextAt = now + (fanHammerShot
+            ? weaponFireIntervalMs(FAN_HAMMER_FIRE_RATE)
+            : burstShotIntervalMs(this.eff.fireRate, w.category, !!this.eff.hyperburst));
         } else {
+          this.fanHammerBurstActive=false;
+          if(this.eff.hyperburst){
+            // Definite end-of-group cue: capacitor flashes, and the audio gets a
+            // brighter report than a single round so a three-round volley is
+            // audible even when the player is not watching the muzzle.
+            this.hyperburstFlashUntil=now+90;
+            this.sound.play("shot_dmr",{volume:.26,throttleMs:120});
+          }
           // Burst complete — enforce a longer inter-burst delay (the weapon's stated fireRate).
-          this.burstEndsAt = now + 1000 / Math.max(1, this.eff.fireRate);
+          this.burstEndsAt = now + weaponFireIntervalMs(this.eff.fireRate);
         }
       }
       // ---- Decide whether to START a new shot / burst ----
@@ -10973,17 +13862,30 @@ export class FPSEngine {
         const isAuto = this.eff.auto;
         const isBurst = (w.stats.burst ?? 1) > 1;
         const isSemi = !isAuto && !isBurst;
-        if (isAuto) {
+        if(fanHammerActive){
+          // The main trigger remains precision/semi-auto; alternate fire starts
+          // a separate magazine-emptying burst.
+          if((this.mousePressedThisFrame||this.touchPressedThisFrame)&&this.ammoInMag>0&&weaponShotReady(now,this.lastShotAt,weaponFireIntervalMs(this.eff.fireRate),.9))
+            this.fireOneShot(w);
+        } else if (isAuto) {
           // Full-auto: fire continuously while trigger is held, gated by fireRate.
-          if (now - this.lastShotAt > 1000 / Math.max(1, this.eff.fireRate) * 0.9) {
+          // A heat conversion fires on its own belt and only stops when a shot is
+          // refused (belt empty or gauge full); the refusal path owns the vent.
+          if (weaponShotReady(now,this.lastShotAt,weaponFireIntervalMs(this.eff.fireRate),.9)) {
             this.fireOneShot(w);
           }
         } else if (isBurst) {
           // Burst-fire: only fire on the press edge (trigger pull), not while held.
           if ((this.mousePressedThisFrame || this.touchPressedThisFrame) && this.ammoInMag > 0) {
-            this.burstShotsLeft = Math.min(w.stats.burst ?? 1, this.ammoInMag);
-            this.burstNextAt = now;
+            const rounds=Math.min(w.stats.burst ?? 1, this.ammoInMag);
+            // The press edge used to arm the burst counter only, so the FIRST
+            // round of every group waited for the next frame. On Hyperburst the
+            // three rounds then land inside ~40 ms with nothing to show for it.
+            this.fireOneShot(w);
+            this.burstShotsLeft = rounds-1;
+            this.burstNextAt = now + burstShotIntervalMs(this.eff.fireRate, w.category, !!this.eff.hyperburst);
             this.burstEndsAt = Infinity;  // locked until burst completes
+            if(rounds<=1)this.burstEndsAt = now + weaponFireIntervalMs(this.eff.fireRate);
           }
         } else if (isSemi) {
           // For an ordinary single-bolt crossbow the reload itself controls
@@ -10991,8 +13893,9 @@ export class FPSEngine {
           const singleBolt = w.special?.kind === "bolt" &&
             crossbowReloadControlsCadence(this.eff.magSize);
           const ready = singleBolt ||
-            now-this.lastShotAt > 1000/Math.max(w.special?.kind==="bolt" ? .1 : 1,this.eff.fireRate) *
-              (w.special?.kind==="bolt" ? 1 : .9);
+            weaponShotReady(now,this.lastShotAt,
+              weaponFireIntervalMs(this.eff.fireRate,w.special?.kind==="bolt" ? .1 : 1),
+              w.special?.kind==="bolt" ? 1 : .9);
           if(w.wonder?.kind==="rail"){
             // Railgun must be deliberately charged by holding fire. No accidental instant shot.
             if(this.ammoInMag<=0||this.reloading){
@@ -11004,8 +13907,12 @@ export class FPSEngine {
             }
           }else{
             const chronoRecall=w.wonder?.kind==="chrono"&&!!this.chronoAnchor&&this.chronoAnchor.expiresAt>Date.now();
-            if((this.mousePressedThisFrame||this.touchPressedThisFrame)&&
-                (this.ammoInMag>0||chronoRecall)&&ready)this.fireOneShot(w);
+            // A single-bolt crossbow is paced by its own nock, so a HELD trigger
+            // re-fires the moment that nock completes. Requiring a fresh press
+            // edge swallowed every pull made during the reload — the crossbow
+            // looked like it fired once and then stopped dealing damage.
+            const triggerIntent=this.mousePressedThisFrame||this.touchPressedThisFrame||(singleBolt&&wantFire);
+            if(triggerIntent&&(this.ammoInMag>0||chronoRecall)&&ready)this.fireOneShot(w);
           }
         }
       }
@@ -11037,6 +13944,7 @@ export class FPSEngine {
     syncFirstPersonCameraFov(this.camera, this.baseFov, this.sightDef,
       this.adsProgress, this.weaponId === RIOT_SHIELD_ID);
     this.positionViewmodel();
+    this.updateBayonetChargeVisuals(dt);
     // An equipment throw can pose the left arm above the camera. Akimbo hides
     // the offhand once that throw is done; the sleeve must stay hidden too.
     syncFirstPersonSupportArmVisibility(this.fpSupportArm?.root ?? null,this.fpActionHand,!!this.mechActive);
@@ -11050,8 +13958,8 @@ export class FPSEngine {
     // Thermal/NVG: brighten the scene lights while ADS with NVG; thermal uses a HUD overlay only.
     if (this.hemiLight && this.dirLight) {
       const isNvgAds = this.aiming && this.sightDef.overlay === "nvg";
-      const targetHemi = isNvgAds ? 2.4 : 0.9 * this.map.theme.ambient;
-      const targetDir = isNvgAds ? 2.6 : 1.4;
+      const targetHemi = isNvgAds ? 2.4 : this.lighting.hemiIntensity;
+      const targetDir = isNvgAds ? 2.6 : this.lighting.dirIntensity;
       this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 8);
       this.dirLight.intensity += (targetDir - this.dirLight.intensity) * Math.min(1, dt * 8);
     }
@@ -11065,9 +13973,10 @@ export class FPSEngine {
       this.akimboLeftLight.intensity*=.6;
     }
     this.akimboKick.left*=.78;this.akimboKick.right*=.78;
-    // Decay viewmodel recoil each frame.
-    this.vmRecoilZ *= 0.82;
-    this.vmRecoilPitch *= 0.82;
+    // Decay viewmodel recoil on wall-clock time, so a 144 Hz client and a 60 Hz
+    // client see the same settle instead of a faster-snapping model on high fps.
+    this.vmRecoilZ = decayViewmodelKick(this.vmRecoilZ, dt);
+    this.vmRecoilPitch = decayViewmodelKick(this.vmRecoilPitch, dt);
 
     const now = performance.now();
     this.tracers = this.tracers.filter((t) => {
@@ -11193,6 +14102,33 @@ export class FPSEngine {
     this.updateTacticalVisuals(now);
 
     if (!this.opts.online && !this.matchEnded) {
+      // Advance tick-driven offline poison DoTs so pause freezes them and dispose clears them cleanly.
+      if (this.offlinePoisonDots.length > 0) {
+        const remaining: typeof this.offlinePoisonDots = [];
+        for (const dot of this.offlinePoisonDots) {
+          dot.nextTickInSec -= dt;
+          while (dot.nextTickInSec <= 0 && dot.ticksRemaining > 0 && !this.matchEnded) {
+            dot.nextTickInSec += 0.5;
+            dot.ticksRemaining--;
+            if (dot.victimId === this.selfId) {
+              if (this.alive && this.deaths === dot.deathCount) {
+                this.takeDamage(2, dot.attacker.name, dot.attacker.team, false, "equipment_poison_dart", dot.attacker.pos);
+              } else {
+                dot.ticksRemaining = 0;
+              }
+            } else {
+              const victim = this.combatants.get(dot.victimId);
+              if (victim?.alive && victim.deaths === dot.victimDeaths) {
+                this.damageFromOfflineBotTactical(dot.attacker, victim, 2, "poison_dart");
+              } else {
+                dot.ticksRemaining = 0;
+              }
+            }
+          }
+          if (dot.ticksRemaining > 0) remaining.push(dot);
+        }
+        this.offlinePoisonDots = remaining;
+      }
       // Rebuild once, then keep positions current as each bot moves.
       this.actorIndex.rebuild(this.combatants.values());
       for (const c of this.combatants.values()) {
@@ -11218,23 +14154,46 @@ export class FPSEngine {
       }
     }
 
-    if (!this.alive && this.respawnAt === 0 && !this.opts.online) {
-      this.respawnAt = now + RESPAWN_DELAY_MS;
+    if (!this.alive && this.respawnAt === 0 && !this.opts.online && this.opts.mode !== "searchdestroy") {
+      this.respawnAt = now + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? RESPAWN_DELAY_MS);
     }
-    if (!this.alive && this.respawnAt && now >= this.respawnAt && !this.opts.online) {
-      this.respawnSelf();
+    if (!this.alive && this.respawnAt && now >= this.respawnAt) {
+      // Local, server and client agree on "time is up"; the player still has to
+      // ask to come back. Survival keeps its automatic reinforcement return.
+      if (this.opts.mode === "survival" && !this.opts.online) this.respawnSelf();
+      else this.armRespawnPrompt(now);
     }
 
     // Physics remains exact; ease only the first-person camera across stair risers.
     if(this.cameraFeetY===null||Math.abs(this.cameraFeetY-this.pos.y)>3)this.cameraFeetY=this.pos.y;
     else this.cameraFeetY+=(this.pos.y-this.cameraFeetY)*Math.min(1,dt*11);
-    this.camera.position.set(this.pos.x,this.cameraFeetY+(this.mechActive?2.75:this.survivalDowned?0.45:EYE_HEIGHT),this.pos.z);
-    // The game's yaw convention: forward = (sin yaw, 0, cos yaw) [see aimDir / updateMovement fwd].
-    // Three.js camera local -Z is forward, so camera.rotation "YXZ" with yaw θ makes the
-    // camera look toward (-sin θ, 0, -cos θ) — the OPPOSITE of our convention.
-    // Adding π to the camera yaw aligns the camera forward with the game forward,
-    // so pressing W moves toward where the player is looking and bullets fire forward.
-    this.camera.rotation.set(this.pitch, this.yaw + Math.PI, 0, "YXZ");
+    const spectatorTargets=this.opts.mode==="searchdestroy"&&!this.alive
+      ?[...this.combatants.values()].filter(c=>c.id!==this.selfId&&c.alive&&c.team===this.opts.team)
+      :[];
+    let spectatorTarget=spectatorTargets.find(c=>c.id===this.spectatorTargetId);
+    if(spectatorTargets.length&&!spectatorTarget){
+      spectatorTarget=[...spectatorTargets].sort((a,b)=>
+        Math.hypot(a.pos[0]-this.pos.x,a.pos[2]-this.pos.z)-Math.hypot(b.pos[0]-this.pos.x,b.pos[2]-this.pos.z))[0];
+      this.spectatorTargetId=spectatorTarget.id;
+    }else if(!spectatorTargets.length)this.spectatorTargetId=undefined;
+    if(spectatorTarget){
+      // S&D deaths are permanent for the round: follow the selected living teammate.
+      // Keep the spectator camera behind the operative rather than inside their
+      // head mesh; the same offset is used by the match-finale camera path.
+      this.camera.position.set(
+        spectatorTarget.pos[0],
+        spectatorTarget.pos[1]+EYE_HEIGHT,
+        spectatorTarget.pos[2],
+      );
+      this.camera.rotation.set(spectatorTarget.pitch??0,(spectatorTarget.yaw??0)+Math.PI,0,"YXZ");
+    }else{
+      this.camera.position.set(this.pos.x,this.cameraFeetY+(this.mechActive?2.75:this.survivalDowned?0.45:EYE_HEIGHT),this.pos.z);
+      // The game's yaw convention: forward = (sin yaw, 0, cos yaw) [see aimDir / updateMovement fwd].
+      // Three.js camera local -Z is forward, so camera.rotation "YXZ" with yaw θ makes the
+      // camera look toward (-sin θ, 0, -cos θ) — the OPPOSITE of our convention.
+      // Adding π to the camera yaw aligns the camera forward with the game forward.
+      this.camera.rotation.set(this.pitch, this.yaw + Math.PI, 0, "YXZ");
+    }
     // Viewmodel parts are direct children of the camera; positionViewmodel (called above)
     // sets their camera-local positions. The camera's matrixWorld is updated by the renderer.
 
@@ -11460,6 +14419,8 @@ export class FPSEngine {
       }
       // Thermal ADS reveals exposed heat signatures through weather, not through
       // physical cover. The ordinary body shader is still obscured by snow fog.
+      const warning=c.group?.getObjectByName("survival_pulse_warning");
+      if(warning)warning.visible=c.alive&&(c.survivalAbilityLeft??9)<=2.2;
       if (c.bossVisual && c.alive) {
         const timer=this.survivalBossTimers.get(c.id);
         const charge=c.bossCharge ?? (timer?bossShockwaveCharge(timer.nextSkillAt,now):0);
@@ -11486,6 +14447,7 @@ export class FPSEngine {
           if (c.healthBarBg) c.healthBarBg.visible = false;
           if (c.friendlyMarker) c.friendlyMarker.visible = false;
           if (c.shieldMesh) c.shieldMesh.visible = false;
+          if (c.teamRing) c.teamRing.visible = false;
         } else {
           c.group.visible = true;
           // IK is only updated while alive. Without a death-specific arm
@@ -11504,6 +14466,7 @@ export class FPSEngine {
           if (c.healthBarBg) c.healthBarBg.visible = false;
           if (c.friendlyMarker) c.friendlyMarker.visible = false;
           if (c.shieldMesh) c.shieldMesh.visible = false;
+          if (c.teamRing) c.teamRing.visible = false;
         }
       } else if (!c.alive) {
         c.group.visible = false;
@@ -11512,6 +14475,7 @@ export class FPSEngine {
           if (c.healthBarBg) c.healthBarBg.visible = false;
         if (c.friendlyMarker) c.friendlyMarker.visible = false;
         if (c.shieldMesh) c.shieldMesh.visible = false;
+        if (c.teamRing) c.teamRing.visible = false;
       } else {
         // Server respawns and offline respawns both reset the entire rig.
         // Otherwise the weapon can reappear at the fallen position for a frame.
@@ -11524,11 +14488,25 @@ export class FPSEngine {
         c.group.position.y = c.pos[1] + (c.downed ? 0.22 : 0);
         c.group.rotation.z = 0;
         c.group.visible = true;
-        if (c.nameSprite) c.nameSprite.visible = detailsVisible;
-        if (c.healthBarBg) c.healthBarBg.visible = this.showHealthBars&&detailsVisible;
+        // The S&D spectator camera sits at the watched teammate's eyes, i.e.
+        // inside their helmet. Hide that rig while it is being watched: the head
+        // mesh otherwise fills the whole screen. The sync restores it next frame
+        // once the spectator switches or respawns.
+        if (c.id === this.spectatorTargetId) c.group.visible = false;
+        // Name plate, health bar and the team ring on the floor all obey one
+        // rule (combatant-markers.ts): smoke hides every world marker. The ring
+        // used to punch straight through a cloud because smoke writes no depth,
+        // which turned cover into a free enemy locator.
+        const markers = combatantMarkers(
+          { alive: true, detailsVisible, inSmoke: this.insideSmoke(c.pos) },
+          this.showHealthBars,
+        );
+        if (c.nameSprite) c.nameSprite.visible = markers.name;
+        if (c.teamRing) c.teamRing.visible = markers.groundRing;
+        if (c.healthBarBg) c.healthBarBg.visible = markers.healthBar;
         if (c.healthBar) {
-          c.healthBar.visible = this.showHealthBars&&detailsVisible;
-          const pct = Math.max(0, Math.min(1,c.health / (c.bossMaxHealth ?? c.eliteMaxHealth ?? MAX_HEALTH)));
+          c.healthBar.visible = markers.healthBar;
+          const pct = Math.max(0, Math.min(1,c.health / (c.survivalMaxHealth ?? c.bossMaxHealth ?? c.eliteMaxHealth ?? MAX_HEALTH)));
           (c.healthBar as THREE.Mesh).scale.x = pct;
           (c.healthBar as THREE.Mesh).position.x = -0.45 * (1 - pct);
           (c.healthBar.material as THREE.MeshBasicMaterial).color.setHex(pct > 0.5 ? 0x33dd66 : pct > 0.25 ? 0xffaa33 : 0xff3333);
@@ -11542,11 +14520,17 @@ export class FPSEngine {
       // ---- Friendly marker (TDM): show a floating green diamond above teammates.
       // Always visible (even through walls) so the player can locate their team.
       // Hidden for: self, enemies, dead players, and non-TDM modes.
+      // A smoke cloud is opaque to EVERYTHING, including HUD markers: an ally
+      // standing in smoke must not be a free target-locator through the screen.
       if (c.friendlyMarker) {
-        const isFriendly = (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf")
-          && c.team === this.opts.team
-          && c.id !== this.selfId
-          && c.alive;
+        const isFriendly = friendlyMarkerVisible({
+          alive: c.alive,
+          detailsVisible,
+          inSmoke: this.insideSmoke(c.pos),
+          teamMode: this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf",
+          sameTeam: c.team === this.opts.team,
+          isSelf: c.id === this.selfId,
+        });
         c.friendlyMarker.visible = isFriendly;
         if (isFriendly) {
           // Gentle spin + vertical bob so the marker is eye-catching but not distracting.
@@ -11635,13 +14619,14 @@ export class FPSEngine {
   private updateMovement(dt: number) {
     // Maintain mobile sprint hysteresis so small joystick fluctuations do not
     // repeatedly cancel sprint. The touch overlay uses the same shared rule.
+    if(this.bayonetChargeActive)this.yaw=clampBayonetChargeYaw(this.bayonetChargeYaw,this.yaw,BAYONET_CHARGE_TURN_LIMIT);
     const touchAutoSprint = this.touchMode && shouldTouchAutoSprint(
       Math.hypot(this.touchMoveX, this.touchMoveY),
       -this.touchMoveY,
       this.touchAutoSprintActive,
     );
     this.touchAutoSprintActive = touchAutoSprint;
-    const isSprintKey = this.keys["ShiftLeft"] || this.keys["ShiftRight"] || this.touchSprint || touchAutoSprint;
+    const isSprintKey = this.bayonetChargeActive || this.keys["ShiftLeft"] || this.keys["ShiftRight"] || this.touchSprint || touchAutoSprint;
     // Sprint only when moving forward AND not ADS AND weapon allows it (melee always sprints).
     const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     // right = forward × up (right-handed) — this is the player's actual right side,
@@ -11650,7 +14635,7 @@ export class FPSEngine {
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const move = new THREE.Vector3();
     let forwardAmt = 0;
-    if (this.touchMode) {
+    if (this.touchMode || this.controllerActive) {
       // On-screen joystick: touchMoveY = -1 means forward
       move.addScaledVector(fwd, -this.touchMoveY);
       move.addScaledVector(right, this.touchMoveX);
@@ -11661,6 +14646,7 @@ export class FPSEngine {
       if (this.keys["KeyD"]) move.add(right);
       if (this.keys["KeyA"]) move.sub(right);
     }
+    if(this.bayonetChargeActive){move.copy(fwd);forwardAmt=1;}
     const movingForward = forwardAmt > 0.3;
     // Sprint engaged: shift held + moving forward + not ADS + not firing + alive.
     // Can't sprint with a sniper/sniper-equivalent out at full ADS — must release.
@@ -11671,9 +14657,9 @@ export class FPSEngine {
     const wasSprinting = this.sprinting;
     // Sprint ADS has been removed: all weapons must lower their sights during
     // sprint and stop sprinting before firing, on mouse and touch alike.
-    const firingInput=this.mouseDown||this.touchFiring||this.akimboRightDown||this.touchAkimboRight;
-    this.sprinting = !this.mechActive && isSprintKey && movingForward && !this.aiming &&
-      !firingInput && this.alive && this.onGround && staminaAllowsSprint;
+    const firingInput=!this.bayonetChargeActive&&(this.mouseDown||this.touchFiring||this.akimboRightDown||this.touchAkimboRight);
+    this.sprinting = this.bayonetChargeActive || (!this.mechActive && isSprintKey && movingForward && !this.aiming &&
+      !firingInput && this.alive && this.onGround && staminaAllowsSprint);
     if (this.sprinting && this.reloading && this.activePerkId !== "field_loader") {
       this.reloading = false; // interrupted; keep partial mag
     }
@@ -11690,6 +14676,7 @@ export class FPSEngine {
       if (this.stamina <= 0) {
         // Exhausted — force-stop the sprint (will resume only after regen above threshold).
         this.sprinting = false;
+        if(this.bayonetChargeActive)this.finishBayonetCharge("exhausted");
       }
     } else {
       const sinceSprint = performance.now() - this.lastSprintAt;
@@ -11707,6 +14694,7 @@ export class FPSEngine {
     if(this.mechActive)speedMul*=mechTuning(this.mechActive.moduleId).movement;
     else if(this.activePerkId === "lightweight") speedMul *= 1.12;
     if(this.localCryoSlowUntil>performance.now())speedMul*=CRYO_SLOW_FACTOR;
+    if(this.stimBoostUntil>performance.now())speedMul*=STIM_SPEED_MULTIPLIER;
     if(this.opts.mode==="survival")speedMul*=survivalMovementMultiplier(this.survivalUpgradeRanks,performance.now()-this.survivalLastKillAt);
     const carryingFlag=this.opts.mode==="ctf" && (this.ctfFlags.red.carrierId===this.selfId||this.ctfFlags.blue.carrierId===this.selfId);
     if(reaperMovement&&!carryingFlag)speedMul*=ORBITAL_REAPER_SPEED_MULTIPLIER;
@@ -11716,7 +14704,8 @@ export class FPSEngine {
         ?this.environmentTime-this.floodgateBreachAt:null,this.map.cover);
     const baseSpeed = MOVEMENT.walk * ctfCarrierWeaponSpeed(this.eff.moveSpeed,carryingFlag) * speedMul * sludgeMovementFactor([this.pos.x,this.pos.y,this.pos.z],this.opts.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * water.speedMultiplier;
     // Footstep SFX: every ~320ms while running on ground. Louder/faster when sprinting.
-    if (this.onGround && move.lengthSq() > 0.1) {
+    // Ladder climbing is silent: there is no footfall to report to nearby bots.
+    if (this.onGround && move.lengthSq() > 0.1 && !this.climbingLadder) {
       const stepInterval = this.sprinting ? 260 : 360;
       if (performance.now() - this.lastFootstepAt > stepInterval) {
         this.lastFootstepAt = performance.now();
@@ -11728,7 +14717,7 @@ export class FPSEngine {
         }
       }
     }
-    if (move.lengthSq() > 0) move.normalize();
+    if (move.lengthSq()>1 || (!this.controllerActive&&move.lengthSq()>0))move.normalize();
     if (isTaserAdsBlocked(this.equipmentAdsBlockedUntil,performance.now()) && this.alive) {
       const twitch=taserMovementJitter(performance.now());
       move.x+=twitch.x;move.z+=twitch.z;
@@ -11744,13 +14733,13 @@ export class FPSEngine {
     // repeatedly bunny-hop; tap once shortly before landing or after a ledge.
     const now = performance.now();
     const jumpHeld = !!this.keys["Space"];
-    if ((jumpHeld && !this.wasJumpHeld) || (this.touchMode && this.touchJumpQueued)) {
+    if ((jumpHeld && !this.wasJumpHeld) || ((this.touchMode||this.controllerActive) && this.touchJumpQueued)) {
       this.lastJumpPressedAt = now;
     }
     this.wasJumpHeld = jumpHeld;
     this.touchJumpQueued = false;
     if (this.onGround) this.lastGroundedAt = now;
-    const wantJump = !this.mechActive && canUseBufferedJump(
+    const wantJump = !this.mechActive && !this.bayonetChargeActive && canUseBufferedJump(
       now, this.lastJumpPressedAt, this.lastGroundedAt, this.onGround,
     );
     if (wantJump) {
@@ -11770,6 +14759,20 @@ export class FPSEngine {
     this.vel.y -= MOVEMENT.gravity * orbitalGravity(this.map,
       reaperMovement?this.weaponId:undefined) * dt;
 
+    // ---- Ladders ----
+    // Touching a ladder suspends gravity: W climbs, S descends, no input holds.
+    // The rungs themselves never block, so the climber hugs the ladder's wall.
+    // A fresh jump press wins over the ladder so the player can bail off it.
+    this.climbingLadder = false;
+    if (this.alive && !this.mechActive && !wantJump) {
+      const ladder = ladderAt(this.coverNear(this.pos.x, this.pos.z, 1.5), this.pos.x, this.pos.z, this.pos.y, PLAYER_RADIUS);
+      if (ladder) {
+        this.climbingLadder = true;
+        this.vel.y = Math.max(-1, Math.min(1, forwardAmt)) * LADDER_CLIMB_SPEED;
+      }
+    }
+
+    const oldPos=this.pos.clone();
     const next = this.pos.clone();
     next.x += this.vel.x * dt;
     next.z += this.vel.z * dt + water.pushZ * dt;
@@ -11794,7 +14797,7 @@ export class FPSEngine {
     // Stop rising into the underside of a floor before resolving side contact.
     if (next.y > this.pos.y) {
       for (const cov of nearbyCover) {
-        if (cov.kind === "accent") continue;
+        if (cov.kind === "accent" || cov.ladder) continue;
         const underside = cov.pos[1] - cov.size[1];
         if (this.pos.y + PLAYER_HEIGHT > underside || next.y + PLAYER_HEIGHT <= underside) continue;
         if (Math.abs(next.x - cov.pos[0]) >= cov.size[0] + r ||
@@ -11804,6 +14807,8 @@ export class FPSEngine {
       }
     }
     for (const cov of nearbyCover) {
+      // Ladder rungs are a climb volume, not a wall: holding W climbs them.
+      if (cov.ladder) continue;
       const cx = cov.pos[0], cz = cov.pos[2];
       const hx = cov.size[0], hz = cov.size[2];
       const minY = cov.pos[1] - cov.size[1], maxY = cov.pos[1] + cov.size[1];
@@ -11823,6 +14828,12 @@ export class FPSEngine {
     const lim = this.map.size - 1;
     next.x = Math.max(-lim, Math.min(lim, next.x));
     next.z = Math.max(-lim, Math.min(lim, next.z));
+    // A bayonet charge that runs into geometry stops there and enters its
+    // cooldown, exactly like hitting a body. Without this the player slid along
+    // the wall for the rest of the charge while the pose kept playing.
+    const chargeBlockedByGeometry = this.bayonetChargeActive && !this.opts.online &&
+      (Math.hypot(next.x-oldPos.x,next.z-oldPos.z) <
+        Math.hypot(desiredHorizontalX-oldPos.x,desiredHorizontalZ-oldPos.z)*.55);
     // Don't keep accumulating velocity into a wall; removes wall-hugging
     // jitter and makes direction changes immediately responsive.
     if (Math.abs(next.x - desiredHorizontalX) > 0.001) this.vel.x = 0;
@@ -11838,9 +14849,31 @@ export class FPSEngine {
       // falling or jumping — check if still above ground
       this.onGround = false;
     }
+    // Hanging on a ladder counts as grounded: sprint stamina, buffered jumps and
+    // weapon sway all behave as if the player were standing, not airborne.
+    if (this.climbingLadder) this.onGround = true;
     // also keep arena floor as minimum
     if (next.y < 0) { next.y = 0; this.vel.y = 0; this.onGround = true; }
     this.pos.copy(next);
+    if(this.bayonetChargeActive&&!this.opts.online){
+      // Keep the rest of the move update running: only the charge ends here.
+      if(chargeBlockedByGeometry)this.finishBayonetCharge("blocked");
+      else {
+      const chargeLen=Math.hypot(next.x-oldPos.x,next.z-oldPos.z);
+      if(chargeLen>.001){
+        const origin:Vec3=[oldPos.x,oldPos.y+1.05,oldPos.z],dir:Vec3=[this.bayonetChargeDir.x,0,this.bayonetChargeDir.z];
+        let hit:Combatant|null=null,bestT=chargeLen+1.15;
+        for(const target of this.combatants.values()){
+          if(!target.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)||
+            (target.spawnProtectedUntil&&target.spawnProtectedUntil>Date.now()))continue;
+          const ray=rayCombatantHit(origin,dir,target.pos);
+          if(!ray||ray.t<0||ray.t>bestT||!this.hasLineOfSight(origin,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
+          bestT=ray.t;hit=target;
+        }
+        if(hit){this.pos.set(origin[0]+dir[0]*Math.max(0,bestT-.65),this.pos.y,origin[2]+dir[2]*Math.max(0,bestT-.65));this.applyDamageLocal(hit,100,false,this.weaponId);this.finishBayonetCharge("hit");}
+      }
+      }
+    }
 
     // ---- Dynamic spread factor (drives HUD crosshair size) ----
     // 0 = perfectly accurate (still + ADS). 1 = max bloom (sprinting + jumping + firing).
@@ -11959,9 +14992,8 @@ export class FPSEngine {
       this.botFireRay(owner,origin,dir,computeEffectiveStats(w,
         owner.ai?.attachments??{sight:null,barrel:null,grip:null,magazine:null}),w.stats.headshotMult);
     }
-    if(kind!=="turret"&&kind!=="sludge"&&kind!=="cluster"&&
-       kind!=="singularity"&&kind!=="corrosion"&&kind!=="flame")
-      this.spawnTracer(origin,dir,owner.weaponSkinId,0,w.stats.range);
+    if(kind==="shield"||kind==="rail")
+      this.spawnTracer(origin,dir,owner.weaponSkinId,0,w.stats.range,undefined,w.id);
     this.playEnemyFireSound(owner.pos,w.id,false);
   }
   private tryOfflineBotWonder(owner:Combatant,target:Combatant,now:number):boolean{
@@ -12029,6 +15061,50 @@ export class FPSEngine {
       ai.reloadingUntil=0;
       this.rebuildCombatantMesh(c);
     }
+    // Frontier bots can scavenge a nearby full kit after exhausting both firearms.
+    if(this.opts.mode==="frontier" && weaponById(c.weaponId).category==="melee" &&
+       (ai.secondaryAmmoInMag??0)<=0 && !this.orbitalBotHolders.has(c.id)){
+      const nearby=[...this.droppedWeaponMeshes.entries()].map(([id,mesh])=>({id,mesh,
+        distance:Math.hypot(c.pos[0]-mesh.position.x,c.pos[2]-mesh.position.z)}))
+        .filter(d=>d.distance<=2.25).sort((a,b)=>a.distance-b.distance)[0];
+      const dropped=nearby?.mesh.userData.loadout as LoadoutWire|undefined;
+      if(nearby&&dropped){
+        const kit=cloneFrontierLoadout(dropped);
+        const primaryId=kit.emptyPrimary?(kit.secondaryWeaponId??"pistol_side"):kit.weaponId;
+        const secondaryId=kit.secondaryWeaponId??"pistol_side";
+        const primaryAtt=kit.emptyPrimary?kit.secondaryAttachments:kit.attachments;
+        const secondaryAtt=kit.emptyPrimary?kit.attachments:kit.secondaryAttachments;
+        ai.primaryWeaponId=kit.weaponId;ai.secondaryWeaponId=kit.secondaryWeaponId;ai.frontierPresetId=kit.frontierPresetId;
+        ai.primaryAttachments=primaryAtt??emptyBotAttachments();ai.secondaryAttachments=secondaryAtt??emptyBotAttachments();
+        ai.ammoInMag=botMagazineCapacity(primaryId,primaryAtt??emptyBotAttachments());
+        ai.secondaryAmmoInMag=kit.emptyPrimary?0:botMagazineCapacity(secondaryId,secondaryAtt??emptyBotAttachments());
+        ai.attachments=botActiveAttachments(kit.weaponId,primaryId,kit.attachments??emptyBotAttachments(),kit.secondaryWeaponId,kit.secondaryAttachments);
+        c.weaponId=primaryId;c.weaponSkinId=kit.emptyPrimary?(kit.secondaryWeaponSkinId??"default"):kit.weaponSkinId;
+        c.weaponSkinId=c.weaponSkinId??"default";
+        this.removeDroppedWeapon(nearby.id);this.rebuildCombatantMesh(c);
+        ai.reloadingUntil=0;ai.burstShotsLeft=0;ai.nextShotAt=now+350;
+      }
+    }
+    // The same pure Frontier fallback decision is used by the authoritative server.
+    if(this.opts.mode==="frontier" && !ai.wonderEquippedUntil &&
+       !this.orbitalBotHolders.has(c.id)){
+      const fallback=resolveFrontierBotWeaponFallback({
+        currentWeaponId:c.weaponId,primaryWeaponId:ai.primaryWeaponId??"rifle_ar",
+        secondaryWeaponId:ai.secondaryWeaponId,meleeWeaponId:this.opts.loadout.meleeWeaponId??"knife_tactical",
+        ammoInMag:ai.ammoInMag,inactiveAmmoInMag:ai.secondaryAmmoInMag,
+        meleeMagazineSize:weaponById(this.opts.loadout.meleeWeaponId??"knife_tactical").stats.magSize,
+        now,nextSwitchAt:ai.nextWeaponSwitchAt,
+      });
+      if(fallback){
+        c.weaponId=fallback.weaponId;ai.ammoInMag=fallback.ammoInMag;
+        ai.secondaryAmmoInMag=fallback.inactiveAmmoInMag;
+        ai.attachments=fallback.activeSlot==="melee"?emptyBotAttachments():
+          botActiveAttachments(ai.primaryWeaponId??fallback.weaponId,fallback.weaponId,
+            ai.primaryAttachments??emptyBotAttachments(),ai.secondaryWeaponId,ai.secondaryAttachments);
+        ai.nextWeaponSwitchAt=fallback.nextSwitchAt;
+        ai.reloadingUntil=0;ai.burstShotsLeft=0;this.rebuildCombatantMesh(c);
+      }
+    }
     const flashBlinded=(this.botFlashUntil.get(c.id)??0)>now;
     if(flashBlinded){ai.targetId=null;ai.lastSighting=null;ai.lastAlert=null;}
     else this.hearBotNoise(c,now);
@@ -12084,8 +15160,8 @@ export class FPSEngine {
       const diff:Vec3=[t.pos[0]-origin[0],t.pos[1]+TURRET_MUZZLE_HEIGHT-origin[1],t.pos[2]-origin[2]];
       const len=Math.hypot(...diff)||1;
       t.hp-=Math.max(5,eff.damage*.55);ai.ammoInMag--;ai.lastFiredAt=now;
-      ai.nextShotAt=now+1000/Math.max(.5,eff.fireRate);
-      this.spawnTracer(origin,[diff[0]/len,diff[1]/len,diff[2]/len],"default");
+      ai.nextShotAt=now+weaponFireIntervalMs(eff.fireRate,.5);
+      this.spawnTracer(origin,[diff[0]/len,diff[1]/len,diff[2]/len],"default",eff.coverPenetration??0,eff.range,undefined,c.weaponId);
       if(t.hp<=0)this.removeBulletSpitter(id);
     }
     const scout=[...this.harbingerDrones.values()].find(d=>d.offline&&d.ownerId!==c.id&&
@@ -12097,7 +15173,7 @@ export class FPSEngine {
       const origin:Vec3=[c.pos[0],c.pos[1]+1.45,c.pos[2]];
       const dir=this.normalize([scout.pos[0]-origin[0],scout.pos[1]-origin[1],scout.pos[2]-origin[2]]);
       scout.hp-=Math.max(5,eff.damage*.55);ai.ammoInMag--;ai.lastFiredAt=now;
-      ai.nextShotAt=now+1000/Math.max(.5,eff.fireRate);this.spawnTracer(origin,dir,"default");
+      ai.nextShotAt=now+weaponFireIntervalMs(eff.fireRate,.5);this.spawnTracer(origin,dir,"default",eff.coverPenetration??0,eff.range,undefined,c.weaponId);
       if(scout.hp<=0)for(const [id,d] of this.harbingerDrones)if(d===scout)this.removeHarbinger(id);
     }
     if (now > ai.nextDecisionAt) {
@@ -12166,8 +15242,7 @@ export class FPSEngine {
       // walls on every decision tick and never enter patrol mode. Let designated
       // climbers first approach their real stair entry when combat is not
       // immediate; close or clearly visible threats still take precedence.
-      const city=(this.map.biome==="city"||this.map.biome==="city_day");
-      const safeToClimb=city&&ai.wantsHighGround&&!pursueTag&&!ctfObjective&&
+      const safeToClimb=ai.wantsHighGround&&!pursueTag&&!ctfObjective&&
         threatDistance>27;
       if(safeToClimb&&!ai.highGroundPatrol){
         const variation=c.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
@@ -12196,7 +15271,7 @@ export class FPSEngine {
           if(ai.highGroundPatrol&&(now>(ai.highGroundExpiresAt??0)||
             c.pos[1]>=ai.highGroundPatrol.roof[1]-.8))ai.highGroundPatrol=null;
           if(!ai.highGroundPatrol && ai.wantsHighGround &&
-            (this.map.biome==="city"||this.map.biome==="city_day" ? Math.random()<.92 : Math.random()<.55)){
+            Math.random()<(this.map.biome==="city"||this.map.biome==="city_day"?.92:.78)){
             const variation=c.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
             const goal=chooseCityHighGroundGoal(c.pos,this.highGroundGoals(),variation);
             if(goal){
@@ -12210,9 +15285,18 @@ export class FPSEngine {
               this.map.spawns.red,this.map.spawns.blue,this.map.spawns.ffa,Math.random,this.map.id);
         }
       }
+      // During escort missions, nearby bots divert from distant players to attack the convoy.
+      // They still engage threats at close range, but otherwise path toward the vulnerable cart.
+      const escortGoal=this.operation&&operationById(this.operation.missionId)?.objectives[this.operation.stage];
+      const escort=this.operation&&this.operation.status==='active'&&
+        (escortGoal?.kind==='escort'||(escortGoal?.kind==='survive'&&escortGoal.targetHp!==undefined))
+        ?this.operation.escortPos:undefined;
+      if(escort&&this.operation&&(this.operation.escortHp??0)>0&&threatDistance>14){
+        ai.targetId=null;ai.wanderTarget=[...escort] as Vec3;ai.highGroundPatrol=null;ai.investigationLookAt=null;
+      }
       if (Math.random() < 0.4) ai.strafeDir = -ai.strafeDir;
     }
-    const target = ai.targetId ? this.combatants.get(ai.targetId) : null;
+    const target = ai.targetId ? (ai.targetId==="__operation_escort__"?this.operationEscortTarget():this.combatants.get(ai.targetId)) : null;
     const targetIsSelf = ai.targetId === this.selfId;
     const selfCombatant: Combatant = {
       id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, isBot: false, isSelf: true,
@@ -12223,10 +15307,10 @@ export class FPSEngine {
     const candidate = targetIsSelf ? selfCombatant : target;
     const candidateDist=candidate?Math.hypot(candidate.pos[0]-c.pos[0],candidate.pos[2]-c.pos[2]):Infinity;
     const tgt=!flashBlinded && candidate?.alive &&
-      candidateDist<=Math.min(botDetectionRange(ai.difficulty,w.category),
+      candidateDist<=Math.min(botDetectionRange(ai.difficulty,w.category)*timeOfDayBotVisionMultiplier(this.timeOfDay),
         this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity) &&
       this.hasLineOfSight([c.pos[0],c.pos[1]+PLAYER_HEIGHT/2,c.pos[2]],
-        [candidate.pos[0],candidate.pos[1]+PLAYER_HEIGHT/2,candidate.pos[2]])
+        [candidate.pos[0],candidate.pos[1]+PLAYER_HEIGHT/2,candidate.pos[2]],candidate.id==="__operation_escort__")
       ? candidate : null;
     if(tgt)ai.lastSighting=botRememberSighting(tgt.id,tgt.pos,now);
     else if(ai.targetId){ai.targetId=null;ai.nextDecisionAt=0;}
@@ -12236,8 +15320,8 @@ export class FPSEngine {
     if (w.stats.reloadStyle === "incremental" &&
         ai.reloadingUntil > 0 && now >= ai.reloadingUntil && ai.ammoInMag < eff.magSize) {
       ai.ammoInMag++;
-      const stepMs = Math.max(300, (w.stats.reloadPerRound ?? eff.reloadTime / eff.magSize) *
-        eff.reloadTime / Math.max(0.01, w.stats.reloadTime) * 1000);
+      const stepMs = incrementalReloadStepMs(w.stats.reloadPerRound, eff.reloadTime,
+        eff.magSize, w.stats.reloadTime);
       ai.reloadingUntil = ai.ammoInMag >= eff.magSize || ai.targetId ? 0 : now + stepMs;
     }
     if (tgt && tgt.alive) {
@@ -12283,8 +15367,14 @@ export class FPSEngine {
         ai.envJumpVelocityY=MOVEMENT.jumpVelocity;ai.envLaunchX=0;ai.envLaunchZ=0;ai.nextCombatJumpAt=now+botTactics(ai.difficulty).jumpCooldown;
       }
       const botCarryingFlag=this.opts.mode==="ctf"&&(this.ctfFlags.red.carrierId===c.id||this.ctfFlags.blue.carrierId===c.id);
-      const speed = (botCarryingFlag ? CTF_SPEED_MULTIPLIER : 1) * ai.moveSpeed * 6 * MOVEMENT.botPursuitMultiplier * (ai.sprinting ? 1.25 : 1) * botMovementPerkMultiplier(perk,ai.sprinting)/botMovementPerkMultiplier(perk) * ctfCarrierWeaponSpeed(eff.moveSpeed,botCarryingFlag) *
-        (orbitalReaperEquipped(this.map,c.weaponId)&&!botCarryingFlag?ORBITAL_REAPER_SPEED_MULTIPLIER:1) * sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier;
+      const speed = resolveBotPursuitSpeed({
+        moveSpeed:ai.moveSpeed,carryingFlag:botCarryingFlag,flagSpeedMultiplier:CTF_SPEED_MULTIPLIER,
+        sprinting:ai.sprinting,perkSpeedMultiplier:botMovementPerkMultiplier(perk,ai.sprinting),
+        perkBaseSpeedMultiplier:botMovementPerkMultiplier(perk),
+        weaponMoveSpeedMultiplier:ctfCarrierWeaponSpeed(eff.moveSpeed,botCarryingFlag),
+        orbitalMultiplier:orbitalReaperEquipped(this.map,c.weaponId)&&!botCarryingFlag?ORBITAL_REAPER_SPEED_MULTIPLIER:1,
+        environmentMultiplier:sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier * ((this.botCryoSlowUntil.get(c.id)??0)>now?CRYO_SLOW_FACTOR:1),
+      });
       const ideal=w.category==="melee" ? Math.max(.7,w.stats.range-.15) : stance.idealDistance;
       const chaseThreshold=w.category==="melee" ? ideal : ideal+3;
       // Determine the desired movement vector for this frame.
@@ -12292,13 +15382,15 @@ export class FPSEngine {
       if (dist > chaseThreshold) { mvx = Math.sin(c.yaw) * speed * dt; mvz = Math.cos(c.yaw) * speed * dt; }
       else if (dist < ideal - 3) { mvx = -Math.sin(c.yaw) * speed * dt; mvz = -Math.cos(c.yaw) * speed * dt; }
       else { mvx = Math.cos(c.yaw) * ai.strafeDir * speed * dt * stance.strafe; mvz = -Math.sin(c.yaw) * ai.strafeDir * speed * dt * stance.strafe; }
+      const coordinated=squadIntent({self:c,allies:[...this.combatants.values()],mode:this.opts.mode,now,target:tgt.pos,critical:this.opts.mode==="ctf"&&(!!this.ctfFlags.red.carrierId||!!this.ctfFlags.blue.carrierId||ai.ctfGuarding)});
+      if(coordinated){const dx=coordinated.goal[0]-c.pos[0],dz=coordinated.goal[2]-c.pos[2],length=Math.hypot(dx,dz);if(length>2){mvx=dx/length*speed*dt;mvz=dz/length*speed*dt;}}
       // Obstacle-aware chase navigation around the dense Bunker centre.
       if((dist > chaseThreshold || Math.abs(tgt.pos[1] - c.pos[1]) > 1.3) &&
           (Math.abs(tgt.pos[1] - c.pos[1]) > 1.3 || this.opts.mapId==="bunker" ||
           this.botMoveBlocked(c.pos,[c.pos[0]+mvx*6,c.pos[1],c.pos[2]+mvz*6],c.pos[1]) ||
           floodgateRouteNeedsDetour(c.pos,tgt.pos,floodAge,this.map.cover))) {
         if(now>=(ai.nextRouteAt??0)&&this.botRouteBudget.take()){
-          ai.routeWaypoint=botNextWaypoint(c.pos,botMapRouteGoal(this.map.id,c.pos,tgt.pos),this.map.cover,this.map.size,3,floodgatePathHazards(this.map,this.floodgateBreachAt!==null),
+          ai.routeWaypoint=botNextWaypoint(c.pos,botMapRouteGoal(this.map.id,c.pos,coordinated?.goal??tgt.pos),this.map.cover,this.map.size,3,floodgatePathHazards(this.map,this.floodgateBreachAt!==null),
             this.map.regions,this.coverIndex()??undefined,this.isCityMap()?280:1000,floodAge) ??
             botHighGroundWaypoint(c.pos,tgt.pos,this.map.cover);
           ai.nextRouteAt=now+850+botRouteJitter(c.id);
@@ -12380,14 +15472,20 @@ export class FPSEngine {
       const missSpread = missThisShot ? eff.spread * 8 + 0.04 : 0;
       const botTaserSpread=isTaserAdsBlocked(this.botTacticalAdsBlockedUntil.get(c.id)??0,now)?
         TASER_HIPFIRE_SPREAD_MULTIPLIER:1;
-      const mechanicalSpread = botShotSpread(eff, !!ai.aiming, w.category)*botTaserSpread;
+      const mechanicalSpread = botShotSpread(eff, !!ai.aiming, w.category)*botTaserSpread*((this.botSuppressionUntil.get(c.id)??0)>now?1.35:1);
       const botShotgun = w.category === "shotgun" && !w.wonder && (eff.pellets ?? 1) > 1;
       const baseAimJitter = botShotgun ? 0 : mechanicalSpread * 2;
 
       if(clearShot&&reacted&&!ai.sprinting&&now>ai.nextShotAt&&now>ai.reloadingUntil)
         this.tryOfflineBotWonder(c,tgt,now);
 
-      if (!ai.sprinting && clearShot && reacted && now > ai.nextShotAt && ai.ammoInMag > 0 && now > ai.reloadingUntil && !burstPaused && (w.id!==ORBITAL_REAPER_ID||dist<=ORBITAL_PULSE_RADIUS)) {
+      const meleeInRange=w.category==="melee"&&dist<=w.stats.range+0.35;
+
+
+      if(meleeInRange)ai.sprinting=false;
+
+
+      if (!ai.sprinting && (clearShot||meleeInRange) && reacted && now > ai.nextShotAt && ai.ammoInMag > 0 && now > ai.reloadingUntil && !burstPaused && (w.id!==ORBITAL_REAPER_ID||dist<=ORBITAL_PULSE_RADIUS)) {
         const origin: Vec3 = [c.pos[0], c.pos[1] + 1.5, c.pos[2]];
         // Final aim = bot yaw/pitch + weapon spread + spray drift + distance spread + (miss boost)
         const aimYaw = c.yaw + ai.sprayDriftYaw + (Math.random() - 0.5) * (baseAimJitter + distSpread + missSpread);
@@ -12414,7 +15512,7 @@ export class FPSEngine {
             this.botFireRay(c, origin, pdir, eff, w.stats.headshotMult);
           }
         }
-        if(w.category!=="melee"&&!w.explosive)this.spawnTracer(origin,dir,c.weaponSkinId,eff.coverPenetration??0,eff.range);
+        if(w.category!=="melee"&&!w.explosive)this.spawnTracer(origin,dir,c.weaponSkinId,eff.coverPenetration??0,eff.range,undefined,c.weaponId);
         c.lastFireRecoil = now;
         ai.lastFiredAt = now;
         if(w.category!=="melee")ai.ammoInMag--;
@@ -12447,34 +15545,42 @@ export class FPSEngine {
             ai.burstEndsAt = now + pauseMs;
             ai.nextShotAt = now + pauseMs;
           } else {
-            ai.nextShotAt = now + 1000 / Math.max(1, eff.fireRate) * (1.0 + (1 - ai.skill) * 0.4) + Math.random() * 30;
+            ai.nextShotAt = now + weaponFireIntervalMs(eff.fireRate) * (1.0 + (1 - ai.skill) * 0.4) + Math.random() * 30;
           }
         } else {
           // Semi-auto: tap cadence, slower than full auto fire rate (human can't spam).
-          ai.nextShotAt = now + 1000 / Math.max(1, eff.fireRate) * (1.4 + (1 - ai.skill) * 0.6) + Math.random() * 200;
+          ai.nextShotAt = now + weaponFireIntervalMs(eff.fireRate) * (1.4 + (1 - ai.skill) * 0.6) + Math.random() * 200;
         }
       }
       // ---- Reload decisions ----
       // Bots reload when empty (always) OR when below 30% mag AND no enemy is currently
       // visible/close (smart reload). Higher-skill bots are smarter about this.
       const enemyVisible = dist < 35;
-      const lowAmmo = ai.ammoInMag <= Math.max(1, Math.floor(eff.magSize * 0.3));
-      const wantSmartReload = lowAmmo && !enemyVisible && ai.skill > 0.4 &&
-        canStartWeaponReload(w.stats, ai.ammoInMag) && Math.random() < 0.02;
-      if (!isThrowingKnife(w.id) && (!ai.sprinting || perk==="field_loader") && (ai.ammoInMag <= 0 || wantSmartReload) && now > ai.reloadingUntil) {
-        const durationMs = w.stats.reloadStyle === "incremental"
-          ? Math.max(300, (w.stats.reloadPerRound ?? eff.reloadTime / eff.magSize) *
-              eff.reloadTime / Math.max(0.01, w.stats.reloadTime) * 1000)
-          : eff.reloadTime * 1000;
-        ai.reloadingUntil = now + durationMs * reloadDurationMultiplier(perk);
+      const wantSmartReload = shouldBotSmartReload(ai.ammoInMag, eff.magSize, enemyVisible,
+        ai.skill, canStartWeaponReload(w.stats, ai.ammoInMag), Math.random());
+      if (this.opts.mode!=="frontier" && !isThrowingKnife(w.id) && (!ai.sprinting || perk==="field_loader") && (ai.ammoInMag <= 0 || wantSmartReload) && now > ai.reloadingUntil) {
+        const durationMs = botReloadDurationMs({
+          reloadStyle: w.stats.reloadStyle, reloadPerRound: w.stats.reloadPerRound,
+          effectiveReloadTime: eff.reloadTime, magazineSize: eff.magSize,
+          weaponReloadTime: w.stats.reloadTime, frontier: false,
+          perkMultiplier: reloadDurationMultiplier(perk),
+        });
+        ai.reloadingUntil = now + durationMs;
         if (w.stats.reloadStyle !== "incremental") ai.ammoInMag = eff.magSize;
         ai.burstShotsLeft = 0;
         ai.burstEndsAt = now + durationMs;
       }
     } else {
+      const orderGoal=squadIntent({self:c,allies:[...this.combatants.values(),{id:this.selfId,team:this.opts.team,pos:[this.pos.x,this.pos.y,this.pos.z] as Vec3,alive:this.alive,health:this.health}],mode:this.opts.mode,now,critical:this.opts.mode==="ctf"&&(!!this.ctfFlags.red.carrierId||!!this.ctfFlags.blue.carrierId||ai.ctfGuarding)});
+      if(orderGoal){ai.wanderTarget=[...orderGoal.goal];ai.highGroundPatrol=null;}
       const patrolGoal=ai.highGroundPatrol;
-      const patrolPoint=patrolGoal?cityHighGroundStep(c.pos,patrolGoal,
-        this.coverNear(c.pos[0],c.pos[2],35)):ai.wanderTarget;
+      const scavengerDrop=this.opts.mode==="frontier"&&weaponById(c.weaponId).category==="melee"&&(ai.secondaryAmmoInMag??0)<=0
+        ?[...this.droppedWeaponMeshes.entries()].map(([id,mesh])=>({id,mesh,distance:Math.hypot(c.pos[0]-mesh.position.x,c.pos[2]-mesh.position.z)}))
+          .filter(item=>item.distance<=35).sort((x,y)=>x.distance-y.distance)[0]
+        :undefined;
+      const scavengerPoint=scavengerDrop?[scavengerDrop.mesh.position.x,scavengerDrop.mesh.position.y,scavengerDrop.mesh.position.z] as Vec3:undefined;
+      const patrolPoint=scavengerPoint??(patrolGoal?cityHighGroundStep(c.pos,patrolGoal,
+        this.coverNear(c.pos[0],c.pos[2],35)):ai.wanderTarget);
       const navPoint=botMapRouteGoal(this.map.id,c.pos,patrolPoint);
       const dx=navPoint[0]-c.pos[0],dz=navPoint[2]-c.pos[2];
       const d=Math.hypot(dx,dz);
@@ -12603,7 +15709,17 @@ export class FPSEngine {
         c.ai.envJumpVelocityY = undefined;
       }
     } else {
-      c.pos[1] = botNextFeetY(this.coverNear(c.pos[0],c.pos[2],2.5), c.pos, dt);
+      // Ladders are climb volumes, not stairs: a bot holding a rung rides it
+      // toward the height its route asks for and hangs when it lets go, exactly
+      // like a player. Climbing suspends gravity, so the stuck detector below
+      // must not read a vertical-only climb as being jammed.
+      const climbCover = this.coverNear(c.pos[0],c.pos[2],2.5);
+      const climbGoal = ai.routeWaypoint ?? null;
+      const wanted = climbGoal ? climbGoal[1] - c.pos[1] : 0;
+      const climb = botLadderClimb(climbCover, c.pos, dt,
+        Math.abs(wanted) > 0.4 ? Math.sign(wanted) * Math.min(1, Math.abs(wanted)) : -1);
+      if (climb.climbing) { c.pos[1] = climb.feet; ai.climbingLadder = true; }
+      else { ai.climbingLadder = false; c.pos[1] = botNextFeetY(climbCover, c.pos, dt); }
     }
     c.pos = this.clamp(this.collideBots(c.pos, c.pos[1]));
     // ---- Task 16-a: stuck detection & recovery ----
@@ -12615,7 +15731,9 @@ export class FPSEngine {
     // flip strafe dir, nudge sideways, re-run collideBots.
     {
       const wanderDist = Math.hypot(ai.wanderTarget[0] - c.pos[0], ai.wanderTarget[2] - c.pos[2]);
-      const hasIntent = ai.targetId !== null || wanderDist > 1.5;
+      // A bot climbing a ladder makes no horizontal progress by design.
+      if (ai.climbingLadder) ai.stuckSince = 0;
+      const hasIntent = !ai.climbingLadder && (ai.targetId !== null || wanderDist > 1.5);
       const moved = Math.hypot(c.pos[0] - ai.lastPosX, c.pos[2] - ai.lastPosZ);
       if (hasIntent && moved < 0.05) {
         if (ai.stuckSince === 0) ai.stuckSince = now;
@@ -12746,17 +15864,14 @@ export class FPSEngine {
             this.spawnTacticalStatusVisual(nearest.c.id,"stun",TASER_ADS_BLOCK_MS);
           }
           if(def.type==="poison"&&nearest.c.alive){
-            const victimId=nearest.c.id,deathCount=this.deaths,victimDeaths=nearest.c.deaths;
-            for(let i=1;i<=9;i++)setTimeout(()=>{
-              if(this.disposed||this.matchEnded)return;
-              if(victimId===this.selfId){
-                if(this.alive&&this.deaths===deathCount)this.takeDamage(2,bot.name,bot.team,false,"equipment_poison_dart",bot.pos);
-              }else{
-                const victim=this.combatants.get(victimId);
-                if(victim?.alive && victim.deaths===victimDeaths)
-                  this.damageFromOfflineBotTactical(bot,victim,2,"poison_dart");
-              }
-            },i*500);
+            this.offlinePoisonDots.push({
+              attacker: bot,
+              victimId: nearest.c.id,
+              deathCount: this.deaths,
+              victimDeaths: nearest.c.deaths,
+              ticksRemaining: 9,
+              nextTickInSec: 0.5,
+            });
           }
         }
       }else{
@@ -12799,9 +15914,14 @@ export class FPSEngine {
     if((victim.spawnProtectedUntil??0)>Date.now())return;
     if(directLethal)damage=tacticalDirectDamage(damage,victim.health,!!victim.bossMaxHealth);
     damage=survivalNonLethalTaserDamage(damage,victim.health,this.opts.mode,attacker.isBot,sourceWeaponId);
-    victim.health-=damage;
-    if(victim.health>0)return;
-    victim.alive=false;victim.deaths++;
+    const healthResult=resolveHealthDamage(victim.health,damage,victim.alive);
+    victim.health=healthResult.health;
+    if(!healthResult.killed)return;
+    const elimination=resolveEliminationState(victim.alive,victim.deaths);
+    if(!elimination.eliminated)return;
+    victim.alive=elimination.alive;victim.deaths=elimination.deaths;
+
+    this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     this.offlineAssistDamage.delete(victim.id);
     if(this.opts.mode==="ffa"||attacker.team!==victim.team)this.recordOrbitalKill(victim.pos,attacker.pos);
@@ -12821,8 +15941,15 @@ export class FPSEngine {
     this.checkWin();
   }
 
+  private operationEscortTarget(): Combatant | null {
+    const g=this.operation&&operationById(this.operation.missionId)?.objectives[this.operation.stage],p=this.operation?.escortPos;
+    if(!this.operation||this.operation.status!=="active"||!(g?.kind==="escort"||(g?.kind==="survive"&&g.targetHp!==undefined))||!p||(this.operation.escortHp??0)<=0)return null;
+    return {id:"__operation_escort__",name:g.payload??"Escort vehicle",team:"__escort__",isBot:false,isSelf:false,pos:[...p] as Vec3,
+      yaw:0,pitch:0,health:this.operation.escortHp!,alive:true,weaponId:"rifle_m4",weaponSkinId:"",playerSkinId:"",kills:0,deaths:0,score:0} as Combatant;
+  }
+
   private nearestEnemy(c: Combatant): Combatant | null {
-    let best: Combatant | null = null; let bestD = Infinity;
+    let best: Combatant | null = null; let bestScore = Infinity;
     const selfC: Combatant = {
       id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, isBot: false, isSelf: true,
       pos: [this.pos.x, this.pos.y, this.pos.z], yaw: 0, pitch: 0, health: this.health, alive: this.alive,
@@ -12834,30 +15961,44 @@ export class FPSEngine {
     const cached=this.botEnemySearchCache.get(c.id);
     if(cached&&now<cached.nextAt){
       if(cached.targetId===null)return null;
-      const target=cached.targetId===this.selfId?selfC:this.combatants.get(cached.targetId);
+      const target=cached.targetId===this.selfId?selfC:cached.targetId==="__operation_escort__"?this.operationEscortTarget():this.combatants.get(cached.targetId);
       if(target?.alive)return target;
     }
-    const radius=Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId),
+    const awareness=this.operation?operationAwarenessMultiplier(this.operation):1;
+    const nightVis=timeOfDayBotVisionMultiplier(this.timeOfDay);
+    const radius=Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId)*awareness*nightVis,
       this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity);
+    const escort=this.operationEscortTarget();
     const candidates = [...(this.actorIndex.size
-      ?this.actorIndex.near(c.pos[0],c.pos[2],radius):this.combatants.values()), selfC];
-    // Bots require LINE OF SIGHT to acquire a target (no longer omniscient).
-    // If no visible enemy exists, the bot wanders. This makes bots feel less
-    // psychic — you can break LoS to escape them.
+      ?this.actorIndex.near(c.pos[0],c.pos[2],radius):this.combatants.values()), selfC,...(escort?[escort]:[])];
+    const weaponRange=Math.max(1,weaponById(c.weaponId).stats.range);
+    const previous=this.botTargetMemory.get(c.id);
+    const preferredTarget=previous&&now<previous.until?previous.targetId:null;
+    // Coordinated bots softly favor enemies already being engaged by teammates.
+    const focusCounts=new Map<string,number>();
+    for(const [botId,intent] of this.botTargetMemory){
+      if(botId===c.id||now>=intent.until)continue;
+      focusCounts.set(intent.targetId,(focusCounts.get(intent.targetId)??0)+1);
+    }
+    // Bots require LINE OF SIGHT to acquire a target. If no visible enemy
+    // exists, the bot wanders; target scoring only applies to visible rivals.
     for (const e of candidates) {
       if (e.id === c.id || !e.alive || (this.opts.mode === "survival" && e.isBot)) continue;
-      if (e.team === c.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
+      if (e.id!=="__operation_escort__"&&e.team === c.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
       const d = Math.hypot(e.pos[0] - c.pos[0], e.pos[2] - c.pos[2]);
-      if (d >= bestD) continue;
-      // Only acquire targets within engagement range AND with clear LoS.
-      if (d > Math.min(botDetectionRange(c.ai?.difficulty??"normal",weaponById(c.weaponId).category)*botAwarenessPerkMultiplier(c.perkId),
-        this.map.id==="whiteout_depot"?whiteoutVisibility(this.environmentTime,c.pos):Infinity)) continue;
+      if (d > radius) continue;
       const fromY = c.pos[1] + PLAYER_HEIGHT / 2;
       const toY = e.pos[1] + PLAYER_HEIGHT / 2;
-      if (!this.hasLineOfSight([c.pos[0], fromY, c.pos[2]], [e.pos[0], toY, e.pos[2]])) continue;
-      bestD = d;
-      best = e;
+      if (!this.hasLineOfSight([c.pos[0], fromY, c.pos[2]], [e.pos[0], toY, e.pos[2]],e.id==="__operation_escort__")) continue;
+      const targetMaxHealth=e.survivalMaxHealth??e.bossMaxHealth??e.eliteMaxHealth??MAX_HEALTH;
+      const score=scoreBotTarget({
+        distance:d,health:e.health,maxHealth:targetMaxHealth,weaponRange,
+        isPreferred:e.id===preferredTarget,focusCount:focusCounts.get(e.id)??0,
+      });
+      if(score<bestScore){bestScore=score;best=e;}
     }
+    if(best)this.botTargetMemory.set(c.id,{targetId:best.id,until:now+2200});
+    else this.botTargetMemory.delete(c.id);
     this.botEnemySearchCache.set(c.id,{targetId:best?.id??null,
       nextAt:now+130+botRouteJitter(c.id,90)});
     return best;
@@ -12866,15 +16007,21 @@ export class FPSEngine {
   // Line-of-sight check: returns true if there's a clear line from `from` to `to`
   // (no blocking cover boxes in between). Used by the bot AI so bots require LoS
   // before acquiring a target (instead of being omniscient).
-  private hasLineOfSight(from: Vec3, to: Vec3): boolean {
+  private hasLineOfSight(from: Vec3, to: Vec3, ignoreOperationCart=false): boolean {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     const len = Math.hypot(dx, dy, dz);
     if (len < 0.01) return true;
     const dir: Vec3 = [dx / len, dy / len, dz / len];
     for (const cov of this.coverAlong(from,to,2)) {
-      if (cov.kind === "accent" || cov.kind === "stair") continue;
+      if (cov.kind === "accent" || cov.kind === "stair" || (ignoreOperationCart&&cov.environmentId==="operation-escort-cart")) continue;
       const t = rayBox(from, dir, cov.pos, cov.size);
       if (t !== null && t < len) return false;
+    }
+    const segment=[to[0]-from[0],to[1]-from[1],to[2]-from[2]],len2=segment[0]*segment[0]+segment[1]*segment[1]+segment[2]*segment[2];
+    for(const cloud of this.specialSmokeVisuals.values()){
+      const t=len2?Math.max(0,Math.min(1,((cloud.group.position.x-from[0])*segment[0]+(cloud.group.position.y-from[1])*segment[1]+(cloud.group.position.z-from[2])*segment[2])/len2)):0;
+      const near=[from[0]+segment[0]*t,from[1]+segment[1]*t,from[2]+segment[2]*t];
+      if(Math.hypot(cloud.group.position.x-near[0],cloud.group.position.y-near[1],cloud.group.position.z-near[2])<cloud.radius)return false;
     }
     return true;
   }
@@ -12887,9 +16034,10 @@ export class FPSEngine {
       weaponId: "", weaponSkinId: "", playerSkinId: "", kills: 0, deaths: 0, score: 0,
     };
     selfC.weaponId=this.weaponId;selfC.yaw=this.yaw;selfC.riotShieldHp=this.riotShieldHp;selfC.riotShieldRaised=this.shieldRaised();
-    const candidates = [...this.combatants.values(), selfC];
+    const escort=this.operationEscortTarget();
+    const candidates = [...this.combatants.values(), selfC,...(escort?[escort]:[])];
     for (const e of candidates) {
-      if (e.id === attacker.id || !e.alive) continue;
+      if (e.id === attacker.id || e.id === "__operation_escort__" || !e.alive) continue;
       if (e.team === attacker.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
       const panel = rayRiotShield(origin, dir, e);
       const body = rayCombatantHit(origin, dir, e.pos);
@@ -12902,7 +16050,16 @@ export class FPSEngine {
     const maxDistance = maxWeaponHitRange(eff.range, eff);
     const resolved=resolveMaterialPenetrationShot(contacts,this.coverForRay(origin,dir,maxDistance),origin,dir,maxDistance,
       eff.bodyPenetration,eff.coverPenetration);
-    const hits=resolved.hits;
+    let hits=resolved.hits;
+    if(escort&&!isThrowingKnife(attacker.weaponId)){
+      const cartHit=rayBox(origin,dir,[escort.pos[0],escort.pos[1]+.85,escort.pos[2]],[1.25,.75,1.65]);
+      if(cartHit!==null&&cartHit<(hits[0]?.t??Infinity)&&cartHit<=resolved.stoppedAt){
+        const dealt=damageAtRange(eff.damage,cartHit,eff.range,eff)*0.65*survivalWaveDamageMul(this.survivalWave)*survivalWaveMutators(this.survivalTier,this.survivalWave).damageMul;
+        this.operation!.escortHp=Math.max(0,(this.operation!.escortHp??0)-dealt);
+        hits=[]; // The vehicle absorbs the shot instead of allowing it to pass through.
+        if(this.operation!.escortHp<=0)this.operationNotice={kind:"objective",message:"ESCORT VEHICLE DESTROYED",at:performance.now()};
+      }
+    }
     if (!isThrowingKnife(attacker.weaponId) && this.offlineMines.length) {
       const coverStop = traceCoverPenetration(this.coverForRay(origin,dir,maxDistance), origin, dir, maxDistance,
         eff.coverPenetration ?? 0).blockedAt;
@@ -12969,15 +16126,18 @@ export class FPSEngine {
           nearest.victim.ai.lastAlert=botRememberHit(attacker.id,attacker.pos,performance.now());
           nearest.victim.ai.nextDecisionAt=0;
         }
-        nearest.victim.health -= dmg;
-        if (nearest.victim.health <= 0 && nearest.victim.alive) {
+        const healthResult=resolveHealthDamage(nearest.victim.health,dmg,nearest.victim.alive);
+        nearest.victim.health=healthResult.health;
+        if (healthResult.killed) {
           const recent=this.offlineAssistDamage.get(nearest.victim.id);
           if (attacker.team === this.opts.team && nearest.victim.team !== this.opts.team &&
               (this.opts.mode==="tdm"||this.opts.mode==="killconfirmed"||this.opts.mode==="ctf") &&
-              recent && recent.damage>=15 && performance.now()-recent.at<=10000)
+              recent && isAssistContributionEligible(recent,performance.now()))
             this.assists++;
           this.offlineAssistDamage.delete(nearest.victim.id);
           nearest.victim.alive = false; nearest.victim.deaths += 1;
+
+          this.dropOfflineFrontierLoadout(nearest.victim);
           nearest.victim.deathAnimAt = performance.now(); nearest.victim.deathAnimDur = 900;
           if(this.opts.mode==="ffa"||this.opts.mode==="gungame"||attacker.team!==nearest.victim.team)
             this.recordOrbitalKill(nearest.victim.pos,attacker.pos);
@@ -13011,6 +16171,9 @@ export class FPSEngine {
     weaponId="rifle_ar",attackerPos?:Vec3,
   ) {
     if (!this.alive || this.survivalDowned || (weaponId !== LAVA_DEATH_SOURCE && this.selfSpawnProtectedUntil > Date.now())) return;
+    if (!this.opts.online && weaponId !== LAVA_DEATH_SOURCE && isExplosiveDamageSource(weaponId, !!weaponById(weaponId).explosive)) {
+      dmg *= explosiveDamageMultiplier(this.activePerkId);
+    }
     if(!this.opts.online&&this.opts.mode==="survival"&&weaponId!==LAVA_DEATH_SOURCE)
       dmg*=survivalIncomingMultiplier(this.survivalUpgradeRanks,{
         healthFraction:this.health/MAX_HEALTH,
@@ -13023,7 +16186,8 @@ export class FPSEngine {
       const front=attackerPos&&Math.atan2(attackerPos[0]-this.pos.x,attackerPos[2]-this.pos.z);
       const frontal=front!==undefined&&Math.cos(front-this.yaw)>0;
       if(this.mechActive.moduleId==="guardian_protocol"&&frontal)dmg*=.64;
-      this.mechActive.armor=Math.max(0,this.mechActive.armor-dmg);
+      const armorResult=resolveHealthDamage(this.mechActive.armor,dmg,true);
+      this.mechActive.armor=armorResult.health;
       this.damageFlashAt=performance.now();
       if(this.mechActive.armor<=0){
         if(this.mechActive.moduleId==="emergency_ejection")this.health=Math.max(30,this.health);
@@ -13032,12 +16196,13 @@ export class FPSEngine {
       }
       return;
     }
-    this.health -= dmg;
+    const healthResult = resolveHealthDamage(this.health, dmg, this.alive);
+    this.health = healthResult.health;
     this.damageFlashAt = performance.now();
     this.lastDamageAt = performance.now();
     // Hit-taken SFX (sharp low thud). Throttled so a burst doesn't spam.
     this.sound.play("hit_taken", { volume: 0.55, throttleMs: 80 });
-    if (this.health <= 0) {
+    if (healthResult.killed) {
       if(this.opts.mode==="survival" && weaponId!==LAVA_DEATH_SOURCE &&
          canUseSelfRevive(this.survivalUpgradeRanks,this.survivalSelfReviveUsedWave,this.survivalWave)){
         this.survivalSelfReviveUsedWave=this.survivalWave;
@@ -13048,13 +16213,18 @@ export class FPSEngine {
         this.currentNoDeathStreak=0;
         this.saveAmmoToSlot(this.currentSlot);
         this.sprinting=false;this.reloading=false;
-        this.currentSlot="secondary";this.weaponId=this.secondaryWeaponId;
-        this.eff=this.secondaryEff;this.sightDef=this.secondarySight;
+        this.currentSlot="secondary";
+        this.equipWeapon(equippedWeapon({
+          id: this.secondaryWeaponId, attachments: attachmentMap(this.opts.loadout.secondaryAttachments),
+          slot: "secondary", ammoInMag: this.secondaryAmmoInMag,
+        }));
         this.ammoInMag=this.secondaryAmmoInMag;this.buildViewmodel();
         this.sound.play("death",{volume:.7});
         return;
       }
+      this.dropOfflineFrontierPlayerLoadout();
       this.health = 0; this.alive = false; this.deaths += 1;
+      this.offlineCdpHits=0;
       for (const mine of [...this.offlineMines]) if (mine.ownerId === this.selfId) this.removeOfflineMine(mine);
       this.currentNoDeathStreak = 0;
       // Falling, environmental hazards and friendly damage must not charge
@@ -13082,7 +16252,8 @@ export class FPSEngine {
       if (this.opts.mode === "survival") {
         this.finalizeMatchLocal();
       } else {
-        this.respawnAt = performance.now() + RESPAWN_DELAY_MS;
+        this.respawnAt = respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) === null
+          ? 0 : performance.now() + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? RESPAWN_DELAY_MS);
       }
     }
   }
@@ -13095,29 +16266,102 @@ export class FPSEngine {
     this.radarPings.set(id, { expiresAt: radarExpiresAt(Date.now(), this.activePerkId) });
   }
 
+  private visibleCombatThreats(): CombatThreat[] {
+    if (!this.alive || this.matchEnded) return [];
+    const hazards: CombatHazard[] = [];
+    for (const [id, f] of this.wonderFields) hazards.push({ id, ...f });
+    for (const [id, w] of this.gravityWells) if(w.mesh.visible) hazards.push({ id, ...w, spherical: true });
+    // An old server may omit mine ownership: do not call friendly mines hostile.
+    for (const [id, m] of this.stormMines) if (m.ownerId) hazards.push({
+      id, ...m, weaponId: "wonder_stormweaver", radius: STORM_MINE_TRIGGER_RADIUS,
+    });
+    for (const [id, d] of this.mechDrops) if (!d.landed) hazards.push({
+      id, pos: d.pos, ownerId: d.ownerId, ownerTeam: "", weaponId: "wonder_juggernaut",
+      radius: JUGGERNAUT_CRUSH_RADIUS, expiresAt: d.landAt, hurtsEveryone: true,
+    });
+    return combatThreats(hazards, {
+      id: this.selfId, team: this.opts.team as string,
+      freeForAll: this.opts.mode === "ffa" || this.opts.mode === "gungame",
+      pos: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, now: Date.now(),
+    }, point => this.hasLineOfSight(
+      [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z], point));
+  }
+
+  private measureRangefinderDistance(): number | null {
+    if (!this.alive || !this.aiming || this.adsProgress <= 0.5 || this.sightDef.overlay !== "rangefinder") return null;
+    const eye: Vec3 = [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z];
+    const cp = Math.cos(this.pitch);
+    const dir: Vec3 = [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp];
+    const maxRange = 240;
+    let best = closestCoverHit(this.coverForRay(eye, dir, maxRange), eye, dir, maxRange, rayBox)?.distance ?? maxRange;
+    if (dir[1] < -0.005) {
+      const groundT = (0 - eye[1]) / dir[1];
+      if (groundT > 0.2 && groundT < best) best = groundT;
+    }
+    for (const c of this.combatants.values()) {
+      if (!c.alive || c.id === this.selfId) continue;
+      const center: Vec3 = [c.pos[0], c.pos[1] + PLAYER_HEIGHT / 2, c.pos[2]];
+      const hit = rayCapsule(eye, dir, center, PLAYER_RADIUS, PLAYER_HEIGHT);
+      if (hit && hit.t > 0.2 && hit.t < best) best = hit.t;
+    }
+    return best < maxRange ? Math.round(best * 10) / 10 : null;
+  }
+
   private emitHud(now: number) {
     const orbitalWarning=this.orbitalSnapshotSeen
       ?orbitalServerWarning(this.map,this.opts.online,this.orbitalServerVersion)
       :undefined;
     const radarNow = Date.now();
     for (const [id, ping] of this.radarPings) if (ping.expiresAt <= radarNow) this.radarPings.delete(id);
+    const spectatorTargets=this.opts.mode==="searchdestroy"&&!this.alive
+      ?[...this.combatants.values()].filter(c=>c.id!==this.selfId&&c.alive&&c.team===this.opts.team)
+        .sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id))
+      :[];
+    let spectatorIndex=spectatorTargets.findIndex(c=>c.id===this.spectatorTargetId);
+    if(spectatorTargets.length&&spectatorIndex<0){
+      const nearest=[...spectatorTargets].sort((a,b)=>
+        Math.hypot(a.pos[0]-this.pos.x,a.pos[2]-this.pos.z)-Math.hypot(b.pos[0]-this.pos.x,b.pos[2]-this.pos.z))[0];
+      this.spectatorTargetId=nearest.id;
+      spectatorIndex=spectatorTargets.findIndex(c=>c.id===nearest.id);
+    }
     const scoreboard: ScoreRow[] = [];
     if (this.opts.online) {
       for (const c of this.combatants.values()) {
-        scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: c.score, isBot: c.isBot, isSelf: c.id === this.selfId });
+        scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: c.score, isBot: c.isBot, isSelf: c.id === this.selfId, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&c.id===this.searchDestroyState?.bomb.carrierId });
       }
     } else {
       for (const c of this.combatants.values()) {
-        scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" ? c.score : c.kills, isBot: c.isBot, isSelf: false });
+        scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" ? c.score : c.kills, isBot: c.isBot, isSelf: false, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&c.id===this.searchDestroyState?.bomb.carrierId });
       }
-      scoreboard.push({ id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, kills: this.kills, deaths: this.deaths, score: this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills, isBot: false, isSelf: true });
+      scoreboard.push({ id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, kills: this.kills, deaths: this.deaths,
+        // Offline Hardpoint has no server objective clock, so this column shows
+        // the same value the online board shows when nobody has held the hill.
+        score: this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "hardpoint" ? this.objectiveScoreSeconds : this.kills,
+        isBot: false, isSelf: true, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&this.selfId===this.searchDestroyState?.bomb.carrierId });
     }
     scoreboard.sort((a, b) => b.score - a.score || b.kills - a.kills);
+    const nearbyWeapon=[...this.droppedWeaponMeshes.entries()]
+      .map(([id,mesh])=>({id,weaponId:String(mesh.userData.weaponId??""),distance:Math.hypot(this.pos.x-mesh.position.x,this.pos.z-mesh.position.z)}))
+      .filter(drop=>drop.distance<=2.25).sort((a,b)=>a.distance-b.distance)[0];
+    const nearbyDropLoadout=nearbyWeapon
+      ?this.droppedWeaponMeshes.get(nearbyWeapon.id)?.userData.loadout as LoadoutWire|undefined:undefined;
+    const nearbyPreset=FRONTIER_LOADOUTS.find(p=>p.id===nearbyDropLoadout?.frontierPresetId)??
+      FRONTIER_LOADOUTS.find(p=>p.primary===nearbyDropLoadout?.weaponId&&p.secondary===nearbyDropLoadout?.secondaryWeaponId);
+    const nearbyKitName=nearbyPreset?.name??(nearbyWeapon?.weaponId?weaponById(nearbyWeapon.weaponId).name:"weapon");
+    const weaponPickupPrompt=this.opts.mode==="frontier"&&this.alive&&nearbyWeapon
+      ?(this.opts.online?(nearbyKitName.toUpperCase()+" KIT · PRESS E TO PICK UP"):(nearbyKitName.toUpperCase()+" KIT · LOADOUT DROP")):undefined;
+    const hardpointZones = this.opts.mode === "hardpoint" && this.hardpointState
+      ? hardpointZonesForMap(this.map.id) : [];
+    const activeHardpointZone = this.hardpointState
+      ? hardpointZones[this.hardpointState.activeIndex] : undefined;
+    const nextHardpointZone = this.hardpointState?.phase === "transition"
+      ? hardpointZones[this.hardpointState.nextIndex] : undefined;
     const mechEnterAvailable=!this.mechActive&&this.alive&&this.opts.mode!=="gungame"&&
       !(this.opts.mode==="ctf"&&(this.ctfFlags.red.carrierId===this.selfId||this.ctfFlags.blue.carrierId===this.selfId))&&
       [...this.mechDrops.values()].some(d=>d.landed&&!d.enteredBy&&d.expiresAt>Date.now()&&
         Math.hypot(this.pos.x-d.pos[0],this.pos.z-d.pos[2])<=3.2);
     this.opts.onHud({
+      combatThreats: this.visibleCombatThreats(),
       mechArmor:this.mechActive?.armor,
       mechArmorMax:this.mechActive?mechTuning(this.mechActive.moduleId).armor:undefined,
       mechMinigunAmmo:this.mechActive?.minigunAmmo,
@@ -13134,9 +16378,15 @@ export class FPSEngine {
       akimboLeftAmmo:this.isAkimboActive()?this.akimboAmmo.left:undefined,
       akimboRightAmmo:this.isAkimboActive()?this.akimboAmmo.right:undefined,
       akimboHandMagSize:this.isAkimboActive()?akimboHandCapacity(this.eff.magSize):undefined,
-      heat: weaponById(this.weaponId).special?.kind === "heat" ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
+      heat: effectiveHeatConfig(weaponById(this.weaponId),this.getCurrentAttachments()) ? (this.heatStates.get(this.weaponId)?.heat ?? 0) : undefined,
+      // The read-out is the heat track itself: one bar, one number.
+      precisionCharge: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?precisionChargeProgress(this.heatStates.get(this.weaponId)?.heat??0):undefined,
+      precisionChargeCooldownMs: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"?Math.max(0,this.precisionChargeLockedUntil-now):undefined,
+      precisionChargeReady: this.weaponId==="rifle_electron"&&this.getCurrentAttachments().grip==="grip_precision_charge"
+        ? this.precisionChargeLockedUntil<=now && !(this.heatStates.get(this.weaponId)?.locked??false)
+          && precisionChargeProgress(this.heatStates.get(this.weaponId)?.heat??0)>=1 : undefined,
       overheated: this.heatStates.get(this.weaponId)?.locked ?? false,
-      boltCharges: this.weaponId === "crossbow_reclaimer" ? this.boltCharges : undefined,
+      boltCharges: usesBoltCharges(this.weaponId) ? this.boltCharges : undefined,
       knifeRechargeMs: isThrowingKnife(this.weaponId)?throwingKnifeRemainingMs(this.throwingKnifeState,now,this.opts.mode==="gungame"):undefined,
       meleeKnifeCharges: isThrowingKnife(this.meleeWeaponId)||isThrowingKnife(this.weaponId)?this.throwingKnifeState.charges:undefined,
       perkName: perkById(this.opts.loadout.perkId).name,
@@ -13147,22 +16397,81 @@ export class FPSEngine {
             Math.hypot(this.pos.x - p.pos[0], this.pos.z - p.pos[2]) <= 45).length : 0,
       matchEnding: this.matchFinishingLabel ?? undefined,
       quickMeleeAt: this.quickMeleeFeedbackAt,
-      equipmentName: this.opts.mode === "gungame" ? undefined : equipmentById(this.opts.loadout.equipmentId).name,
-      equipmentCharges: this.opts.mode === "gungame" ? 0 : this.equipmentCharges,
+      equipmentName: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? undefined : equipmentById(this.opts.loadout.equipmentId).name,
+      equipmentCharges: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? 0 : this.equipmentCharges,
       equipmentRechargeMs:Math.max(0,this.equipmentNextRechargeAt-now),
+      equipmentRechargeProgress:this.opts.mode==="gungame"||this.opts.mode==="frontier"?undefined:tacticianRechargeProgress(
+        {charges:this.equipmentCharges,nextAt:this.equipmentNextRechargeAt},now,
+        this.activePerkId,equipmentById(this.opts.loadout.equipmentId).charges),
       flashRemainingMs: Math.max(0,this.equipmentFlashUntil-now),
       taserRemainingMs: Math.max(0,this.equipmentAdsBlockedUntil-now),
+      suppressionRemainingMs:Math.max(0,this.localSuppressionUntil-now),
+      equipmentId: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? undefined : equipmentById(this.opts.loadout.equipmentId).id,
+      // Only attachments the player triggers with V belong in the V cluster.
+      // The Flash Breacher (auto on ADS) and the Suppression System (passive)
+      // deliberately have NO HUD entry: their state is read from the world —
+      // the lamp's red/green light and the stun halo on a suppressed target.
+      specialActionId:this.currentSpecialActionAttachment()??undefined,
+      specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
+      gungameAttachmentNames:this.opts.mode==="gungame"?this.gungameAttachmentNamesFor(this.weaponId):undefined,
+      gungameLauncherReport:(()=>{
+        const watch=this.launcherShotWatch;
+        if(this.opts.mode!=="gungame"||!watch)return undefined;
+        const age=now-watch.at;
+        if(age>LAUNCHER_REPORT_MS)return undefined;
+        return {weapon:weaponById(watch.weaponId).name,confirmed:watch.confirmed,
+          rejected:!watch.confirmed&&age>LAUNCHER_REPORT_SETTLE_MS};
+      })(),
+      // The cluster label IS the fire-mode text, which is what the user reads:
+      // "Fan the Hammer", "Alt Fire", "Bayonet Charge". No separate SPECIAL tag.
+      specialActionLabel:this.specialActionLabel()||undefined,
+      specialMode:this.specialFireMode,
+      specialAmmo:(()=>{const id=this.currentSpecialActionAttachment();return id==="barrel_mgl_falcon"||id==="barrel_smoke_launcher"?this.specialAmmoFor(this.weaponId,id):undefined;})(),
+      flashBreacherRearmMs:this.getCurrentAttachments().barrel==="barrel_flash_breacher"
+        ? Math.max(0,this.localSpecialFlashAt+FLASH_BREACHER_REARM_MS-now) : undefined,
+      specialCooldownProgress:this.currentSpecialActionAttachment()==="grip_bayonet_charge"
+        ? Math.max(0,Math.min(1,1-(this.localBayonetReadyAt-now)/BAYONET_CHARGE_COOLDOWN_MS)) : undefined,
       reloading: this.reloading,
       weaponName: weaponById(this.weaponId).name,
       weaponId: this.weaponId,
       alive: this.alive,
-      respawnIn: this.alive ? 0 : Math.max(0, Math.ceil((this.respawnAt - now) / 1000)),
+      respawnIn: this.alive ? 0 : this.opts.mode==="searchdestroy" ? -1 : Math.max(0, Math.ceil((this.respawnAt - now) / 1000)),
+      respawnReady: !this.alive && this.respawnReady,
       kills: this.kills,
       deaths: this.deaths,
-      score: this.opts.online ? (this.combatants.get(this.selfId)?.score ?? (this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills)) : (this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills),
+      score: this.opts.online
+        ? (this.opts.mode === "hardpoint" ? this.objectiveScoreSeconds
+          : this.combatants.get(this.selfId)?.score ?? (this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills))
+        // Hardpoint is server-authored (its standings carry objective seconds),
+        // so a local match has no separate objective tally to show.
+        : (this.opts.mode === "hardpoint" ? 0
+          : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills),
       teamScores: this.teamScores,
+      teamAlive:{red:[...this.combatants.values()].filter(c=>c.alive&&c.team==="red").length+(this.alive&&this.opts.team==="red"&&!this.combatants.has(this.selfId)?1:0),blue:[...this.combatants.values()].filter(c=>c.alive&&c.team==="blue").length+(this.alive&&this.opts.team==="blue"&&!this.combatants.has(this.selfId)?1:0)},
       playerTeam: this.opts.team as string,
       ctfFlags: this.opts.mode === "ctf" ? this.ctfFlags : undefined,
+      hardpoint: this.hardpointState,
+      searchDestroy: this.searchDestroyState,
+      searchDestroyCarrierAlert:this.searchDestroyState?.phase==="preparation"&&
+        this.searchDestroyState.bomb.status==="carried"&&this.searchDestroyState.bomb.carrierId===this.selfId,
+       searchDestroyRoundNotice:this.searchDestroyRoundNotice,
+       // Shared with the HUD and the tests: one rule decides what the prompt
+       // says and how far the hold has gone (plant AND defuse).
+       searchDestroyInteraction:searchDestroyInteractionFor({
+         state:this.searchDestroyState,team:this.opts.team as string,selfId:this.selfId,
+         pos:[this.pos.x,this.pos.y,this.pos.z],alive:this.alive,
+         sites:searchDestroySitesForMap(this.map.id,this.map.size),now:Date.now(),
+       }),
+      searchDestroyCarrierName: this.searchDestroyState?.bomb.status==="carried"&&
+        this.opts.team===this.searchDestroyState.attackerTeam&&this.searchDestroyState.bomb.carrierId
+          ? this.combatants.get(this.searchDestroyState.bomb.carrierId)?.name : undefined,
+      isBombCarrier: this.searchDestroyState?.phase==="live"&&
+        this.searchDestroyState.bomb.status==="carried"&&this.searchDestroyState.bomb.carrierId===this.selfId,
+      searchDestroyBombDistance: this.searchDestroyState?.bomb.status==="dropped"
+        ? Math.round(Math.hypot(this.pos.x-this.searchDestroyState.bomb.pos[0],this.pos.z-this.searchDestroyState.bomb.pos[2]))
+        : undefined,
+      frontierAmmoRemaining: this.frontierAmmoRemaining,
+      weaponPickupPrompt,
       orbitalKillsRequired:reactorObjective(this.map)?.killsRequired,
       orbitalCharge:reactorObjective(this.map)?this.orbitalCharge:undefined,
       orbitalReaper:reactorObjective(this.map)?this.orbitalWeaponActive:undefined,
@@ -13196,12 +16505,20 @@ export class FPSEngine {
       scoreboard,
       killFeed: this.killFeed,
       lastDeath: this.lastDeath,
+      spectatorTargetName:spectatorIndex>=0?spectatorTargets[spectatorIndex].name:undefined,
+      spectatorTargetHealth:spectatorIndex>=0?spectatorTargets[spectatorIndex].health:undefined,
+      spectatorTargetMaxHealth:spectatorIndex>=0?MAX_HEALTH:undefined,
+      spectatorTargetWeaponId:spectatorIndex>=0?spectatorTargets[spectatorIndex].weaponId:undefined,
+      spectatorTargetAmmo:spectatorIndex>=0?spectatorTargets[spectatorIndex].ai?.ammoInMag:undefined,
+      spectatorTargetIndex:spectatorIndex>=0?spectatorIndex+1:undefined,
+      spectatorTargetCount:spectatorTargets.length,
       lastElimination: this.lastElimination,
       hitMarker: this.hitMarkerAt,
       headshotMarker: this.headshotMarkerAt,  // Round 20g: headshot marker
       damageFlash: this.damageFlashAt,
       riotShieldHitFlash:this.riotShieldHitFlashAt,
-      pointerLocked: this.pointerLocked,
+      pointerLocked: this.pointerLocked || (this.controllerActive&&!this.inputSuspended),
+      controllerScoreboard: this.controllerActive&&!this.inputSuspended&&!!this.controllerButtons[8],
       ping: this.ping,
       killstreak: this.lastKillstreak ?? undefined,
       damageDir: this.lastDamageDir ?? undefined,
@@ -13209,6 +16526,13 @@ export class FPSEngine {
       mapName: this.map.name,
       radar: {
         size: this.map.size, playerX: this.pos.x, playerZ: this.pos.z, yaw: this.yaw,
+        hardpoint: activeHardpointZone ? {
+          x: radarToPercent(activeHardpointZone.pos[0], this.map.size),
+          z: radarToPercent(activeHardpointZone.pos[2], this.map.size),
+          owner: this.hardpointState?.owner,
+          nextX: nextHardpointZone ? radarToPercent(nextHardpointZone.pos[0], this.map.size) : undefined,
+          nextZ: nextHardpointZone ? radarToPercent(nextHardpointZone.pos[2], this.map.size) : undefined,
+        } : undefined,
         regions:this.map.regions?.length ? regionRectangles(this.map.regions).map(r=>({
           x:radarToPercent(r.x-r.w/2,this.map.size),z:radarToPercent(r.z-r.d/2,this.map.size),
           w:r.w/(2*this.map.size)*100,h:r.d/(2*this.map.size)*100,
@@ -13246,6 +16570,7 @@ export class FPSEngine {
       aiming: this.aiming,
       sightType: weaponById(this.weaponId).category === "melee" ? "iron" : this.sightDef.type,
       sightAttachmentId: this.getCurrentAttachments().sight,
+      aimDistanceMeters: this.measureRangefinderDistance(),
       adsProgress: weaponById(this.weaponId).category === "melee" ? 0 : this.adsProgress,
       // `scoped` is true only when the player is meaningfully ADS-ing with a
       // sniper-class weapon (adsProgress past ~50% so the scope has actually
@@ -13275,7 +16600,8 @@ export class FPSEngine {
         : 0,
       // Equipped weapon slot + per-slot weapon names (for the HUD slot strip).
       weaponSlot: this.currentSlot,
-      primaryName: weaponById(this.primaryWeaponId).name,
+      primaryName: this.opts.loadout.emptyPrimary ? "Empty" : weaponById(this.primaryWeaponId).name,
+      emptyPrimary: this.opts.mode==="frontier"&&!!this.opts.loadout.emptyPrimary,
       secondaryName: weaponById(this.secondaryWeaponId).name,
       meleeName: weaponById(this.meleeWeaponId).name,
       ...(this.wonderWeaponId ? {wonderName:weaponById(this.wonderWeaponId).name,wonderWeaponId:this.wonderWeaponId} : {}),
@@ -13300,6 +16626,21 @@ export class FPSEngine {
       ...(this.weaponId===RIOT_SHIELD_ID?{riotShieldHp:this.riotShieldHp,riotShieldRaised:this.shieldRaised(),riotShieldRechargeMs:riotShieldCooldownMs(this.riotShieldHp,this.riotShieldReadyAt,now)}:{}),
       ...(usesWonderCharges(weaponById(this.weaponId)) ? { wonderRechargeMs: wonderCooldownMs(this.ensureWonderState(this.weaponId,weaponById(this.weaponId).wonder!,now), weaponById(this.weaponId).wonder!, now) } : {}),
       ...(this.opts.mode === "survival" ? {
+        survivalSpecialistHints:[...new Set([...this.combatants.values()].filter(c=>c.alive&&c.survivalRole).map(c=>c.survivalRole!))].map(role=>SURVIVAL_ROLE_INFO[role].label+": "+SURVIVAL_ROLE_INFO[role].hint),
+        survivalObjective:this.survivalObjective,
+        survivalObjectiveHint:this.survivalObjective&&!this.survivalObjective.complete
+          ?survivalObjectiveText(this.survivalObjective)+" · "+Math.round(Math.hypot(
+            survivalObjectiveSite(this.survivalObjective)[0]-this.pos.x,
+            survivalObjectiveSite(this.survivalObjective)[1]-this.pos.y,
+            survivalObjectiveSite(this.survivalObjective)[2]-this.pos.z))+"m to marker":undefined,
+        operation:this.operation,
+        operationNotice:this.operationNotice,
+        ...(this.operation ? (()=>{
+          const target=operationTarget(this.operation!,this.map),intel=operationSite(this.map,operationById(this.operation.missionId)!.optionalObjective.site);
+          return {operationIntel:{x:radarToPercent(intel[0],this.map.size),z:radarToPercent(intel[2],this.map.size)},
+            operationWaypoint:target ? {x:radarToPercent(target[0],this.map.size),z:radarToPercent(target[2],this.map.size),distance:Math.hypot(target[0]-this.pos.x,target[2]-this.pos.z),
+              angle:Math.atan2(-(target[0]-this.pos.x),-(target[2]-this.pos.z))-this.yaw,vertical:target[1]-this.pos.y}:undefined};
+        })():{}),
         survivalWave: this.survivalWave,
         survivalTier: this.survivalTier,
         survivalUpgradeOffer:this.survivalUpgradeOffer,
@@ -13442,6 +16783,7 @@ export class FPSEngine {
   private randSpread(s: number): Vec3 { return [(Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s]; }
 
   dispose() {
+    this.inputAbort?.abort();
     this.clearMechCockpit();
     for(const f of this.ripperFlights){
       f.group.removeFromParent();
@@ -13463,6 +16805,18 @@ export class FPSEngine {
     for(const id of [...this.mechDrops.keys()])this.removeMechDrop(id);
     for(const id of [...this.phantomDecoys.keys()])this.clearPhantom(id);
     for(const id of [...this.harbingerDrones.keys()])this.removeHarbinger(id);
+    if(this.operationEscortMesh){
+      this.operationEscortMesh.removeFromParent();
+      this.operationEscortMesh.traverse(o=>{if(o instanceof THREE.Mesh){
+        o.geometry.dispose();for(const material of Array.isArray(o.material)?o.material:[o.material])material.dispose();
+      }});
+      this.operationEscortMesh=undefined;this.operationEscortPayload="";
+    }
+    for(const group of this.operationBeacons){
+      group.removeFromParent();group.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
+      ((group.children[0] as THREE.Mesh).material as THREE.Material).dispose();
+    }
+    this.operationBeacons=[];
     if(this.chronoMarker){this.chronoMarker.removeFromParent();this.chronoMarker.geometry.dispose();(this.chronoMarker.material as THREE.Material).dispose();this.chronoMarker=null;}
     for(const fx of this.wonderVisualFx)fx.dispose();
     this.wonderVisualFx=[];
@@ -13499,9 +16853,13 @@ export class FPSEngine {
     for(const id of [...this.ballisticDecals.keys()])this.hideBrokenBallisticCover(id);
     this.ballisticMeshes.clear();this.ballisticOriginals.clear();
     cancelAnimationFrame(this.raf);
+    for (const handle of this.trackedRafs) cancelAnimationFrame(handle);
+    this.trackedRafs.clear();
+    this.offlinePoisonDots = [];
     this.timer.dispose();
     window.removeEventListener("resize", this.onResize);
-    if (this.socket) this.socket.disconnect();
+    for (const cleanup of this.socketCleanup.splice(0)) cleanup();
+    if (this.socket && !this.opts.roomConnect) this.socket.disconnect();
     if(this.equipmentPreviewLine){
       this.scene.remove(this.equipmentPreviewLine);
       this.equipmentPreviewLine.geometry.dispose();
@@ -13534,6 +16892,10 @@ export class FPSEngine {
       });
     }
     this.environmentMeshes.clear();
+    for(const cloud of this.specialSmokeVisuals.values()){this.scene.remove(cloud.group);cloud.group.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose();}});}
+    this.specialSmokeVisuals.clear();
+    for(const flight of this.specialGrenadeFlights){this.scene.remove(flight.mesh);flight.mesh.geometry.dispose();(flight.mesh.material as THREE.Material).dispose();}
+    this.specialGrenadeFlights.length=0;
     for (const id of [...this.scavengerPickups.keys()]) this.removeScavengerPickup(id);
     // Recoverable bolt meshes are owned by this engine instance.
     for (const id of [...this.boltPickups.keys()]) this.removeBoltPickup(id);
@@ -13556,19 +16918,47 @@ export class FPSEngine {
     this.explosionEffects?.dispose();
     this.worldLightBudget?.dispose();
     if(this.gardenMaterial){
-      this.gardenMaterial.map?.dispose();
+      this.gardenMaterial.map?.dispose();this.gardenMaterial.bumpMap?.dispose();
       this.gardenMaterial.dispose();
       this.gardenMaterial=null;
     }
+    for(const m of this.propSurfaceMaterials.values()){m.map?.dispose();m.bumpMap?.dispose();m.dispose();}
+    this.propSurfaceMaterials.clear();
     if(this.surfaceMaterials){
       for(const m of Object.values(this.surfaceMaterials)){
-        m.map?.dispose();
+        m.map?.dispose();m.bumpMap?.dispose();
         m.dispose();
       }
       this.surfaceMaterials=null;
     }
     this.nvgScopePass?.dispose();
     this.nvgScopePass = null;
+    // Safety sweep: dispose any remaining GPU geometries/materials/textures
+    // still attached to the scene graph (map walls, combatants, decals, props).
+    const disposedGeoms = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    this.scene.traverse((obj) => {
+      const anyObj = obj as unknown as {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      if (anyObj.geometry && !disposedGeoms.has(anyObj.geometry)) {
+        disposedGeoms.add(anyObj.geometry);
+        anyObj.geometry.dispose();
+      }
+      if (anyObj.material) {
+        const mats = Array.isArray(anyObj.material) ? anyObj.material : [anyObj.material];
+        for (const m of mats) {
+          if (!m || disposedMats.has(m)) continue;
+          disposedMats.add(m);
+          for (const value of Object.values(m as unknown as Record<string, unknown>)) {
+            if (value instanceof THREE.Texture) value.dispose();
+          }
+          m.dispose();
+        }
+      }
+    });
+    this.scene.clear();
     this.renderer.dispose();
     // Promptly free the graphics context between matches and dev remounts.
     this.renderer.forceContextLoss();

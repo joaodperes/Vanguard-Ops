@@ -23,7 +23,7 @@ export type ObjectiveSource=string|ObjectiveMap;
 export const OBJECTIVE_KINDS=["flag","capture_zone","reactor"] as const;
 /** Counts are mode contracts, independent of map IDs. Future modes extend this table. */
 export const MODE_OBJECTIVES:Record<GameMode,readonly {kind:MapObjective["kind"];team?:ObjectiveTeam}[]>={
-  ffa:[],tdm:[],survival:[],gungame:[],killconfirmed:[],
+  ffa:[],tdm:[],survival:[],gungame:[],killconfirmed:[],searchdestroy:[],hardpoint:[],frontier:[],
   ctf:[{kind:"flag",team:"red"},{kind:"flag",team:"blue"},
     {kind:"capture_zone",team:"red"},{kind:"capture_zone",team:"blue"}],
 };

@@ -4,19 +4,26 @@
       "sight_red_dot",
       "sight_holo",
       "sight_acog",
-      "sight_thermal"
+      "sight_thermal",
+      "sight_threat_reflex",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_suppressor",
       "barrel_compensator",
       "barrel_muzzle_brake",
-      "barrel_heavy"
+      "barrel_heavy",
+      "barrel_mgl_falcon",
+      "barrel_smoke_launcher",
+      "barrel_cdp"
     ],
     "grip": [
       "grip_vertical",
       "grip_angled",
       "grip_runner_ads",
-      "grip_precision"
+      "grip_precision",
+      "grip_bayonet_charge",
+      "grip_precision_charge"
     ],
     "magazine": [
       "mag_extended",
@@ -31,13 +38,15 @@
       "sight_red_dot",
       "sight_holo",
       "sight_laser",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_threat_reflex"
     ],
     "barrel": [
       "barrel_suppressor",
       "barrel_compensator",
       "barrel_ported",
-      "barrel_lightweight"
+      "barrel_lightweight",
+      "barrel_subsonic"
     ],
     "grip": [
       "grip_vertical",
@@ -57,16 +66,17 @@
       "sight_laser",
       "sight_red_dot",
       "sight_holo",
-      "sight_compact_reflex"
+      "sight_compact_reflex",
+      "sight_threat_reflex"
     ],
     "barrel": [
       "barrel_choke",
       "barrel_ported",
       "barrel_lightweight",
-      "barrel_muzzle_brake"
+      "barrel_muzzle_brake",
+      "barrel_flash_breacher"
     ],
     "grip": [
-      "grip_akimbo",
       "grip_angled",
       "grip_laser",
       "grip_runner_ads",
@@ -86,7 +96,9 @@
       "sight_acog",
       "sight_hunter",
       "sight_thermal",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -105,7 +117,8 @@
       "mag_quickdraw",
       "mag_balanced",
       "mag_lightweight",
-      "mag_penetrator"
+      "mag_penetrator",
+      "mag_drillcharge"
     ]
   },
   "sniper": {
@@ -113,13 +126,15 @@
       "sight_acog",
       "sight_hunter",
       "sight_thermal",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ],
     "barrel": [
       "barrel_suppressor",
       "barrel_heavy",
       "barrel_match",
-      "barrel_lightweight"
+      "barrel_lightweight",
+      "barrel_explosive_payload"
     ],
     "grip": [
       "grip_precision",
@@ -140,7 +155,8 @@
       "sight_red_dot",
       "sight_holo",
       "sight_acog",
-      "sight_thermal"
+      "sight_thermal",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_compensator",
@@ -152,7 +168,9 @@
       "grip_vertical",
       "grip_stability",
       "grip_precision",
-      "grip_angled"
+      "grip_angled",
+      "grip_suppression",
+      "grip_overdrive"
     ],
     "magazine": [
       "mag_extended",
@@ -180,7 +198,8 @@
       "grip_laser",
       "grip_precision",
       "grip_runner_ads",
-      "grip_angled"
+      "grip_angled",
+      "grip_feedback_loop"
     ],
     "magazine": [
       "mag_extended",
@@ -194,7 +213,8 @@
       "sight_red_dot",
       "sight_holo",
       "sight_laser",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_threat_reflex"
     ],
     "barrel": [
       "barrel_suppressor",

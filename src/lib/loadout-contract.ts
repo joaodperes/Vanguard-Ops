@@ -20,7 +20,7 @@ export const PERKS_SCHEMA=z.array(z.strictObject({
 export const EQUIPMENT_SCHEMA=z.array(z.strictObject({
   id:z.string().regex(/^[a-z][a-z0-9_:-]*$/),
   unlockLevel:level,name,
-  type:z.enum(["blast","flash","taser","mine","knife","cover","poison"]),
+  type:z.enum(["blast","flash","taser","mine","knife","cover","poison","smoke","stim"]),
   charges:z.number().int().min(1),
   cooldownMs:z.number().finite().nonnegative(),
   radius:z.number().finite().nonnegative(),

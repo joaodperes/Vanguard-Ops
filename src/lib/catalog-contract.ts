@@ -21,11 +21,11 @@ export const cssColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 
 /** Gameplay identity vocabularies shared by TypeScript consumers and validators. */
-export const SIGHT_TYPES = ["iron","red_dot","holo","acog","hunter","thermal","nvg","laser","sniper_scope"] as const;
+export const SIGHT_TYPES = ["iron","red_dot","holo","acog","hunter","thermal","nvg","laser","sniper_scope","rangefinder","threat_reflex","hybrid"] as const;
 export const WEAPON_CONDITION_METRICS = [
   "bare_kills","fully_equipped_kills","ads_kills","hipfire_kills",
   "airborne_kills","close_range_kills","long_range_kills","multikill_kills",
-  "suppressed_kills","critical_health_kills","comeback_kills",
+  "suppressed_kills","critical_health_kills","comeback_kills","double_kills_without_reload",
 ] as const;
 export const WEAPON_CHALLENGE_METRICS = ["kills","headshots",...WEAPON_CONDITION_METRICS] as const;
 export const ROTATING_CHALLENGE_METRICS = [
@@ -33,7 +33,8 @@ export const ROTATING_CHALLENGE_METRICS = [
   "kills_with_shotgun","kills_with_sniper","kills_with_secondary","kills_with_melee",
   "multikills","survival_kills","survival_waves","gungame_kills",
   "kill_confirmations","kill_denials","assists",
-  "ctf_captures","ctf_flag_returns","ctf_defense_kills","level",
+  "ctf_captures","ctf_flag_returns","ctf_defense_kills",
+  "searchdestroy_objectives","searchdestroy_rounds_won","hardpoint_objective_seconds","hardpoint_kills","hardpoint_wins","frontier_kills","frontier_wins","level",
 ] as const;
 export const ACHIEVEMENT_METRICS = [
   "kills","headshots","wins","matches","level","credits_earned_total",
@@ -91,7 +92,7 @@ export const weapon = z.strictObject({
   }).optional(),
 });
 export const statEffect = z.strictObject({
-  damage: num.optional(), recoil: num.optional(), spread: num.optional(),
+  damage: num.optional(), recoil: num.optional(), spread: num.optional(), coverPenetration: num.optional(),
   adsSpread: num.optional(), adsTime: num.optional(), magSize: num.optional(), fireRate: num.optional(),
   reloadTime: num.optional(), moveSpeed: num.optional(), range: num.optional(),
 });
@@ -101,6 +102,7 @@ export const attachment = z.strictObject({
   weaponCategories: z.array(category).optional(), recommendedFor: z.array(category).optional(),
   sightType: z.enum(SIGHT_TYPES).optional(),
   shotgunAmmo: z.enum(["slug","pellets","dragons_breath","beanbag"]).optional(),
+  specialTag: z.literal("Special").optional(),
   bodyPenetration: z.object({
     maxTargets: pos.int().min(2).max(3),
     damageRetention: unit.refine(v => v > 0, "Retention must be positive"),
@@ -156,11 +158,11 @@ export const achievement = z.strictObject({
 });
 export const sight = z.strictObject({
   type: z.enum(SIGHT_TYPES), name: label, zoom: pos,
-  reticle: z.enum(["iron","dot","holo","chevron","mildot","thermal","nvg","laser"]),
+  reticle: z.enum(["iron","dot","holo","chevron","mildot","thermal","nvg","laser","rangefinder","threat_reflex","hybrid"]),
   adsFovReduction: num, adsSensMul: pos, description: label,
   // Optics can impose minimum absolute dispersion, including on zero-spread sniper rifles.
   adsSpreadFloor: num.nonnegative().optional(),
-  overlay: z.enum(["thermal","nvg","laser"]).optional(),
+  overlay: z.enum(["thermal","nvg","laser","rangefinder"]).optional(),
 });
 
 

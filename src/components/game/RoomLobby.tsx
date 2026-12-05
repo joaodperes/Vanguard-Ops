@@ -1,7 +1,8 @@
 "use client";
 import type { LobbyState } from "@/lib/fps-engine";
 import type { GameMode } from "@/lib/game-protocol";
-import { displayLabel } from "@/lib/display-labels";
+import { displayLabel, contentLabel } from "@/lib/display-labels";
+import { teamIdentity } from "@/lib/team-identity";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Crown, DoorOpen, Play, Users, Shield, Skull, Flag, Radio, Bot as BotIcon, Swords, Wifi, WifiOff, Loader2 } from "lucide-react";
@@ -9,6 +10,7 @@ import { Crown, DoorOpen, Play, Users, Shield, Skull, Flag, Radio, Bot as BotIco
 interface Props {
   state: LobbyState;
   mode: GameMode;
+  operationId?: string;
   onStart: () => void;
   onLeave: () => void;
   socketConnected?: boolean;  // Round 20a: shows connection status in the lobby
@@ -18,9 +20,9 @@ interface Props {
 // "lobby" state (pre-match). The host can start the match; everyone sees the
 // roster and can leave. Renders as a full-screen modal so the underlying 3D
 // scene is dimmed but visible.
-export function RoomLobby({ state, mode, onStart, onLeave, socketConnected }: Props) {
-  const modeLabel = mode === "ctf" ? "Capture the Flag" : mode === "tdm" ? "Team Deathmatch" : mode === "killconfirmed" ? "Kill Confirmed" : mode === "survival" ? "Survival" : mode === "gungame" ? "Gun Game" : "Free-For-All";
-  const ModeIcon = mode === "ctf" ? Flag : (mode === "tdm" || mode === "killconfirmed") ? Shield : mode === "survival" ? Skull : mode === "gungame" ? Swords : Users;
+export function RoomLobby({ state, mode, operationId, onStart, onLeave, socketConnected }: Props) {
+  const modeLabel = operationId ? "Operations · Co-op Campaign" : contentLabel("mode", mode);
+  const ModeIcon = operationId ? Swords : mode === "ctf" ? Flag : (mode === "tdm" || mode === "killconfirmed" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier") ? Shield : mode === "survival" ? Skull : mode === "gungame" ? Swords : Users;
   const humans = state.players.filter((p) => !p.isBot);
   // Round 20a: Derive connection status from the prop (no effect needed).
   const connStatus: "connecting" | "connected" | "disconnected" =
@@ -28,7 +30,7 @@ export function RoomLobby({ state, mode, onStart, onLeave, socketConnected }: Pr
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <div className="relative w-full max-w-lg mx-4 rounded-2xl border border-amber-500/30 bg-gradient-to-br from-zinc-900 via-zinc-900/95 to-black p-6 shadow-2xl shadow-amber-900/30 overflow-hidden">
+      <div className="relative w-[min(96vw,76rem)] max-w-none mx-auto rounded-2xl border border-amber-500/30 bg-gradient-to-br from-zinc-900 via-zinc-900/95 to-black p-5 sm:p-7 shadow-2xl shadow-amber-900/30 max-h-[96dvh] overflow-hidden">
         {/* ambient glow */}
         <div className="absolute -top-20 -right-16 w-56 h-56 rounded-full blur-3xl opacity-25" style={{ background: "radial-gradient(circle, #f59e0b, transparent 70%)" }} />
         <div className="absolute -bottom-20 -left-16 w-48 h-48 rounded-full blur-3xl opacity-20" style={{ background: "radial-gradient(circle, #f43f5e, transparent 70%)" }} />
@@ -60,7 +62,7 @@ export function RoomLobby({ state, mode, onStart, onLeave, socketConnected }: Pr
             </div>
             <div className="text-white/40 text-xs mt-1">
               {state.isHost
-                ? "Bots will fill empty slots when the match begins. Friends can still join from the Room Browser."
+                ? operationId ? "Invite your partner through Play → Browse, then start when ready." : "Bots will fill empty slots when the match begins. Friends can still join from the Room Browser."
                 : "Hang tight — the match starts as soon as the host deploys."}
             </div>
           </div>
@@ -78,8 +80,8 @@ export function RoomLobby({ state, mode, onStart, onLeave, socketConnected }: Pr
                 <div className="p-4 text-center text-white/40 text-xs">No operatives yet…</div>
               ) : (
                 humans.map((p) => {
-                  const isHost = p.id === state.players[0]?.id; // first player listed is the host
-                  const teamColor = p.team === "red" ? "#ef4444" : p.team === "blue" ? "#06b6d4" : "#9ca3af";
+                  const isHost = p.id === state.hostSocketId;
+                  const teamColor = teamIdentity(p.team)?.hex ?? "#9ca3af";
                   return (
                     <div key={p.id} className="flex items-center gap-3 px-3 py-2">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: teamColor, boxShadow: `0 0 6px ${teamColor}` }} />
@@ -91,7 +93,7 @@ export function RoomLobby({ state, mode, onStart, onLeave, socketConnected }: Pr
                       )}
                       {p.team !== "ffa" && (
                         <Badge variant="outline" className="border-white/15 text-white/60 text-[9px] uppercase shrink-0">
-                          {displayLabel(p.team)}
+                          {teamIdentity(p.team)?.label ?? displayLabel(p.team)}
                         </Badge>
                       )}
                     </div>

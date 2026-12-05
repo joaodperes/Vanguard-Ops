@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { FPSEngine, type HudState, type MatchEndResult, type LobbyState } from "@/lib/fps-engine";
-import { teamSizeAllowed, type LoadoutWire, type GameMode, type MapId, type MapDef, type BotDifficulty } from "@/lib/game-protocol";
+import { teamSizeAllowed, type LoadoutWire, type GameMode, type MapId, type MapDef, type BotDifficulty, type TimeOfDay } from "@/lib/game-protocol";
 import type { RoomConnect } from "@/lib/game-store";
 import type { SurvivalTier } from "@/lib/survival";
 import { SURVIVAL_UPGRADES, survivalUpgradeValueText, type SurvivalUpgradeId } from "@/lib/survival-upgrades";
 import type { PracticeSample } from "@/lib/tutorial";
 import { Hud } from "./Hud";
-import { displayMapLabel } from "@/lib/display-labels";
+import { contentLabel } from "@/lib/display-labels";
 import { TouchControls } from "./TouchControls";
 import { useSettings } from "@/lib/settings-store";
 import type { PlayerProfileView } from "@/lib/player-service";
@@ -16,12 +16,14 @@ import { Button } from "@/components/ui/button";
 import { InGameMenu, type InGameMenuPage } from "./InGameMenu";
 import { escapeMenuAction, ignorePointerLockRelease, initialPointerLockMenuState, pointerLockMenuTransition } from "@/lib/in-game-menu-controls";
 import { isPrimaryWeaponCategory } from "@/lib/game-data";
+import { frontierLoadoutForPreset } from "@/lib/frontier-loadouts";
 
 interface Props {
   loadout: LoadoutWire;
   mode: GameMode;
   botCount: number;
   botDifficulty: BotDifficulty;  // resolved per-room difficulty (from roomConnect.config or playConfig)
+  operationId?: string;
   survivalTier?: SurvivalTier;
   online: boolean;
   firingRange?: boolean;
@@ -32,6 +34,7 @@ interface Props {
   scoreLimit: number;
   timeLimitMin: number;
   mapId: MapId;
+  timeOfDay?: TimeOfDay;
   roomConnect?: RoomConnect | null;
   onMatchEnd: (r: MatchEndResult) => void;
   onExit: () => void;
@@ -39,7 +42,7 @@ interface Props {
   onPracticeSample?: (sample: PracticeSample) => void;
 }
 
-export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTier = "default", online, firingRange = false, tutorial = false, previewMap, playerName, playerKey, scoreLimit, timeLimitMin, mapId, roomConnect, onMatchEnd, onExit, onExitWithStats, onPracticeSample }: Props) {
+export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId, survivalTier = "default", online, firingRange = false, tutorial = false, previewMap, playerName, playerKey, scoreLimit, timeLimitMin, mapId, timeOfDay, roomConnect, onMatchEnd, onExit, onExitWithStats, onPracticeSample }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FPSEngine | null>(null);
   const [engineInstance, setEngineInstance] = useState<FPSEngine | null>(null);
@@ -51,7 +54,8 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPage, setMenuPage] = useState<InGameMenuPage>("main");
-  const [queuedPresetId, setQueuedPresetId] = useState<string | null>(null);
+  const [queuedPresetId, setQueuedPresetId] = useState<string | null>(mode==="frontier"?"frontier:scout":null);
+  const frontierLoadoutPromptShown = useRef(false);
   const menuOpenRef = useRef(false);
   const upgradePendingRef = useRef(false);
   const menuPageRef = useRef<InGameMenuPage>("main");
@@ -73,8 +77,9 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
     let engine: FPSEngine;
     try {
       engine = new FPSEngine(containerRef.current, {
-      mode, botCount, online, firingRange, previewMap, loadout, playerName, playerKey, team: "ffa", socketPort: 3003,
+      mode, botCount, online, firingRange, previewMap, loadout: mode==="frontier"?frontierLoadoutForPreset(loadout,"scout"):loadout, playerName, playerKey, team: "ffa", socketPort: 3003,
       mapId,
+      timeOfDay,
       gungamePreset: roomConnect?.config?.gungamePreset,
       gungameMultiplier: roomConnect?.config?.gungameMultiplier,
       sensitivity: initialSettings.sensitivity,
@@ -84,11 +89,14 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
       invertY: initialSettings.invertY,
       botDifficulty,
       survivalTier,
+      operationId,
       masterVolume: initialSettings.masterVolume,
       footstepVolume: initialSettings.footstepVolume,
       weaponVolume: initialSettings.weaponVolume,
       combatVolume: initialSettings.combatVolume,
       uiVolume: initialSettings.uiVolume,
+      musicVolume: initialSettings.musicVolume,
+      voiceVolume: initialSettings.voiceVolume,
       scoreLimit,
       timeLimitSec: timeLimitMin * 60,
       roomConnect: roomConnect ?? undefined,
@@ -176,9 +184,20 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
 
   const showStartOverlay = ready && isTouch && !touchStarted;
   const lobbyActive = !!lobby?.active;
-  const upgradePending=mode==="survival" && !!hud?.survivalUpgradeOffer &&
+  useEffect(() => {
+    if (mode !== "frontier" || !ready || lobbyActive || hud?.matchEnding ||
+        (online && !socketConnected) || frontierLoadoutPromptShown.current) return;
+    frontierLoadoutPromptShown.current = true;
+    pointerLockMenuStateRef.current = ignorePointerLockRelease(pointerLockMenuStateRef.current);
+    menuOpenRef.current = true;
+    menuPageRef.current = "loadout";
+    setMenuPage("loadout");
+    setMenuOpen(true);
+    engineRef.current?.setInputSuspended(true);
+  }, [mode,ready,lobbyActive,hud?.matchEnding,online,socketConnected]);
+  const upgradePending=mode==="survival" && !hud?.operation && !!hud?.survivalUpgradeOffer &&
     !lobbyActive && !menuOpen && !hud?.matchEnding;
-  const upgradeWaiting=mode==="survival" && !hud?.survivalUpgradeOffer &&
+  const upgradeWaiting=mode==="survival" && !hud?.operation && !hud?.survivalUpgradeOffer &&
     !!hud?.survivalPaused && (hud?.survivalUpgradePendingCount??0)>0 &&
     !lobbyActive && !menuOpen && !hud?.matchEnding;
   upgradePendingRef.current=upgradePending||upgradeWaiting;
@@ -258,6 +277,13 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
     engineRef.current?.queueLoadout(wire);
     setQueuedPresetId(presetId);
   };
+  const queueFrontierLoadout = (presetId: import("@/lib/game-mode-rules").FrontierLoadoutPresetId) => {
+    if(mode!=="frontier")return;
+    const wire=frontierLoadoutForPreset(loadout,presetId);
+    engineRef.current?.queueFrontierLoadout(presetId,wire);
+    setQueuedPresetId(`frontier:${presetId}`);
+  };
+
   const changeMenuPage = (page: InGameMenuPage) => {
     menuPageRef.current = page;
     setMenuPage(page);
@@ -266,7 +292,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
   useEffect(() => {
     if (firingRange || tutorial || lobbyActive || hud?.matchEnding || !ready) return;
     const onEscape = (event: KeyboardEvent) => {
-      if (event.code !== "Escape" || event.repeat) return;
+      if (event.code !== "Escape" || event.repeat || document.querySelector('[data-binding-capture="true"]')) return;
       if (upgradePendingRef.current) { event.preventDefault(); return; }
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -290,6 +316,11 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
       document.removeEventListener("pointerlockchange", onLockChange);
     };
   }, [ready, lobbyActive, hud?.matchEnding, firingRange, tutorial]);
+
+  useEffect(()=>{
+    const listener=(event:Event)=>{if(firingRange||tutorial)return;const pause=(event as CustomEvent).detail==="pause";if(menuOpenRef.current){if(!pause)resumeGame(false);}else openMenu();};
+    window.addEventListener("vanguard-controller-menu",listener);return()=>window.removeEventListener("vanguard-controller-menu",listener);
+  },[ready,lobbyActive,hud?.matchEnding,firingRange,tutorial]);
 
   // Centralized exit handler: if the user leaves mid-match (not from the lobby),
   // capture the live match stats and forward them via onExitWithStats so the
@@ -321,7 +352,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black"
+    <div className={`fixed inset-0 z-50 bg-black ${settings.reducedMotion?"vanguard-reduced-motion":""}`}
       onPointerDownCapture={() => engineRef.current?.unlockAudio()}
       onTouchStartCapture={() => engineRef.current?.unlockAudio()}>
       <div ref={containerRef} className="absolute inset-0" />
@@ -338,16 +369,17 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
           </div>
         </div>
       )}
-      {hud && !lobbyActive && <Hud hud={hud} onExit={openMenu} onExitMech={()=>engineInstance?.exitMech()} mode={mode} crosshairColor={settings.crosshairColor} crosshairSize={settings.crosshairSize} reticleStyle={hud.weaponSlot==="secondary" ? loadout.secondaryReticleId??"classic" : loadout.primaryReticleId??"classic"} showPing={settings.showPing} isTouch={isTouch && touchStarted} scopeOverlay={settings.scopeOverlay} />}
+      {mode==="searchdestroy"&&isTouch&&touchStarted&&!lobbyActive&&!menuOpen&&<button type="button" className="pointer-events-auto absolute bottom-36 left-1/2 z-40 -translate-x-1/2 rounded-full border border-amber-300/50 bg-amber-950/85 px-5 py-3 text-xs font-black tracking-widest text-amber-100 shadow-lg" onPointerDown={e=>{e.preventDefault();engineInstance?.setModeInteractHeld(true);}} onPointerUp={()=>engineInstance?.setModeInteractHeld(false)} onPointerCancel={()=>engineInstance?.setModeInteractHeld(false)} onPointerLeave={()=>engineInstance?.setModeInteractHeld(false)}>HOLD · INTERACT</button>}
+      {hud && !lobbyActive && <Hud hud={hud} onExit={openMenu} onExitMech={()=>engineInstance?.exitMech()} onSpectatorCycle={direction=>engineInstance?.cycleSpectatorTarget(direction)} onDropBomb={()=>engineInstance?.dropSearchDestroyBomb()} onRespawn={()=>engineInstance?.requestRespawn()} mode={mode} crosshairColor={settings.crosshairColor} crosshairSize={settings.crosshairSize} reticleStyle={hud.weaponSlot==="secondary" ? loadout.secondaryReticleId??"classic" : loadout.primaryReticleId??"classic"} showPing={settings.showPing} isTouch={isTouch && touchStarted} scopeOverlay={settings.scopeOverlay} />}
       {/* Mobile touch controls (hidden while in lobby) */}
-      {isTouch && touchStarted && !lobbyActive && !menuOpen && !upgradePending && !upgradeWaiting && !hud?.matchEnding && <TouchControls engine={engineInstance} akimbo={!!hud?.akimbo} />}
+      {isTouch && touchStarted && !lobbyActive && !menuOpen && !upgradePending && !upgradeWaiting && !hud?.matchEnding && <TouchControls engine={engineInstance} mode={mode} akimbo={!!hud?.akimbo} />}
       {/* Desktop "click to play" (pointer lock) — hidden while lobby overlay is up */}
       {ready && !isTouch && !hud?.pointerLocked && !lobbyActive && !menuOpen && !upgradePending && !upgradeWaiting && !hud?.matchEnding && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="bg-black/70 backdrop-blur-sm border border-white/10 rounded-xl px-8 py-6 text-center pointer-events-none">
-            <div className="text-2xl font-bold tracking-widest text-white mb-1">{tutorial ? "FIELD TRAINING · CLICK TO START" : firingRange ? "FIRING RANGE · CLICK TO TEST" : "CLICK TO PLAY"}</div>
+            <div className="text-2xl font-bold tracking-widest text-white mb-1">{tutorial ? "FIELD TRAINING · CLICK TO START" : firingRange ? "FIRING RANGE · CLICK TO TEST" : "CLICK TO PLAY · CONTROLLER: START"}</div>
             <div className="text-sm text-white/60">{hud?.akimbo ? "Akimbo: L-Click left · R-Click right · Both together fire simultaneously · No ADS" : "WASD move · Mouse aim · L-Click fire · R-Click ADS"} · R reload · Shift sprint · Space jump</div>
-            <div className="text-xs text-white/50 mt-2">1/2/3 swap weapon · F quick melee · G tactical · Q quick-swap · Tab scoreboard · Esc menu</div>
+            <div className="text-xs text-white/50 mt-2">1/2/3 swap weapon · F quick melee · Q quick-swap · Tab scoreboard · Esc menu</div>
             <div className="text-xs text-amber-300/70 mt-2">{tutorial ? "Press Escape to use the tutorial controls" : firingRange ? "Press Escape to reopen the trial loadout menu" : "A 5-second countdown will start once you enter the match."}</div>
           </div>
         </div>
@@ -362,7 +394,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
             <div className="text-2xl font-bold tracking-widest text-amber-300 mb-1">{tutorial ? "TAP TO TRAIN" : firingRange ? "TAP TO TEST" : "TAP TO PLAY"}</div>
             <div className="text-sm text-white/60">Left stick to move (push far = sprint) · Drag right to look</div>
             <div className="text-xs text-white/40 mt-1">Left: Jump + weapon swap · Right: Fire + ADS + Reload + Quick Melee</div>
-            <div className="text-xs text-white/40 mt-2">{mode === "survival" ? "Survival" : mode === "ctf" ? "Capture the Flag" : mode === "tdm" ? "Team Deathmatch" : mode === "killconfirmed" ? "Kill Confirmed" : mode === "gungame" ? "Gun Game" : "Free-For-All"} · {hud?.mapName ? displayMapLabel(hud.mapName) : ""}</div>
+            <div className="text-xs text-white/40 mt-2">{operationId ? "Operations" : contentLabel("mode", mode)} · {mapId ? contentLabel("map", mapId, hud?.mapName) : ""}</div>
           </div>
         </button>
       )}
@@ -427,7 +459,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
           is in the "lobby" state. The host sees a "Start Match" button; everyone
           sees the player list + a "Leave" button. */}
       {lobbyActive && lobby && (
-        <RoomLobby
+        <RoomLobby operationId={operationId ?? hud?.operation?.missionId}
           state={lobby}
           mode={mode}
           onStart={() => engineInstance?.sendStartMatch()}
@@ -437,7 +469,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, survivalTie
       )}
       {menuOpen && !lobbyActive && !hud?.matchEnding && (
         <InGameMenu page={menuPage} onPageChange={changeMenuPage} onResume={resumeGame}
-          onQuit={handleExit} onLoadoutSaved={queueSavedLoadout} queuedPresetId={queuedPresetId} online={online} mode={mode} />
+          onQuit={handleExit} onLoadoutSaved={queueSavedLoadout} onFrontierLoadoutSelected={queueFrontierLoadout} queuedPresetId={queuedPresetId} online={online} mode={mode} />
       )}
       {/* Failsafe exit button while lobby overlay is somehow missing but the
           engine is still in lobby (e.g. before the first lobbySnapshot arrives). */}

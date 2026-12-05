@@ -2,24 +2,27 @@
 import {formatCredits} from "@/lib/format-credits";
 import { achievementTitle, achievementRequirement } from "@/lib/achievement-titles";
 import { useGame } from "@/lib/game-store";
+import { RoomRoundPanel } from "@/components/game/RoomRoundPanel";
 import { Button } from "@/components/ui/button";
-import { Trophy, RotateCcw, Home, Zap, Coins, TrendingUp, Star, Crown, Award, Target, Skull, Flame, Clock, Crosshair } from "lucide-react";
+import { Trophy, RotateCcw, Home, Zap, Coins, TrendingUp, Star, Crown, Award, Target, Skull, Flame, Clock, Crosshair, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { weaponById, WEAPONS, WEAPON_SKINS, ATTACHMENTS, PLAYER_SKINS } from "@/lib/game-data";
-import { displayLabel } from "@/lib/display-labels";
+import { contentLabel, displayLabel } from "@/lib/display-labels";
+import { TEAM_IDENTITIES, teamIdentity } from "@/lib/team-identity";
 import { perkById } from "@/lib/perks";
+import { operationById, operationStars, operationStarCriteria, operationTimePerformance, formatOperationTime, nextOperation } from "@/lib/operations";
 import { SURVIVAL_TIER_INFO } from "@/lib/survival";
 
 function unlockedGearLabel(id: string): string {
-  return WEAPONS.find(w => w.id === id)?.name
-    ?? WEAPON_SKINS.find(s => s.id === id)?.name
-    ?? ATTACHMENTS.find(a => a.id === id)?.name
-    ?? PLAYER_SKINS.find(s => s.id === id)?.name
-    ?? displayLabel(id);
+  if (WEAPONS.some(item => item.id === id)) return contentLabel("weapon", id);
+  if (WEAPON_SKINS.some(item => item.id === id)) return contentLabel("weaponSkin", id);
+  if (ATTACHMENTS.some(item => item.id === id)) return contentLabel("attachment", id);
+  if (PLAYER_SKINS.some(item => item.id === id)) return contentLabel("operatorSkin", id);
+  return contentLabel("weapon", id);
 }
 
 export function Results() {
-  const { matchResult, profile, setScreen, playConfig } = useGame();
+  const { matchResult, profile, setScreen, playConfig, roomConnect, setRoomConnect, setPlayConfig, setMatchResult } = useGame();
   if (!matchResult) {
     setScreen("menu");
     return null;
@@ -31,6 +34,7 @@ export function Results() {
   const rawStandings = r.standings ?? [];
   const seenKeys = new Set<string>();
   const standings = rawStandings.filter((s) => {
+    if (r.operation && s.isBot) return false;
     const key = `${s.isBot ? "bot" : "human"}::${s.name}::${s.id}`;
     if (seenKeys.has(key)) return false;
     seenKeys.add(key);
@@ -46,7 +50,10 @@ export function Results() {
   const w = weaponById(r.weaponId ?? "rifle_ar");
   const kd = r.deaths === 0 ? r.kills.toFixed(2) : (r.kills / r.deaths).toFixed(2);
   const hsPct = r.kills > 0 ? Math.round((r.headshots / r.kills) * 100) : 0;
-  const isSurvival = playConfig.mode === "survival";
+  const mission=operationById(r.operation?.missionId);
+  const followingMission=mission?nextOperation(mission.id):undefined;
+  const operationFailed=!!mission&&r.operation?.status==='failed'&&!leftEarly;
+  const isSurvival = playConfig.mode === "survival"&&!mission;
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-zinc-950 to-black">
@@ -54,7 +61,7 @@ export function Results() {
         {/* banner */}
         <div className="text-center mb-8">
           {/* placement medal */}
-          <div className="inline-flex flex-col items-center mb-3">
+          <div className={mission ? "hidden":"inline-flex flex-col items-center mb-3"}>
             <div className={`relative w-20 h-20 rounded-full flex items-center justify-center text-4xl font-black border-2 ${
               placement === 1 ? "border-amber-400 bg-amber-500/15 text-amber-300" :
               placement === 2 ? "border-zinc-300 bg-zinc-400/10 text-zinc-200" :
@@ -72,11 +79,11 @@ export function Results() {
             </span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">
-            {isSurvival
+            {mission ? `Operations · ${mission.title}` : isSurvival
               ? `${SURVIVAL_TIER_INFO[r.survivalTier ?? playConfig.survivalTier ?? "default"].label} Survival`
-              : `${playConfig.mode === "ctf" ? "Capture the Flag" : playConfig.mode === "gungame" ? "Gun Game" : playConfig.mode === "tdm" ? "Team Deathmatch" : playConfig.mode === "killconfirmed" ? "Kill Confirmed" : "Free-For-All"} · ${leftEarly ? "Match Left" : "Match Over"}`}
+              : `${playConfig.mode === "ctf" ? "Capture the Flag" : playConfig.mode === "searchdestroy" ? "Search & Destroy" : playConfig.mode === "hardpoint" ? "Hardpoint" : playConfig.mode === "frontier" ? "Frontier" : playConfig.mode === "gungame" ? "Gun Game" : playConfig.mode === "tdm" ? "Team Deathmatch" : playConfig.mode === "killconfirmed" ? "Kill Confirmed" : "Free-For-All"} · ${leftEarly ? "Match Left" : "Match Over"}`}
           </h1>
-          {!isSurvival && (
+          {!isSurvival&&!mission && (
             <p className="text-white/50 mt-2">
               {playConfig.online ? "Online Match" : "vs Bots"} · <span className="text-amber-400 font-bold">#{placement}</span> placement
               {r.durationSec ? <> · <Clock className="inline w-3 h-3" /> {durationMin}:{durationSec.toString().padStart(2, "0")}</> : null}
@@ -84,6 +91,27 @@ export function Results() {
           )}
         </div>
 
+        {mission&&r.operation&&<div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 mb-4 text-center">
+          <h2 className="text-xl font-bold text-amber-200">{r.won ? "OPERATION COMPLETE":leftEarly ? "OPERATION ABORTED":"OPERATION FAILED"}</h2>
+          <p className="text-amber-300 text-2xl my-2" aria-label={`${operationStars(mission,r.operation,r.deaths)} of 3 stars`}>{"★".repeat(operationStars(mission,r.operation,r.deaths))}{"☆".repeat(3-operationStars(mission,r.operation,r.deaths))}</p>
+          {r.won && <p className="text-white/70">{mission.debrief}</p>}
+          {(()=>{
+            const pace=operationTimePerformance(mission,r.operation!.elapsed);
+            return <p className={`text-xs mt-2 ${pace.withinPar?'text-emerald-300':'text-amber-200'}`}>Mission time {formatOperationTime(pace.elapsedSeconds)} · Target {formatOperationTime(pace.parSeconds)}</p>;
+          })()}
+          <div className="max-w-sm mx-auto mt-4 space-y-2 text-left">
+            {operationStarCriteria(r.operation,r.deaths).map((criterion,index)=><div key={criterion.label} className="flex items-center gap-2 text-sm">
+              <span className={criterion.earned?"text-amber-300":"text-white/25"}>{criterion.earned?"★":"☆"}</span>
+              <span className={criterion.earned?"text-white/85":"text-white/45"}>{criterion.label}</span>
+              {index===2&&<span className="ml-auto text-[10px] uppercase tracking-wider text-white/35">{r.operation!.difficulty}</span>}
+            </div>)}
+          </div>
+          <p className="text-white/50 text-sm mt-3">
+            <span className={r.operation.intel ? "text-emerald-300 font-semibold" : "text-white/50"}>Intel {r.operation.intel ? "recovered":"not recovered"}</span>
+            {mission.optionalChallenge&&<> · <span className={r.operation.optionalChallengeStatus==='complete'?"text-emerald-300 font-semibold":r.operation.optionalChallengeStatus==='failed'?"text-rose-300":"text-amber-200"}>{r.operation.optionalChallengeStatus==='complete'?'Alarm prevented':r.operation.optionalChallengeStatus==='failed'?'Alarm triggered':'Alarm unresolved'}</span></>}
+            {" · "}Objectives {r.operation.stage}/{mission.objectives.length} · Campaign progress syncs to your player account.
+          </p>
+        </div>}
         {isSurvival && (
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 mb-4 text-center">
             <div className="text-amber-300 font-bold text-lg">
@@ -103,7 +131,20 @@ export function Results() {
           </div>
         )}
 
-        {/* rewards */}
+        {mission && (r.operationFirstClearRewards?.length ?? 0) > 0 ? (
+          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-5 mb-4">
+            <h3 className="text-amber-200 text-xs uppercase tracking-widest mb-3 flex items-center gap-1.5"><Coins className="w-3 h-3" /> First Clear Rewards</h3>
+            <div className="space-y-2">
+              {r.operationFirstClearRewards!.map(reward => {
+                const rewardMission = operationById(reward.missionId);
+                return <div key={reward.missionId} className="flex items-center justify-between gap-3 rounded-lg bg-white/5 px-3 py-2">
+                  <span className="text-sm text-white/80">{rewardMission?.title ?? "Mission"}</span>
+                  <span className="text-sm font-bold text-amber-200 text-right">+{reward.xp} XP · +{formatCredits(reward.credits)} CR</span>
+                </div>;
+              })}
+            </div>
+          </div>
+        ) : mission ? null : (
         <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-5 mb-4">
           <h3 className="text-white/50 text-xs uppercase tracking-widest mb-3 flex items-center gap-1.5"><Coins className="w-3 h-3" /> Rewards Earned</h3>
           {rewards ? (
@@ -152,7 +193,12 @@ export function Results() {
               {!isSurvival && leftEarly && (
                 <p className="text-xs text-white/45">Early exit: no match completion or placement bonuses. Earned combat and objective rewards are retained.</p>
               )}
-              <div className="pt-2 text-xs uppercase tracking-widest text-white/50">Progression &amp; Unlocks</div>
+              <details className="group rounded-xl border border-white/10 bg-black/20 overflow-hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 hover:bg-white/5">
+                  <span className="text-xs uppercase tracking-widest text-white/60">Progression &amp; Unlocks</span>
+                  <ChevronDown className="w-4 h-4 text-white/50 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="px-3 pb-3 space-y-3">
 
               {rewards.leveledUp && (
                 <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/15 to-rose-500/15 border border-amber-500/30 flex items-center gap-3">
@@ -233,7 +279,7 @@ export function Results() {
                   <div className="text-emerald-300 font-bold text-sm mb-2 flex items-center gap-2"><Zap className="w-4 h-4" /> New Perk Available</div>
                   <div className="flex flex-wrap gap-2">
                     {rewards.newUnlocks.perks.map((id: string) => <span key={id} className="text-xs border border-emerald-500/30 bg-emerald-500/10 text-emerald-200 rounded-md px-2 py-1">
-                      {perkById(id).name} · LVL {perkById(id).unlockLevel}
+                      {contentLabel("perk", id)} · LVL {perkById(id).unlockLevel}
                     </span>)}
                   </div>
                 </div>
@@ -243,7 +289,7 @@ export function Results() {
                   <div className="text-cyan-300 font-bold text-sm mb-2"><Crosshair className="w-4 h-4 inline mr-1" /> Now Available in the Armory</div>
                   <div className="flex flex-wrap gap-2">
                     {rewards.newUnlocks.purchasableWeapons.map((id: string) => <span key={id} className="text-xs border border-cyan-500/20 bg-cyan-500/10 text-cyan-100 rounded-md px-2 py-1">
-                      {weaponById(id).name} · {formatCredits(weaponById(id).unlockCost)} CR
+                      {contentLabel("weapon", id)} · {formatCredits(weaponById(id).unlockCost)} CR
                     </span>)}
                   </div>
                 </div>
@@ -258,12 +304,23 @@ export function Results() {
                   </div>
                 </div>
               )}
+                </div>
+              </details>
             </div>
           ) : (
             <div className="text-white/40 text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" /> Rewards applied to your profile.</div>
           )}
         </div>
+        )}
 
+        {r.modeStats?.searchDestroy&&<div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 mb-5">
+          <div className="text-xs font-black tracking-widest text-amber-300 uppercase mb-2">Search & Destroy · Campaign Report</div>
+          <div className="flex flex-wrap gap-6 text-sm text-white/80"><span>Rounds won · <span style={{color:TEAM_IDENTITIES.red.hex}}>ALPHA</span> <b>{r.modeStats.searchDestroy.redRounds}</b> / <span style={{color:TEAM_IDENTITIES.blue.hex}}>BRAVO</span> <b>{r.modeStats.searchDestroy.blueRounds}</b></span><span>Rounds played · <b>{r.modeStats.searchDestroy.roundsPlayed}</b></span></div>
+        </div>}
+        {r.modeStats?.hardpoint&&<div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 mb-5">
+          <div className="text-xs font-black tracking-widest text-emerald-300 uppercase mb-2">Hardpoint · Objective Report</div>
+          <div className="flex flex-wrap gap-6 text-sm text-white/80"><span>Objective time · <span style={{color:TEAM_IDENTITIES.red.hex}}>ALPHA</span> <b>{r.modeStats.hardpoint.redObjectiveSeconds}s</b> / <span style={{color:TEAM_IDENTITIES.blue.hex}}>BRAVO</span> <b>{r.modeStats.hardpoint.blueObjectiveSeconds}s</b></span><span>Contested · <b>{r.modeStats.hardpoint.contestedSeconds}s</b></span><span>Final score · <b>{r.modeStats.hardpoint.redScore}–{r.modeStats.hardpoint.blueScore}</b></span></div>
+        </div>}
         {/* standings */}
         <div className="rounded-2xl border border-white/10 bg-zinc-900/60 overflow-hidden mb-6">
           <div className="px-5 py-3 border-b border-white/10 flex items-center gap-2">
@@ -298,7 +355,7 @@ export function Results() {
                         </span>
                       </td>
                       <td className="px-2 py-2">
-                        <span className={`inline-block w-2 h-2 rounded-full mr-2 ${s.team === "red" ? "bg-red-500" : s.team === "blue" ? "bg-blue-500" : "bg-white/60"}`} />
+                        <span className={`inline-block w-2 h-2 rounded-full mr-2 ${teamIdentity(s.team)?.dotClass ?? "bg-white/60"}`} />
                         <span className={isMe ? "text-emerald-300 font-semibold" : "text-white/90"}>{s.name}</span>
                         {s.isBot && <span className="ml-1.5 text-white/30 text-xs">BOT</span>}
                       </td>
@@ -319,12 +376,30 @@ export function Results() {
           </div>
         </div>
 
+        <RoomRoundPanel results />
+        {mission&&r.won&&followingMission&&<Button
+          onClick={() => setScreen("operations")}
+          className="w-full mb-3 bg-amber-500 hover:bg-amber-400 text-black font-bold h-12"
+        >
+          <Trophy className="w-4 h-4 mr-2" /> Continue campaign · {followingMission.title}
+        </Button>}
+        {mission&&operationFailed&&(!roomConnect||roomConnect.kind==="create")&&<Button
+          onClick={() => {
+            setMatchResult(null);
+            setRoomConnect(roomConnect?.kind==="create"?roomConnect:null);
+            setPlayConfig({mode:"survival",operationId:mission.id,mapId:mission.mapId,online:roomConnect?.kind==="create",botCount:0,scoreLimit:0,timeLimit:0,botDifficulty:r.operation?.difficulty??playConfig.botDifficulty,survivalTier:"default"});
+            setScreen("playing");
+          }}
+          className="w-full mb-3 bg-emerald-500 hover:bg-emerald-400 text-black font-bold h-12"
+        >
+          <RotateCcw className="w-4 h-4 mr-2" /> Retry Operation · {mission.title}
+        </Button>}
         <div className="flex flex-col sm:flex-row gap-3">
           <Button
-            onClick={() => setScreen("play")}
+            onClick={() => setScreen(mission ? "operations":"play")}
             className="flex-1 bg-amber-500 hover:bg-amber-400 text-black font-bold h-12"
           >
-            <RotateCcw className="w-4 h-4 mr-2" /> Play Again
+            <RotateCcw className="w-4 h-4 mr-2" /> {mission ? (r.won&&followingMission?"Replay / Campaign menu":"Campaign menu"):roomConnect ? "Leave room · Match setup":"Play Again"}
           </Button>
           <Button onClick={() => setScreen("menu")} variant="outline" className="flex-1 border-white/15 bg-black/30 text-white hover:bg-white/10 h-12">
             <Home className="w-4 h-4 mr-2" /> Main Menu
