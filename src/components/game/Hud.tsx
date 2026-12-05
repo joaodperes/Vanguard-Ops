@@ -1,7 +1,7 @@
 "use client";
 import {useSettings} from "@/lib/settings-store";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { HudState, ScoreRow } from "@/lib/fps-engine";
+import type { GungameLauncherReport, HudState, ScoreRow } from "@/lib/fps-engine";
 import { formatMatchClock } from "@/lib/match-clock";
 import { operationById, OPERATION_DEADLINE_SECONDS } from "@/lib/operations";
 import { SURVIVAL_UPGRADES, survivalUpgradeValueText, type SurvivalUpgradeId } from "@/lib/survival-upgrades";
@@ -773,10 +773,10 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
           </div>
         )}
         {/* Gun Game rolls a fresh kit per tier, and the roll is optional (none,
-            some or all four slots). The list is beside the ammo for a few
-            seconds after a swap, in light text: an FYI, not a fixed loadout. */}
+            some or all four slots). The list stays beside the ammo for the whole
+            tier, in light text: an FYI, not a fixed loadout. */}
         {mode === "gungame" && (
-          <GunGameAttachmentFyi weaponId={hud.weaponId} names={hud.gungameAttachmentNames} preMatchCountdown={hud.preMatchCountdown} />
+          <GunGameAttachmentFyi names={hud.gungameAttachmentNames} launcherReport={hud.gungameLauncherReport} />
         )}
         {hud.reloading && <div className="text-amber-400 text-xs animate-pulse mt-1">{hud.heat !== undefined ? "VENTING…" : "RELOADING…"}</div>}
         {hud.riotShieldHp!==undefined&&<div className="text-sky-200 text-xs mt-1">
@@ -855,13 +855,6 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             ) : (
               <>{mode === "frontier" && <span className="text-amber-300/70 text-[8px] font-bold">MAG/RES</span>}<span className={`tabular-nums font-bold text-xs ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{mode === "frontier" ? frontierCurrentMagazine : hud.ammo}</span><span className="text-white/40 text-[9px]">/{mode === "frontier" ? frontierReserve : hud.magSize}</span></>
             )}
-            {mode === "gungame" && (hud.preMatchCountdown ?? 0) <= 0 && hud.gungameAttachmentNames?.length ? (
-              <span className="flex flex-col text-[9px] font-medium text-white/60 gap-0.5">
-                {hud.gungameAttachmentNames.map((name, i) => (
-                  <span key={i} className="truncate">{name}</span>
-                ))}
-              </span>
-            ) : null}
             {hud.equipmentName && mode !== "gungame" && mode !== "frontier" &&
               <span className="inline-flex items-center gap-0.5 text-[9px]"><EquipmentIcon id={hud.equipmentId} className="h-2.5 w-2.5" dim={!hud.equipmentCharges}/><span className="tabular-nums font-black text-cyan-300">{hud.equipmentCharges ?? 0}</span></span>}
             {hud.meleeWeaponId==="baton" && hud.weaponId!=="baton" && mode!=="gungame" &&
@@ -1549,44 +1542,45 @@ function SearchDestroyInteractionOverlay({ hud, isTouch }: { hud: HudState; isTo
   );
 }
 
-/** How long the Gun Game attachment note stays after a weapon swap. */
-const GUNGAME_ATTACHMENT_NOTE_MS = 4500;
-
-/** Round 23: the Gun Game note beside the ammo. Shown only when the current
- *  tier actually rolled attachments, and only for a few seconds after the swap
- *  — bare tiers say nothing at all, so the HUD never implies a fixed kit. */
-function GunGameAttachmentFyi({ weaponId, names, preMatchCountdown }: { weaponId: string; names?: string[]; preMatchCountdown?: number }) {
-  const key = `${weaponId}|${(names ?? []).join(",")}`;
-  const [shown, setShown] = useState<string | null>(null);
-  const isCountdown = (preMatchCountdown ?? 0) > 0;
-
-  useEffect(() => {
-    if (!names?.length || isCountdown) {
-      setShown(null);
-      return;
-    }
-    setShown(key);
-    const timer = window.setTimeout(
-      () => setShown(current => (current === key ? null : current)),
-      GUNGAME_ATTACHMENT_NOTE_MS,
-    );
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, isCountdown]);
-
-  if (!names?.length || shown !== key) return null;
+/** The Gun Game tier kit, permanently on screen. A tier rolls its own
+ *  attachments (none, some or all four slots), so the player needs the list for
+ *  the whole tier — not just for the seconds after a swap — to know what the gun
+ *  in their hands actually has fitted. Pure render: no timers, no pre-match
+ *  hiding. Also carries the launcher-shot verdict: the local client always draws
+ *  its own warhead, so only the server echo can prove a rocket did anything. */
+function GunGameAttachmentFyi({ names, launcherReport }: {
+  names?: string[];
+  launcherReport?: GungameLauncherReport;
+}) {
+  if (!names?.length && !launcherReport) return null;
   return (
     <div className="mt-1 max-w-[15rem] text-right leading-snug" data-testid="gungame-attachments">
-      <span className="block text-[9px] font-bold uppercase tracking-[0.2em] text-white/35">
-        {names.length > 1 ? "Attachments" : "Attachment"}
-      </span>
-      <div className="flex flex-col items-end gap-0.5">
-        {names.map((name, i) => (
-          <span key={i} className="block text-[11px] font-medium text-white/75">
-            {name}
+      {names?.length ? (
+        <>
+          <span className="block text-[9px] font-bold uppercase tracking-[0.2em] text-white/35">
+            {names.length > 1 ? "Attachments" : "Attachment"}
           </span>
-        ))}
-      </div>
+          <div className="flex flex-col items-end gap-0.5">
+            {names.map((name, i) => (
+              <span key={i} className="block text-[11px] font-medium text-white/75">
+                {name}
+              </span>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {launcherReport ? (
+        <span
+          className={`mt-0.5 block text-[10px] font-bold uppercase tracking-wider ${
+            launcherReport.rejected ? "text-rose-400"
+              : launcherReport.confirmed ? "text-emerald-300/80" : "text-white/45"
+          }`}
+          data-testid="gungame-launcher-report"
+        >
+          {launcherReport.rejected ? `${launcherReport.weapon}: shot dropped by server`
+            : launcherReport.confirmed ? `${launcherReport.weapon}: splash confirmed` : `${launcherReport.weapon}: firing…`}
+        </span>
+      ) : null}
     </div>
   );
 }

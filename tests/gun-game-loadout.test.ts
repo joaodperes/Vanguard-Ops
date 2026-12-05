@@ -98,18 +98,33 @@ describe("Gun Game loadouts", () => {
     expect(again).toEqual(first);
   });
 
-  test("Gun Game attachment display waits for match start and formats one per line", () => {
+  test("Gun Game attachment display is permanent, one per line, and names the launcher verdict", () => {
     const hudSrc = readFileSync(new URL("../src/components/game/Hud.tsx", import.meta.url), "utf8");
 
-    // GunGameAttachmentFyi receives preMatchCountdown and checks isCountdown
-    expect(hudSrc).toContain("preMatchCountdown={hud.preMatchCountdown}");
-    expect(hudSrc).toContain("const isCountdown = (preMatchCountdown ?? 0) > 0;");
-    expect(hudSrc).toContain("if (!names?.length || isCountdown)");
+    // The tier kit stays visible for the whole tier: the swap timer and the
+    // pre-match countdown gate must not come back.
+    expect(hudSrc).not.toContain("GUNGAME_ATTACHMENT_NOTE_MS");
+    expect(hudSrc).not.toContain("const isCountdown");
+    expect(hudSrc).not.toContain("preMatchCountdown={hud.preMatchCountdown}");
+    expect(hudSrc).toContain(
+      "<GunGameAttachmentFyi names={hud.gungameAttachmentNames} launcherReport={hud.gungameLauncherReport} />",
+    );
+
+    // Exactly one place renders the list — the inline duplicate under the ammo
+    // pill is gone, so a permanent note cannot appear twice on screen.
+    expect(hudSrc.split("hud.gungameAttachmentNames").length - 1).toBe(1);
 
     // Attachments rendered one per line (mapped to spans in flex-col)
     expect(hudSrc).toContain("flex flex-col items-end gap-0.5");
     expect(hudSrc).toContain("names.map((name, i) =>");
     expect(hudSrc).not.toContain('{names.join(" · ")}');
     expect(hudSrc).not.toContain('{hud.gungameAttachmentNames.join(" · ")}');
+
+    // The launcher verdict distinguishes a locally painted warhead from a shot
+    // the server actually resolved.
+    const engineSrc = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
+    expect(engineSrc).toContain("private launcherShotWatch:");
+    expect(engineSrc).toContain("LAUNCHER_REPORT_SETTLE_MS");
+    expect(engineSrc).toContain("rejected:!watch.confirmed&&age>LAUNCHER_REPORT_SETTLE_MS");
   });
 });

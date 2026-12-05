@@ -278,6 +278,20 @@ export interface EngineOptions {
   };
 }
 
+/** How long a launcher shot verdict stays on the Gun Game HUD, and how long the
+ *  client waits for the server's shotFx echo before calling the shot rejected. */
+export const LAUNCHER_REPORT_MS = 6000;
+export const LAUNCHER_REPORT_SETTLE_MS = 900;
+
+export interface GungameLauncherReport {
+  /** Display name of the launcher that fired. */
+  weapon: string;
+  /** The server echoed an accepted shotFx for it. */
+  confirmed: boolean;
+  /** The echo window elapsed with nothing back: the shot was dropped. */
+  rejected: boolean;
+}
+
 export interface HudState {
   health: number;
   maxHealth: number;
@@ -322,8 +336,14 @@ export interface HudState {
   /** Gun Game only: the attachments the current tier's weapon rolled, by display
    *  name, in slot order. The roll is optional — a tier can arrive bare, with one
    *  slot filled or with all four — so this is a list of what is fitted right
-   *  now, never a fixed loadout. The HUD shows it briefly beside the ammo. */
+   *  now, never a fixed loadout. The HUD keeps it on screen for the whole tier,
+   *  so the player always knows what the current gun actually has fitted. */
   gungameAttachmentNames?: string[];
+  /** Gun Game only: verdict on the last launcher shot. The client draws its own
+   *  rocket the instant the trigger is pressed, so a visible warhead does not
+   *  prove the server accepted the shot. `rejected` means no shotFx echoed back
+   *  in time: the server dropped the shot, so no splash was ever resolved. */
+  gungameLauncherReport?: GungameLauncherReport;
   specialActionLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
@@ -7445,8 +7465,11 @@ export class FPSEngine {
   private specialAmmoKey(weaponId:string,attachmentId:string){return weaponId+":"+attachmentId;}
   private specialAmmoFor(weaponId:string,attachmentId:string){return this.specialAmmoRemaining.get(this.specialAmmoKey(weaponId,attachmentId))??2;}
   private specialAttachmentNames(){return this.equippedSpecialAttachments().map(a=>a.name);}
-  /** Display names of the Gun Game kit fitted to `weaponId`, sight first. */
-  private gungameAttachmentNamesFor(weaponId:string):string[]{
+  /** Watchdog for the launcher tier: the local client paints the warhead at
+   *  trigger time, so an online shot must be confirmed by the server's shotFx
+   *  echo before we can claim it did anything at all. */
+  private launcherShotWatch: { weaponId: string; at: number; confirmed: boolean } | null = null;
+  /** Display names of the Gun Game kit fitted to `weaponId`, sight first. */  private gungameAttachmentNamesFor(weaponId:string):string[]{
     const kit=this.gungameAttachments[weaponId];
     if(!kit)return [];
     const names:string[]=[];
@@ -9675,6 +9698,12 @@ export class FPSEngine {
         this.displayBallisticImpact(msg.impact);
         break;
       case "shotFx":
+        // An accepted shot always echoes back to the shooter, so the echo is the
+        // only trustworthy proof that a launcher round was actually resolved.
+        if (this.launcherShotWatch && !this.launcherShotWatch.confirmed &&
+            msg.attackerId === this.selfId && msg.weaponId === this.launcherShotWatch.weaponId) {
+          this.launcherShotWatch.confirmed = true;
+        }
         if(msg.specialAttachmentId&&msg.specialImpact)
           this.spawnSpecialGrenadeFlight(msg.origin,msg.specialImpact,msg.weaponId,msg.specialAttachmentId,false,msg.specialFlightMs);
         if (msg.attackerId !== this.selfId) {
@@ -11728,6 +11757,9 @@ export class FPSEngine {
       // matches the "Splash damage on impact" weapon description.
       if (this.opts.online) {
         // Server applies the splash damage authoritatively; we just emit the shot.
+        // Start the echo watchdog so the HUD can tell an accepted shot from one
+        // the server silently dropped (both paint an identical local warhead).
+        if (w.explosive) this.launcherShotWatch = { weaponId: this.weaponId, at: performance.now(), confirmed: false };
         this.socket?.emit("message", { t: "shot", origin, dir, weaponId: this.weaponId, skinId: this.getCurrentSkinId() });
       }
       // The shooter's own rocket is drawn locally in BOTH modes. Online it used
@@ -16382,6 +16414,14 @@ export class FPSEngine {
       specialActionId:this.currentSpecialActionAttachment()??undefined,
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
       gungameAttachmentNames:this.opts.mode==="gungame"?this.gungameAttachmentNamesFor(this.weaponId):undefined,
+      gungameLauncherReport:(()=>{
+        const watch=this.launcherShotWatch;
+        if(this.opts.mode!=="gungame"||!watch)return undefined;
+        const age=now-watch.at;
+        if(age>LAUNCHER_REPORT_MS)return undefined;
+        return {weapon:weaponById(watch.weaponId).name,confirmed:watch.confirmed,
+          rejected:!watch.confirmed&&age>LAUNCHER_REPORT_SETTLE_MS};
+      })(),
       // The cluster label IS the fire-mode text, which is what the user reads:
       // "Fan the Hammer", "Alt Fire", "Bayonet Charge". No separate SPECIAL tag.
       specialActionLabel:this.specialActionLabel()||undefined,
