@@ -646,7 +646,7 @@ export class WeaponAudio {
       crackFilter.frequency.value = 3400 * pitch;
       crackFilter.Q.value = 0.7;
       const crackGain = ctx.createGain();
-      shape(crackGain, level * 0.42, 0.0004, 0.011);
+      shape(crackGain, level * 0.3, 0.0004, 0.011);
       crack.connect(crackFilter).connect(crackGain).connect(destination);
       track(crack, [crack, crackFilter, crackGain]);
       crack.start(now, Math.random() * 0.05);

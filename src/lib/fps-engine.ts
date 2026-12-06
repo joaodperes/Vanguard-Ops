@@ -181,6 +181,8 @@ import {
 } from "@/lib/game-data";
 import { searchDestroyInteractionFor } from "@/lib/search-destroy-interaction";
 import { SoundManager } from "@/lib/sound";
+import { AmbienceAudio } from "@/lib/ambience-audio";
+import { VoiceAudio } from "@/lib/voice-audio";
 import { recordMagazineKill, resetMagazineKillCount } from "@/lib/magazine-kill-tracking";
 import { ctfFeedback, type CtfAction } from "./ctf-feedback";
 import { WeaponAudio, weaponAcousticSpace, type WeaponSoundCategory } from "@/lib/weapon-audio";
@@ -1553,6 +1555,11 @@ export class FPSEngine {
   private sound: SoundManager;
   // Engine-owned weapon audio: one sound per confirmed shot, including opponents.
   private weaponAudio: WeaponAudio;
+  // Background music / map ambience and tactical radio callouts.
+  private ambience: AmbienceAudio;
+  private voice: VoiceAudio;
+  private ambienceStarted = false;
+  private lastLowHealthVoiceAt = 0;
   private audioMix = { ...DEFAULT_AUDIO_MIX };
   private flashAudioFactor = 1;
   private lastHitSoundAt = 0;    // throttle hit-marker SFX
@@ -1807,6 +1814,8 @@ export class FPSEngine {
     // ---- Sound manager ----
     this.sound = new SoundManager();
     this.weaponAudio = new WeaponAudio(80);
+    this.ambience = new AmbienceAudio();
+    this.voice = new VoiceAudio();
     this.setAudioMix({
       masterVolume: opts.masterVolume ?? DEFAULT_AUDIO_MIX.masterVolume,
       footstepVolume: opts.footstepVolume ?? DEFAULT_AUDIO_MIX.footstepVolume,
@@ -6016,6 +6025,10 @@ export class FPSEngine {
     this.sound.setChannelVolumes({ weapons: levels.weapons, combat: levels.combat, ui: levels.ui });
     this.weaponAudio.setVolume(levels.weaponOutputPercent * this.flashAudioFactor);
     this.weaponAudio.setFeedbackVolume(levels.combatOutputPercent * this.flashAudioFactor);
+    // Music/voice faders are multiplied by master (and ducked by a flashbang).
+    const masterPercent = this.audioMix.masterVolume * this.flashAudioFactor;
+    this.ambience.setVolume(masterPercent, this.audioMix.musicVolume);
+    this.voice.setVolume(masterPercent, this.audioMix.voiceVolume);
   }
 
   /** Cycle through living teammates while eliminated in Search & Destroy. */
@@ -6263,6 +6276,19 @@ export class FPSEngine {
   unlockAudio() {
     this.sound.resume();
     this.weaponAudio.unlock();
+    // Autoplay policies only allow the shared context to run after a gesture,
+    // so this is where map ambience is actually allowed to sound.
+    this.startAmbience();
+  }
+
+  /** Start (or re-target) the ambient bed for the current map. */
+  private startAmbience() {
+    if (!this.ambience) return;
+    this.ambience.setVolume(this.audioMix.masterVolume, this.audioMix.musicVolume);
+    this.ambience.resume();
+    if (this.ambienceStarted) return;
+    this.ambienceStarted = true;
+    this.ambience.start(weaponAcousticSpace(this.map.id));
   }
 
   private pollController(dt:number){
@@ -8154,6 +8180,7 @@ export class FPSEngine {
       message: events.map(event => event.message).join(" · "),
       at: performance.now(),
     };
+    if (events.some(event => event.kind === "objective")) this.voice.play("objective_captured");
     this.sound.play(events.some(event => event.kind === "objective") ? "objective_complete" : "intel_recovered",
       { volume: 0.8, throttleMs: 180 });
   }
@@ -9120,6 +9147,8 @@ export class FPSEngine {
           this.preMatchCountdown = 0;
           this.matchStartedAt = performance.now();
           this.sound.play("match_start", { volume: 0.8 });
+          this.voice.play("match_start");
+          this.startAmbience();
         }
         // Sync the shared gungameWeapons list from the server (for late joiners
         // or if the matchStarted broadcast was missed). This keeps all clients
@@ -9218,6 +9247,7 @@ export class FPSEngine {
             if (msg.headshot) this.sound.play("headshot", { volume: 0.8 });
             this.sound.play("kill", { volume: 0.6 });
             this.weaponAudio.playElimination(!!msg.headshot);
+            this.voice.play(this.killChain.count >= 2 ? "multikill" : "kill");
             this.lastElimination = { at: performance.now(), victim: this.combatants.get(msg.victimId)?.name ?? "Enemy", headshot: !!msg.headshot };
             // Register the kill for killstreak callouts.
             if (msg.defendedFlag) this.defenseKills++;
@@ -9742,7 +9772,7 @@ export class FPSEngine {
           const shooter = this.combatants.get(msg.attackerId);
           if (shooter) shooter.lastFireRecoil = performance.now();
           // Enemy fire sound: distance-attenuated + muffled if suppressed.
-          if(!isThrowingKnife(msg.weaponId))this.playEnemyFireSound(msg.origin, msg.specialAttachmentId?"launcher_rocket":msg.weaponId, !!msg.suppressed);
+          if(!isThrowingKnife(msg.weaponId))this.playEnemyFireSound(msg.origin, msg.specialAttachmentId?"launcher_rocket":msg.weaponId, !!msg.suppressed, msg.dir);
         } else {
           // Self-fired shots were already given immediate audio/muzzle flash.
           // Special launcher trajectories were created from the authoritative impact above.
@@ -12157,7 +12187,7 @@ export class FPSEngine {
   /** Plays weapon-identifiable enemy gunfire for both local bots and the
    *  multiplayer shotFx event. Distance shapes loudness and high-frequency
    *  loss; stereo pan indicates which side the shot came from. */
-  private playEnemyFireSound(shooterPos: Vec3, weaponId: string, suppressed: boolean) {
+  private playEnemyFireSound(shooterPos: Vec3, weaponId: string, suppressed: boolean, shotDir?: Vec3) {
     const dx = shooterPos[0] - this.pos.x;
     const dy = shooterPos[1] - this.pos.y;
     const dz = shooterPos[2] - this.pos.z;
@@ -12174,6 +12204,30 @@ export class FPSEngine {
       environment: weaponAcousticSpace(this.map.id),
       volume: 0.92,
     });
+    // Supersonic near-miss: the bullet passed within arm's reach of the player.
+    if (shotDir && !suppressed) this.playNearMissWhiz(shooterPos, shotDir);
+  }
+
+  /** Critical-health radio callout (the voice system owns its own cooldown). */
+  private updateTacticalVoice() {
+    if (!this.voice || this.matchEnded || this.lobbyActive || this.preMatchCountdown > 0) return;
+    if (!this.alive || this.survivalDowned) return;
+    if (this.health > MAX_HEALTH * 0.35) return;
+    this.voice.play("low_health");
+  }
+
+  /** Bullet crack/whiz when an incoming round passes close to the player's head. */
+  private playNearMissWhiz(shooterPos: Vec3, dir: Vec3) {
+    const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+    const ux = dir[0] / len, uy = dir[1] / len, uz = dir[2] / len;
+    // Chest height is a better acoustic reference than the player's feet.
+    const ox = this.pos.x - shooterPos[0];
+    const oy = this.pos.y + EYE_HEIGHT * 0.8 - shooterPos[1];
+    const oz = this.pos.z - shooterPos[2];
+    const along = ox * ux + oy * uy + oz * uz;
+    if (along <= 0.5 || along > 70) return; // behind the muzzle or beyond earshot
+    const miss = Math.hypot(ox - ux * along, oy - uy * along, oz - uz * along);
+    if (miss < 2.6) this.sound.playBulletWhiz(miss);
   }
 
   private applyDamageLocal(victim: Combatant, damage: number, head: boolean, sourceWeaponId = this.weaponId, directLethal=false) {
@@ -12285,6 +12339,7 @@ export class FPSEngine {
       if (head) this.sound.play("headshot", { volume: 0.8 });
       this.sound.play("kill", { volume: 0.6 });
       this.weaponAudio.playElimination(head);
+      this.voice.play(this.killChain.count >= 2 ? "multikill" : "kill");
       this.lastElimination = { at: performance.now(), victim: victim.name, headshot: head };
       this.sound.play("death", { volume: 0.5 });
       // Record the victim's difficulty for rewards scaling. Offline, all victims
@@ -12676,6 +12731,9 @@ export class FPSEngine {
          this.teamScores[this.opts.team === "red" ? "blue" : "red"]);
     // End-of-match SFX: victory fanfare or defeat tone.
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
+    this.voice.play(won ? "victory" : "defeat");
+    this.ambience.stop();
+    this.ambienceStarted = false;
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
       kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won, score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
@@ -12736,6 +12794,9 @@ export class FPSEngine {
       : true;
     // End-of-match SFX: victory fanfare or defeat tone.
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
+    this.voice.play(won ? "victory" : "defeat");
+    this.ambience.stop();
+    this.ambienceStarted = false;
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
       onlineMatchToken,
@@ -13317,6 +13378,7 @@ export class FPSEngine {
     });
     this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
     this.sound.play(this.weaponId==="pistol_bastion" ? "revolver_reload" : "reload", { volume: 0.55 });
+    this.voice.play("reload");
     this.socket?.emit("message", { t: "reload", ...(frontierAkimboReloadCount ? {frontierAkimboReloadCount}: {}) });
   }
 
@@ -13432,6 +13494,7 @@ export class FPSEngine {
 
   private update(dt: number) {
     this.pollController(dt);
+    this.updateTacticalVoice();
     this.updateWonderWorld(performance.now());
     this.updateSpecialSmoke(performance.now());
     this.updateSpecialGrenadeFlights(performance.now());
@@ -13545,6 +13608,8 @@ export class FPSEngine {
           for (const c of this.combatants.values()) if (c.alive && this.opts.mode !== "survival") c.spawnProtectedUntil = Date.now() + 2500;
         }
         this.sound.play("match_start", { volume: 0.8 });
+        this.voice.play("match_start");
+        this.startAmbience();
       }
       return;
     }
@@ -16190,6 +16255,7 @@ export class FPSEngine {
       this.mechActive.armor=armorResult.health;
       this.damageFlashAt=performance.now();
       if(this.mechActive.armor<=0){
+        this.sound.playArmorBreak();
         if(this.mechActive.moduleId==="emergency_ejection")this.health=Math.max(30,this.health);
         this.showMechExitFx(new THREE.Vector3(this.pos.x,this.pos.y+1,this.pos.z));
         this.removeMechDrop(this.mechActive.id);this.mechActive=null;this.clearMechCockpit();
@@ -16915,6 +16981,8 @@ export class FPSEngine {
     for(const id of [...this.clusterVolleys.keys()])this.removeClusterVolley(id);
     if(this.riotShieldModel)this.disposeRiotModel(this.riotShieldModel);
     this.weaponAudio.dispose();
+    try { this.ambience?.stop(); } catch { /* ignore */ }
+    try { this.voice?.dispose(); } catch { /* ignore */ }
     this.explosionEffects?.dispose();
     this.worldLightBudget?.dispose();
     if(this.gardenMaterial){

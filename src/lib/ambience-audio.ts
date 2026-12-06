@@ -3,6 +3,9 @@ import type { WeaponAcousticSpace } from "./weapon-audio";
 
 export type AmbienceMode = "menu" | WeaponAcousticSpace;
 
+/** Ambience sits under the mix; music must never mask gunfire or callouts. */
+const AMBIENCE_OUTPUT = 0.5;
+
 /**
  * Procedural Web Audio background music & environmental ambience.
  * - "menu": tactical low-pass synth pad + subtle sub-bass pulse
@@ -17,6 +20,7 @@ export class AmbienceAudio {
   private osc1: OscillatorNode | null = null;
   private osc2: OscillatorNode | null = null;
   private lfo: OscillatorNode | null = null;
+  private bedGain: GainNode | null = null;
   private running = false;
   private mode: AmbienceMode = "menu";
   private volume = 0.48; // master * music
@@ -26,9 +30,19 @@ export class AmbienceAudio {
     const mu = Math.max(0, Math.min(1, musicPercent / 100));
     this.volume = m * mu;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.volume * 0.22, this.ctx.currentTime, 0.08);
+      this.masterGain.gain.setTargetAtTime(
+        this.volume * AMBIENCE_OUTPUT, this.ctx.currentTime, 0.08);
     }
   }
+
+  /** Retry a context that autoplay policy left suspended (call from a gesture). */
+  resume(): void {
+    if (this.ctx && this.ctx.state === "suspended") {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  isRunning(): boolean { return this.running; }
 
   start(mode: AmbienceMode): void {
     if (this.running && this.mode === mode) return;
@@ -44,7 +58,7 @@ export class AmbienceAudio {
 
     const out = ctx.createGain();
     out.gain.value = 0.0001;
-    out.gain.setTargetAtTime(this.volume * 0.22, ctx.currentTime, 0.4);
+    out.gain.setTargetAtTime(this.volume * AMBIENCE_OUTPUT, ctx.currentTime, 0.9);
     out.connect(ctx.destination);
     this.masterGain = out;
 
@@ -127,14 +141,19 @@ export class AmbienceAudio {
 
     lfo.connect(lfoGain);
     lfoGain.connect(filter.frequency);
+    // The noise bed must sit UNDER weapon fire, not next to it.
+    const bedGain = ctx.createGain();
+    bedGain.gain.value = 0.3;
     noise.connect(filter);
-    filter.connect(out);
+    filter.connect(bedGain);
+    bedGain.connect(out);
 
     lfo.start();
     noise.start();
 
     this.noiseSource = noise;
     this.lfo = lfo;
+    this.bedGain = bedGain;
     this.running = true;
   }
 
@@ -149,11 +168,13 @@ export class AmbienceAudio {
     this.osc1?.disconnect();
     this.osc2?.disconnect();
     this.lfo?.disconnect();
+    this.bedGain?.disconnect();
     this.masterGain?.disconnect();
     this.noiseSource = null;
     this.osc1 = null;
     this.osc2 = null;
     this.lfo = null;
+    this.bedGain = null;
     this.masterGain = null;
     releaseSharedAudioContext(this.ctx);
     this.ctx = null;

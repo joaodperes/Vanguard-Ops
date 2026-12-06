@@ -8,6 +8,7 @@ import { useGame } from "@/lib/game-store";
 import { Auth } from "@/components/screens/Auth";
 import { MainMenu } from "@/components/screens/MainMenu";
 import { SiteNav } from "@/components/game/SiteNav";
+import { MenuAmbience } from "@/components/game/MenuAmbience";
 import { saveAccountOperation } from "@/lib/operations-client";
 import { loadTutorialProgress, shouldOfferTutorial } from "@/lib/tutorial";
 import type { LoadoutWire } from "@/lib/game-protocol";
@@ -296,6 +297,7 @@ export default function Page() {
   return (
     <>
       <div className="dark min-h-screen bg-[#0a0a0a] text-white">
+      <MenuAmbience active={screen !== "playing" && screen !== "range"} />
       {screen !== "playing" && <SiteNav />}
       {screen === "menu" && <MainMenu />}
       {screen === "play" && <Play />}
