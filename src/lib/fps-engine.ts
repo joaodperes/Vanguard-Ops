@@ -11714,22 +11714,6 @@ export class FPSEngine {
       suppressed: this.getCurrentAttachments().barrel === "barrel_suppressor",
       volume: w.wonder?.kind==="flame" ? .47 : .9,
     });
-    // ---- Auto-reload when the mag hits 0 ----
-    // As soon as the magazine is emptied by this shot, kick off a reload
-    // automatically. The user shouldn't have to press R (or pull the trigger
-    // on an empty gun) to start reloading — that just wastes a click. We do
-    // this AFTER the shot fires (so the last bullet still goes out) and only
-    // for weapons that actually have a reload (melee/launcher have reloadTime 0
-    // and are handled separately).
-    const justEmptied = this.ammoInMag <= 0;
-    // A heat conversion's reload IS the vent, so an emptied belt must never
-    // start a magazine reload behind the player's back — that is the phantom
-    // reload animation the Hailstrom/Overdrive report described.
-    if (!usesWonderCharges(w) && special?.kind !== "heat" && !heatConversion &&
-        justEmptied && !this.reloading && this.eff.reloadTime > 0) {
-      this.startReload();
-    }
-
     // Fire from the SAME camera eye the player sees. Stair/elevation smoothing
     // may temporarily put the rendered eye above the physics feet; firing from
     // pos.y + EYE_HEIGHT made magnified sniper shots land below the reticle.
@@ -11901,6 +11885,17 @@ export class FPSEngine {
           this.spawnBoltPickup(id, this.selfId, boltImpact!, Date.now() + special.lifetimeMs);
         }
       }
+    }
+
+    // ---- Auto-reload when the mag hits 0 ----
+    // As soon as the magazine is emptied by this shot, kick off a reload
+    // automatically. We do this AFTER the shot is fired and transmitted to the
+    // server (so the server receives { t: "shot" } BEFORE { t: "reload" },
+    // preventing the reload lockout from rejecting the final shot of the mag).
+    const justEmptied = this.ammoInMag <= 0;
+    if (!usesWonderCharges(w) && special?.kind !== "heat" && !heatConversion &&
+        justEmptied && !this.reloading && this.eff.reloadTime > 0) {
+      this.startReload();
     }
   }
 

@@ -3641,7 +3641,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         compatibleAttachments(weapon.id,"barrel").includes("barrel_hyperburst") && room.mode!=="gungame";
       const cadenceEff = cadenceLoadout && cadenceAtts
         ? computeEffectiveStats(weapon, room.mode === "gungame"
-          ? { sight:null, barrel:null, grip:null, magazine:null }
+          ? (room.gungameAttachments[weapon.id] ?? { sight:null, barrel:null, grip:null, magazine:null })
           : cadenceAtts)
         : weapon.stats;
       // One input fires ONE revolver. Different hands have independent clocks,

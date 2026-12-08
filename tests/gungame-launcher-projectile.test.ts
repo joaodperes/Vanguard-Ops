@@ -78,4 +78,19 @@ describe("launcher projectile wiring", () => {
         .toEqual({ id, falls: true });
     }
   });
+
+  test("auto-reload runs after emitting the shot packet so magazine-emptying shots are not dropped", () => {
+    // Firing the final shot in a magazine must emit the `shot` packet BEFORE
+    // starting the auto-reload (`reload` packet). Otherwise the server receives
+    // `reload` first, locks `reloadingPlayers`, and immediately drops the `shot`.
+    const fireOneShot = engine.slice(engine.indexOf("private fireOneShot("));
+    const fireBody = fireOneShot.slice(0, fireOneShot.indexOf("private throwThrowingKnife("));
+
+    const shotEmitIndex = fireBody.indexOf('t: "shot"');
+    const autoReloadIndex = fireBody.indexOf("const justEmptied = this.ammoInMag <= 0;");
+
+    expect(shotEmitIndex).toBeGreaterThan(-1);
+    expect(autoReloadIndex).toBeGreaterThan(-1);
+    expect(autoReloadIndex).toBeGreaterThan(shotEmitIndex);
+  });
 });
