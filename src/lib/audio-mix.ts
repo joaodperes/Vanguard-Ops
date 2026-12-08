@@ -30,7 +30,7 @@ export const DEFAULT_AUDIO_MIX: AudioMixSettings = {
   footstepVolume: 85,
   combatVolume: 100,
   uiVolume: 100,
-  musicVolume: 60,
+  musicVolume: 45,
   voiceVolume: 85,
 };
 
