@@ -9247,7 +9247,6 @@ export class FPSEngine {
             if (msg.headshot) this.sound.play("headshot", { volume: 0.8 });
             this.sound.play("kill", { volume: 0.6 });
             this.weaponAudio.playElimination(!!msg.headshot);
-            this.voice.play(this.killChain.count >= 2 ? "multikill" : "kill");
             this.lastElimination = { at: performance.now(), victim: this.combatants.get(msg.victimId)?.name ?? "Enemy", headshot: !!msg.headshot };
             // Register the kill for killstreak callouts.
             if (msg.defendedFlag) this.defenseKills++;
@@ -12339,7 +12338,6 @@ export class FPSEngine {
       if (head) this.sound.play("headshot", { volume: 0.8 });
       this.sound.play("kill", { volume: 0.6 });
       this.weaponAudio.playElimination(head);
-      this.voice.play(this.killChain.count >= 2 ? "multikill" : "kill");
       this.lastElimination = { at: performance.now(), victim: victim.name, headshot: head };
       this.sound.play("death", { volume: 0.5 });
       // Record the victim's difficulty for rewards scaling. Offline, all victims
@@ -12458,6 +12456,8 @@ export class FPSEngine {
       if (streak === 2) this.multikillsCount += 1;
       this.lastKillstreak = { at: now, label: callout.label, color: callout.color, icon: callout.icon };
     }
+    // Radio callout for the elimination ("target down" / "multiple hostiles").
+    this.voice.play(streak >= 2 ? "multikill" : "kill");
   }
 
   // Attribute a kill (and optionally a headshot) to the weapon the local player
