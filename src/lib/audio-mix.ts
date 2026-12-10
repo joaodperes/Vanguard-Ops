@@ -5,8 +5,6 @@ export interface AudioMixSettings {
   footstepVolume: number;
   combatVolume: number;
   uiVolume: number;
-  musicVolume: number;
-  voiceVolume: number;
 }
 
 /** Raise procedural cues without changing their relative loudness. */
@@ -30,8 +28,6 @@ export const DEFAULT_AUDIO_MIX: AudioMixSettings = {
   footstepVolume: 85,
   combatVolume: 100,
   uiVolume: 100,
-  musicVolume: 45,
-  voiceVolume: 85,
 };
 
 const gain = (value: number) =>
@@ -63,10 +59,8 @@ export function audioGainLevels(mix: AudioMixSettings) {
   const weapons = gain(mix.weaponVolume);
   const combat = gain(mix.combatVolume);
   const ui = gain(mix.uiVolume);
-  const music = gain(mix.musicVolume);
-  const voice = gain(mix.voiceVolume);
   return {
-    master, footsteps, weapons, combat, ui, music, voice,
+    master, footsteps, weapons, combat, ui,
     weaponOutputPercent: master * weapons * 100,
     combatOutputPercent: master * combat * 100,
   };

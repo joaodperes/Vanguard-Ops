@@ -181,8 +181,6 @@ import {
 } from "@/lib/game-data";
 import { searchDestroyInteractionFor } from "@/lib/search-destroy-interaction";
 import { SoundManager } from "@/lib/sound";
-import { AmbienceAudio } from "@/lib/ambience-audio";
-import { VoiceAudio } from "@/lib/voice-audio";
 import { recordMagazineKill, resetMagazineKillCount } from "@/lib/magazine-kill-tracking";
 import { ctfFeedback, type CtfAction } from "./ctf-feedback";
 import { WeaponAudio, weaponAcousticSpace, type WeaponSoundCategory } from "@/lib/weapon-audio";
@@ -267,8 +265,6 @@ export interface EngineOptions {
   weaponVolume?: number;       // 0..100, gunfire, reloads, weapon handling
   combatVolume?: number;       // 0..100, hits, eliminations and damage
   uiVolume?: number;           // 0..100, countdown and match/objective alerts
-  musicVolume?: number;        // 0..100, background music and map ambience
-  voiceVolume?: number;        // 0..100, tactical voice lines and radio comms
   // Online play requires an explicit room creation or room-browser selection.
   roomConnect?: {
     kind: "create" | "join";
@@ -1555,10 +1551,6 @@ export class FPSEngine {
   private sound: SoundManager;
   // Engine-owned weapon audio: one sound per confirmed shot, including opponents.
   private weaponAudio: WeaponAudio;
-  // Background music / map ambience and tactical radio callouts.
-  private ambience: AmbienceAudio;
-  private voice: VoiceAudio;
-  private ambienceStarted = false;
   private lastLowHealthVoiceAt = 0;
   private audioMix = { ...DEFAULT_AUDIO_MIX };
   private flashAudioFactor = 1;
@@ -1814,16 +1806,12 @@ export class FPSEngine {
     // ---- Sound manager ----
     this.sound = new SoundManager();
     this.weaponAudio = new WeaponAudio(80);
-    this.ambience = new AmbienceAudio();
-    this.voice = new VoiceAudio();
     this.setAudioMix({
       masterVolume: opts.masterVolume ?? DEFAULT_AUDIO_MIX.masterVolume,
       footstepVolume: opts.footstepVolume ?? DEFAULT_AUDIO_MIX.footstepVolume,
       weaponVolume: opts.weaponVolume ?? DEFAULT_AUDIO_MIX.weaponVolume,
       combatVolume: opts.combatVolume ?? DEFAULT_AUDIO_MIX.combatVolume,
       uiVolume: opts.uiVolume ?? DEFAULT_AUDIO_MIX.uiVolume,
-      musicVolume: opts.musicVolume ?? DEFAULT_AUDIO_MIX.musicVolume,
-      voiceVolume: opts.voiceVolume ?? DEFAULT_AUDIO_MIX.voiceVolume,
     });
     this.sensitivityMul = opts.sensitivity && opts.sensitivity > 0 ? opts.sensitivity : 1.0;
     this.baseFov = opts.fov ? Math.max(60, Math.min(110, opts.fov)) : 75;
@@ -6025,10 +6013,6 @@ export class FPSEngine {
     this.sound.setChannelVolumes({ weapons: levels.weapons, combat: levels.combat, ui: levels.ui });
     this.weaponAudio.setVolume(levels.weaponOutputPercent * this.flashAudioFactor);
     this.weaponAudio.setFeedbackVolume(levels.combatOutputPercent * this.flashAudioFactor);
-    // Music/voice faders are multiplied by master (and ducked by a flashbang).
-    const masterPercent = this.audioMix.masterVolume * this.flashAudioFactor;
-    this.ambience.setVolume(masterPercent, this.audioMix.musicVolume);
-    this.voice.setVolume(masterPercent, this.audioMix.voiceVolume);
   }
 
   /** Cycle through living teammates while eliminated in Search & Destroy. */
@@ -6276,19 +6260,6 @@ export class FPSEngine {
   unlockAudio() {
     this.sound.resume();
     this.weaponAudio.unlock();
-    // Autoplay policies only allow the shared context to run after a gesture,
-    // so this is where map ambience is actually allowed to sound.
-    this.startAmbience();
-  }
-
-  /** Start (or re-target) the ambient bed for the current map. */
-  private startAmbience() {
-    if (!this.ambience) return;
-    this.ambience.setVolume(this.audioMix.masterVolume, this.audioMix.musicVolume);
-    this.ambience.resume();
-    if (this.ambienceStarted) return;
-    this.ambienceStarted = true;
-    this.ambience.start(weaponAcousticSpace(this.map.id));
   }
 
   private pollController(dt:number){
@@ -8180,7 +8151,6 @@ export class FPSEngine {
       message: events.map(event => event.message).join(" · "),
       at: performance.now(),
     };
-    if (events.some(event => event.kind === "objective")) this.voice.play("objective_captured");
     this.sound.play(events.some(event => event.kind === "objective") ? "objective_complete" : "intel_recovered",
       { volume: 0.8, throttleMs: 180 });
   }
@@ -9147,8 +9117,6 @@ export class FPSEngine {
           this.preMatchCountdown = 0;
           this.matchStartedAt = performance.now();
           this.sound.play("match_start", { volume: 0.8 });
-          this.voice.play("match_start");
-          this.startAmbience();
         }
         // Sync the shared gungameWeapons list from the server (for late joiners
         // or if the matchStarted broadcast was missed). This keeps all clients
@@ -12202,14 +12170,6 @@ export class FPSEngine {
     if (shotDir && !suppressed) this.playNearMissWhiz(shooterPos, shotDir);
   }
 
-  /** Critical-health radio callout (the voice system owns its own cooldown). */
-  private updateTacticalVoice() {
-    if (!this.voice || this.matchEnded || this.lobbyActive || this.preMatchCountdown > 0) return;
-    if (!this.alive || this.survivalDowned) return;
-    if (this.health > MAX_HEALTH * 0.35) return;
-    this.voice.play("low_health");
-  }
-
   /** Bullet crack/whiz when an incoming round passes close to the player's head. */
   private playNearMissWhiz(shooterPos: Vec3, dir: Vec3) {
     const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
@@ -12451,8 +12411,6 @@ export class FPSEngine {
       if (streak === 2) this.multikillsCount += 1;
       this.lastKillstreak = { at: now, label: callout.label, color: callout.color, icon: callout.icon };
     }
-    // Radio callout for the elimination ("target down" / "multiple hostiles").
-    this.voice.play(streak >= 2 ? "multikill" : "kill");
   }
 
   // Attribute a kill (and optionally a headshot) to the weapon the local player
@@ -12726,9 +12684,6 @@ export class FPSEngine {
          this.teamScores[this.opts.team === "red" ? "blue" : "red"]);
     // End-of-match SFX: victory fanfare or defeat tone.
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
-    this.voice.play(won ? "victory" : "defeat");
-    this.ambience.stop();
-    this.ambienceStarted = false;
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
       kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won, score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
@@ -12789,9 +12744,6 @@ export class FPSEngine {
       : true;
     // End-of-match SFX: victory fanfare or defeat tone.
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
-    this.voice.play(won ? "victory" : "defeat");
-    this.ambience.stop();
-    this.ambienceStarted = false;
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
       onlineMatchToken,
@@ -13373,7 +13325,6 @@ export class FPSEngine {
     });
     this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
     this.sound.play(this.weaponId==="pistol_bastion" ? "revolver_reload" : "reload", { volume: 0.55 });
-    this.voice.play("reload");
     this.socket?.emit("message", { t: "reload", ...(frontierAkimboReloadCount ? {frontierAkimboReloadCount}: {}) });
   }
 
@@ -13489,7 +13440,6 @@ export class FPSEngine {
 
   private update(dt: number) {
     this.pollController(dt);
-    this.updateTacticalVoice();
     this.updateWonderWorld(performance.now());
     this.updateSpecialSmoke(performance.now());
     this.updateSpecialGrenadeFlights(performance.now());
@@ -13603,8 +13553,6 @@ export class FPSEngine {
           for (const c of this.combatants.values()) if (c.alive && this.opts.mode !== "survival") c.spawnProtectedUntil = Date.now() + 2500;
         }
         this.sound.play("match_start", { volume: 0.8 });
-        this.voice.play("match_start");
-        this.startAmbience();
       }
       return;
     }
@@ -16976,8 +16924,6 @@ export class FPSEngine {
     for(const id of [...this.clusterVolleys.keys()])this.removeClusterVolley(id);
     if(this.riotShieldModel)this.disposeRiotModel(this.riotShieldModel);
     this.weaponAudio.dispose();
-    try { this.ambience?.stop(); } catch { /* ignore */ }
-    try { this.voice?.dispose(); } catch { /* ignore */ }
     this.explosionEffects?.dispose();
     this.worldLightBudget?.dispose();
     if(this.gardenMaterial){

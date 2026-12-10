@@ -48,6 +48,9 @@ function loadSettings(): GameSettings {
     const saved = JSON.parse(raw) as Record<string, unknown>;
     const migratedAudio = migrateLegacyAudioMix(saved);
     delete saved.fxVolume; // Replaced by weapon/combat/UI controls.
+    // Music and voice channels were removed; drop any stored faders.
+    delete saved.musicVolume;
+    delete saved.voiceVolume;
     const renderQuality = saved.renderQuality === "performance" || saved.renderQuality === "quality"
       ? saved.renderQuality : "balanced";
     return { ...DEFAULTS, ...saved, ...migratedAudio, ...normalizeControls(saved as Partial<ControlSettings>), renderQuality } as GameSettings;
