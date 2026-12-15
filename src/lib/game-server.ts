@@ -65,7 +65,6 @@ import { firingMotionFactor, spreadShotDirection, shotBloomIncrease, shotSpread 
 import { dragonBreathIgnition,dragonBreathVisualUntil } from "./incendiary-status";
 import { botCombatDecision, botPatrolSprint, botShotSpread } from "./bot-combat-posture";
 import { shotgunPelletDirection } from "./shotgun-pattern";
-import { phaseTrackerPellets, phaseTrackerTarget, phaseTrackerFocus } from "./phase-tracker";
 import { botRememberSighting, botInvestigation, botCanHearNoise, botRememberNoise, botRememberHit, botAlertInvestigation, type BotNoise, type BotAlert, type BotSighting } from "./bot-awareness";
 import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, FRONTIER_BOT_PRESET_BY_ARCHETYPE, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
 import { botTactics, botDetectionRange, botWantsCombatJump, botCornerScan } from "./bot-difficulty";
@@ -3539,25 +3538,6 @@ function roomHighGroundGoals(room:Room):HighGroundGoal[]{
 /** One authoritative firing path for players and bots. Rockets and Wonders
  * share all bespoke projectiles, damage, ownership and charge validation.
  */
-/** Centre of mass the Phase Tracker pulls a buckshot volley onto, or null when
- *  the sights are down, nothing hostile is under the reticle, or the line to
- *  that body is blocked. Mirrors the client's gate so the projected rays and
- *  the authoritative pellets agree. */
-function phaseTrackerServerTarget(room:Room,p:PlayerNet,aiming:boolean,origin:Vec3,
-  dir:Vec3,range:number,now:number):Vec3|null {
-  if(!aiming)return null;
-  const bodies:{id:string;pos:Vec3;alive?:boolean}[]=[];
-  for(const e of allCombatantsWithEscort(room)){
-    if(!e.alive||e.id===p.id)continue;
-    if(!blastCanDamage(p.id,p.team,e.id,e.team,room.mode))continue;
-    if(e.spawnProtectedUntil&&e.spawnProtectedUntil>now)continue;
-    bodies.push({id:e.id,pos:e.pos});
-  }
-  const target=phaseTrackerTarget(origin,dir,range,bodies);
-  if(!target)return null;
-  return hasLineOfSight(room,origin,target.point)?target.point:null;
-}
-
 function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void {
       if (!room) return;
       if(room.mode==="frontier"&&!frontierWeaponIdAllowed(msg.weaponId))return;
@@ -4217,24 +4197,12 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const shotgunAds = !tasered && !akimbo && (human
           ? room.adsStartedAt.has(p.id) && msg.aiming !== false
           : !!(p as PlayerNet & {ai?:BotAI}).ai?.aiming);
-        // One pattern solution for the whole volley. The Phase Tracker swaps the
-        // random cone for its deterministic, pull-in pattern; every other
-        // shotgun keeps the ordinary roll.
-        const pelletStats = {...eff,spread:eff.spread*
-          (tasered?TASER_HIPFIRE_SPREAD_MULTIPLIER:1)*
-          (shotgunAds?1:sprintRecoverySpreadMultiplier(now,
-            room.sprintLastAt.get(p.id)??0,attsForShot?.grip))};
-        const phaseDirs = multiPelletShotgun ? phaseTrackerPellets({
-          weaponId: weapon.id, magazine: attsForShot?.magazine,
-          origin: msg.origin, aimDir: shotDir, stats: pelletStats,
-          aiming: shotgunAds, count: pellets,
-          focus: phaseTrackerFocus(shotgunAds, room.adsStartedAt.get(p.id) ?? -Infinity, now),
-          target: phaseTrackerServerTarget(room, p, shotgunAds, msg.origin, shotDir, eff.range, now),
-        }) : null;
         for (let i = 0; i < pellets; i++) {
-          const dir = phaseDirs ? phaseDirs[i]
-            : multiPelletShotgun
-            ? shotgunPelletDirection(shotDir, pelletStats, shotgunAds, undefined, i)
+          const dir = multiPelletShotgun
+            ? shotgunPelletDirection(shotDir, {...eff,spread:eff.spread*
+                (tasered?TASER_HIPFIRE_SPREAD_MULTIPLIER:1)*
+                (shotgunAds?1:sprintRecoverySpreadMultiplier(now,
+                  room.sprintLastAt.get(p.id)??0,attsForShot?.grip))}, shotgunAds, undefined, i)
             : pellets > 1 ? normalize(add(shotDir, randSpread(eff.spread))) : shotDir;
           // A bullet first intersects cover. Damage destructible walls instead of
           // allowing it to continue through the wall in the same pellet.

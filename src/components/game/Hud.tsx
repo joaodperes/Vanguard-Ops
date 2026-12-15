@@ -855,26 +855,6 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             ) : (
               <>{mode === "frontier" && <span className="text-amber-300/70 text-[8px] font-bold">MAG/RES</span>}<span className={`tabular-nums font-bold text-xs ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{mode === "frontier" ? frontierCurrentMagazine : hud.ammo}</span><span className="text-white/40 text-[9px]">/{mode === "frontier" ? frontierReserve : hud.magSize}</span></>
             )}
-            {/* Phase Tracker: the Mauler's focus-fire magazine. A bare meter,
-                read at a glance beside the ammo — it fills with sight time, and
-                turns green once the pattern is fully pulled onto a body. */}
-            {hud.phaseTrackerActive && (() => {
-              const focus = Math.max(0, Math.min(1, hud.phaseTrackerFocus ?? 0));
-              const locked = !!hud.phaseTrackerLocked && focus >= 1;
-              return (
-                <span
-                  className={`ml-1 inline-flex items-center gap-1 text-[9px] font-bold tabular-nums ${locked ? "text-emerald-300" : "text-sky-300"}`}
-                  title="Phase Tracker: hold the sights to pull every pellet onto the target"
-                  data-testid="phase-tracker-meter"
-                >
-                  <span className="uppercase tracking-wider">Phase</span>
-                  <span className="block h-1 w-9 overflow-hidden rounded bg-white/15">
-                    <span className="block h-full rounded bg-current" style={{ width: `${Math.round(focus * 100)}%` }} />
-                  </span>
-                  <span className="w-7 text-left">{locked ? "LOCK" : `${Math.round(focus * 100)}%`}</span>
-                </span>
-              );
-            })()}
             {hud.equipmentName && mode !== "gungame" && mode !== "frontier" &&
               <span className="inline-flex items-center gap-0.5 text-[9px]"><EquipmentIcon id={hud.equipmentId} className="h-2.5 w-2.5" dim={!hud.equipmentCharges}/><span className="tabular-nums font-black text-cyan-300">{hud.equipmentCharges ?? 0}</span></span>}
             {hud.meleeWeaponId==="baton" && hud.weaponId!=="baton" && mode!=="gungame" &&

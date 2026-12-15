@@ -164,16 +164,5 @@
       "barrel_heavy",
       "barrel_hyperburst"
     ]
-  },
-  "shotgun_combat": {
-    "magazine": [
-      "mag_quickdraw",
-      "mag_shell_carrier",
-      "mag_slug",
-      "mag_pellets",
-      "mag_dragons_breath",
-      "mag_beanbag",
-      "mag_phase_tracker"
-    ]
   }
 }

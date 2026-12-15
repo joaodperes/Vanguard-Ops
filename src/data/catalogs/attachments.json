@@ -809,25 +809,6 @@
     }
   },
   {
-    "id": "mag_phase_tracker",
-    "name": "Phase Tracker",
-    "description": "Mauler CS only. The optic projects where every pellet will land. Holding the sights spools the tracker up over 1.2 s, pulling the whole pattern onto the centre of mass of the target under the reticle. Full charge lands all eight pellets on one point.",
-    "slot": "magazine",
-    "unlockLevel": 22,
-    "unlockCost": 780,
-    "exclusiveWeaponIds": [
-      "shotgun_combat"
-    ],
-    "weaponCategories": [
-      "shotgun"
-    ],
-    "recommendedFor": [
-      "shotgun"
-    ],
-    "effects": {},
-    "specialTag": "Special"
-  },
-  {
     "id": "mag_slug",
     "name": "Slug Rounds",
     "description": "One accurate, heavy projectile for deliberate mid-range engagements. Higher slug impact damage, extended range and minimal spread.",
