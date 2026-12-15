@@ -93,7 +93,7 @@ Before promotion, verify real pointer/touch placement, player movement, inherite
 
 ## Bundled texture library
 
-Under Visual theme → Surface recipes, choose a bundled texture for floor, wall, cover, stair or platform. Each slot includes a preview, world-unit tile scale, roughness and a procedural fallback. Six Kenney CC0 prototype panel textures are bundled locally; no runtime CDN requests are made. Texture IDs survive map export/import. The 3D construction view remains a physics proxy; use Playtest to inspect the textured game rendering.
+Under Visual theme → Surface recipes, choose a bundled texture for floor, wall, cover, stair or platform. Each slot includes a preview, world-unit tile scale, roughness and a procedural fallback. Six Kenney CC0 prototype panel textures are bundled locally; no runtime CDN requests are made. Procedural surface motifs include `ice_panel` for Whiteout Depot, `hydro_concrete` for Floodgate and `orbital_panel` for Orbital Nexus, alongside the shared stone/metal/grate vocabulary. Texture IDs survive map export/import. The 3D construction view remains a physics proxy; use Playtest to inspect the textured game rendering.
 
 ## Map objectives and supported modes
 

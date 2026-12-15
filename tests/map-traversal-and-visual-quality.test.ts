@@ -77,7 +77,8 @@ describe("Climbable ladders (Breakwater crane and Forest Warfare)",()=>{
       Math.abs(c.pos[0]-12.145)<.01&&Math.abs(c.pos[2]-crane.z)<.01)!;
     expect(ladderLanding).toBeDefined();
     expect(top(ladderLanding)).toBeCloseTo(ladder.h!,5);
-    expect(Math.abs(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x)).toBeLessThanOrEqual(.1);
+    expect(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x).toBeGreaterThanOrEqual(.35);
+    expect(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x).toBeLessThanOrEqual(.45);
     // Every plate of the lookout touches the next one, from the deck the squads
     // fight over out to the ladder: no plate is reachable only by jumping.
     const walkway=MAPS.shipyard.cover

@@ -5,6 +5,22 @@ mechanics. The canonical runtime content remains in `src/data/maps/` and the sha
 map, objective and event logic in `src/lib/`. Treat this document as an explanatory
 guide, not a replacement for those sources.
 
+## Visual material pass — Whiteout Depot, Floodgate and Orbital Nexus
+
+Whiteout's walls now use a frosted enamel/ice-panel procedural tile with blue
+bulkhead seams, fasteners and fine cracks; the rail signs retain high-contrast
+amber. Floodgate walls use a tide-marked aggregate concrete motif, with warmer
+warning accents against its deep teal waterworks steel. Orbital Nexus uses
+modular inset spacecraft plates, vents and cyan/gold service markings rather
+than a flat concrete wall. These are local procedural textures; no external
+texture request is made at runtime.
+
+## Accessibility and density pass
+
+Afterlight City (Day/Night) now rotates generated building fronts toward an unobstructed playable street; the actual shared entrance collision and visible doorway use the same quarter-turn. Dustwater's church bell tower is aligned to a dedicated roof opening and has shared ladder-rung, mid-ring and top-ring collision, so the roof stairs lead to a climbable shaft rather than a decorative inaccessible tower. Breakwater's crane-side landing extends past the ladder crest, and tilted freight containers keep their climbable ramp treads while adding solid steel flanks. The player remains horizontally attached to a ladder until the last 0.8 m, where the top-step exit is free.
+
+Verdant Ruins' deterministic jungle infill is denser outside the central combat plaza (199 rendered props, including 108 trees). Forest Warfare has 28 additional flank-biased trees; its small-tree foliage tiers overlap the trunk and preserve the taller emergent crowns. All generated ground scenery retains spawn, ladder and stair clearance, and Forest's static meshes remain batch-merged.
+
 ## Floodgate
 
 Floodgate is a hydroelectric PvP arena for CTF, TDM and Kill Confirmed. Supported
@@ -242,7 +258,8 @@ Ladder rungs are **climb volumes, never solids**. `kind:"stair"` with
 - rungs never carry weight — `botGroundHeight` and `botMoveBlocked` skip them,
   and a bot cannot stand on one any more than a player can;
 - the player grabs one with `ladderAt()` and rides it at `LADDER_CLIMB_SPEED`
-  (W/S, gravity suspended, jump to bail out);
+  (W/S, gravity suspended, jump to bail out); horizontal drift is held through
+  the climb, then released within 0.8 m of the crest for a clean step-off;
 - agents do the same. `botLadderAt()` mirrors the player's grab test,
   `botLadderClimb()` is the vertical step (up, down, or hold), and the stuck
   detector ignores bots that are climbing, because a climber makes no horizontal
@@ -260,8 +277,8 @@ by the climb, and only when the route actually changes level
 hanging, sliding, landings, mid-air refusal) and climbs the shipyard crane
 end-to-end on real geometry. `tests/bot-traversal-parity.test.ts` requires every
 ladder column to lead somewhere a walking agent can stand, and every
-ladder-served deck to be reachable. Today that is 9 columns — Forest Warfare's
-eight tree ladders and Breakwater's crane — and the canopy above them
+ladder-served deck to be reachable. Today that is 10 columns — Forest Warfare's
+eight tree ladders, Breakwater's crane and Dustwater's church tower — and the canopy above them
 (180 elevated surfaces) is fully walkable by agents once they are up.
 
 One support rule matters here: a floor that is already level with a bot's feet

@@ -163,7 +163,7 @@ import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPE
   FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, FOREST_CANOPY_TREE_COVER,
   FOREST_BASE_TREES, FOREST_CANOPY_TREES, FOREST_CANOPY_BRIDGES, forestCoverRenderedByProxy,
   forestLadderOffset, forestTreeHatch, type ForestGiant,
-  FOREST_LADDER_Z_HALF, forestLogCoverId } from "./forest-warfare";
+  FOREST_LADDER_Z_HALF, forestLogCoverId, forestTreeCanopyCenters } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
 import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
@@ -209,7 +209,7 @@ import {
 import { buildLavaSurface } from "./lava-surface";
 import {
   BOT_STEP_HEIGHT, botGroundHeight, botMoveBlocked as blocksBotMotion,
-  resolveBotOverlap, botNextFeetY, botLadderClimb,
+  resolveBotOverlap, botNextFeetY, botLadderClimb, ladderHorizontalCling,
 } from "@/lib/bot-physics";
 
 import { useGame } from "./game-store";
@@ -2329,9 +2329,9 @@ export class FPSEngine {
       const {x,z,w,d,h,kind}=prop;
       if(kind==="tree") {
         place(new THREE.Mesh(new THREE.CylinderGeometry(w*.85,w,5.3,8),bark),x,2.65,z);
-        for(let i=0;i<3;i++){
-          const foliage=new THREE.Mesh(new THREE.ConeGeometry(3.0-i*.33,4.6,8),[leafC,leafA,leafB][i]);
-          place(foliage,x,h*.52+i*1.5,z);
+        for(const [i,y] of forestTreeCanopyCenters(h).entries()){
+          const foliage=new THREE.Mesh(new THREE.ConeGeometry(Math.max(1.1,3.0-i*.22),4.6,8),[leafC,leafA,leafB][i%3]);
+          place(foliage,x,y,z);
         }
       } else if(kind==="bush") {
         for(const [ox,oz,scale] of [[0,0,1],[-.9,.28,.68],[.8,-.45,.62]]){
@@ -3444,7 +3444,7 @@ export class FPSEngine {
         }
                 // Building-name signs are intentionally omitted; p.text is semantic metadata only.
         if(use==="church"){
-          const tx=w*.22,tz=0;
+          const tx=0,tz=0;
           const towerStone=new THREE.MeshStandardMaterial({color:0x9c8873,roughness:.88});
           const spireMat=new THREE.MeshStandardMaterial({color:0x57483d,roughness:.9});
           // The church tower is an extra storey with an open vertical shaft.
@@ -3458,6 +3458,13 @@ export class FPSEngine {
           cube(group,towerStone,tx+1.55,slabY,tz,1.1,.28,4.2);
           cube(group,towerStone,tx,slabY,tz-1.55,2.0,.28,1.1);
           cube(group,towerStone,tx,slabY,tz+1.55,2.0,.28,1.1);
+          // Open top ring is a real ladder crest, not a decorative shaft that
+          // ends in mid-air. The centre stays open so the last rung is reachable.
+          const topY=h+8.8-.14;
+          cube(group,towerStone,tx-1.55,topY,tz,1.1,.28,4.2);
+          cube(group,towerStone,tx+1.55,topY,tz,1.1,.28,4.2);
+          cube(group,towerStone,tx,topY,tz-1.55,2.0,.28,1.1);
+          cube(group,towerStone,tx,topY,tz+1.55,2.0,.28,1.1);
           // Visible timber ladder matches the narrow climbable collision treads.
           const ladderBase=h,ladderHeight=8.8;
           for(const side of [-1,1])
@@ -14772,9 +14779,14 @@ export class FPSEngine {
     // The rungs themselves never block, so the climber hugs the ladder's wall.
     // A fresh jump press wins over the ladder so the player can bail off it.
     this.climbingLadder = false;
+    let heldLadder:CoverBox|null=null;
+    let ladderCrest=0;
     if (this.alive && !this.mechActive && !wantJump) {
-      const ladder = ladderAt(this.coverNear(this.pos.x, this.pos.z, 1.5), this.pos.x, this.pos.z, this.pos.y, PLAYER_RADIUS);
+      const nearby=this.coverNear(this.pos.x,this.pos.z,1.5);
+      const ladder=ladderAt(nearby,this.pos.x,this.pos.z,this.pos.y,PLAYER_RADIUS);
       if (ladder) {
+        heldLadder=ladder;
+        ladderCrest=nearby.filter(c=>c.ladder).reduce((top,c)=>Math.max(top,c.pos[1]+c.size[1]),0);
         this.climbingLadder = true;
         this.vel.y = Math.max(-1, Math.min(1, forwardAmt)) * LADDER_CLIMB_SPEED;
       }
@@ -14785,6 +14797,13 @@ export class FPSEngine {
     next.x += this.vel.x * dt;
     next.z += this.vel.z * dt + water.pushZ * dt;
     next.y += this.vel.y * dt;
+    // The climb volume is deliberately non-blocking so bots and hitscan can
+    // pass through it. Hold the player's horizontal position while their hands
+    // are below the crest; otherwise forward input drifts through the rungs and
+    // silently drops the climber. The last 0.8 m remains free for a clean step-off.
+    if(heldLadder&&ladderHorizontalCling(this.pos.y,ladderCrest)){
+      next.x=this.pos.x;next.z=this.pos.z;this.vel.x=0;this.vel.z=0;
+    }
     // Gravity wells drag the local human player as well as bots. This remains
     // inside the normal collision resolution, so no pulling through walls.
     for (const well of this.gravityWells.values()) {

@@ -145,6 +145,53 @@ function patternCanvas(pattern:SurfacePattern,color:number):HTMLCanvasElement {
       const x=r()*128,y=r()*128;
       rule(x,y,x+(r()-.5)*5,y-2-r()*6,.24,1);
     }
+  }else if(pattern==="ice_panel"){
+    // Frosted depot bulkheads: deep gasket seams, beveled enamel panels and
+    // occasional hairline ice cracks, kept legible at the 4m authored scale.
+    for(let y=-2;y<130;y+=42)for(let x=-2;x<130;x+=64){
+      rect(x+3,y+3,58,36,r()>.5?light:base,.20);
+      rule(x,y,x+64,y,.8,3);rule(x,y,x,y+42,.78,3);
+      rule(x+3,y+3,x+61,y+3,.42,1);rule(x+3,y+3,x+3,y+39,.38,1);
+      for(const [sx,sy] of [[8,8],[56,8],[8,34],[56,34]]){
+        rect(x+sx,y+sy,2,2,light,.75);rect(x+sx+1,y+sy+1,1,1,dark,.7);
+      }
+      if(r()>.58){
+        const cx=x+12+r()*38,cy=y+10+r()*18;
+        rule(cx,cy,cx+5,cy+7,.42,1);rule(cx+5,cy+7,cx+2,cy+13,.34,1);
+      }
+    }
+    for(let i=0;i<45;i++){
+      const x=r()*128,y=r()*128;rect(x,y,1+r()*4,1+r()*3,light,.08+r()*.14);
+    }
+  }else if(pattern==="hydro_concrete"){
+    // Dam-face aggregate blocks, tide marks and mineral/rust streaks.
+    for(let row=0;row<5;row++){
+      const y=row*28,offset=row%2?28:0;
+      for(let x=-56+offset;x<160;x+=56){
+        rect(x+2,y+2,52,24,r()>.5?light:base,.18);
+        rule(x,y,x+56,y,.62,2.5);rule(x,y,x,y+28,.58,2);
+        rule(x+3,y+25,x+51,y+25,.24,1);
+      }
+    }
+    for(let i=0;i<9;i++){
+      const x=r()*128,y=r()*128,len=8+r()*30;
+      rule(x,y,x+(r()-.5)*3,y+len,.16,1+r()*2);
+    }
+    for(let i=0;i<24;i++){
+      const x=r()*128,y=78+r()*50;rect(x,y,4+r()*18,1+r()*3,light,.06+r()*.10);
+    }
+  }else if(pattern==="orbital_panel"){
+    // Modular spacecraft bulkhead: inset plates, vent slots, fasteners and
+    // sparse cyan/gold service markings rather than a featureless concrete tile.
+    for(let y=-2;y<132;y+=40)for(let x=-2;x<132;x+=48){
+      rect(x+3,y+3,42,34,r()>.52?light:base,.18);
+      rule(x,y,x+48,y,.72,2.5);rule(x,y,x,y+40,.72,2.5);
+      rule(x+4,y+4,x+44,y+4,.4,1);rule(x+4,y+4,x+4,y+36,.38,1);
+      rect(x+11,y+10,20,2,dark,.55);rect(x+11,y+14,16,2,dark,.44);
+      rect(x+34,y+10,5,12,light,.22);
+      for(const [sx,sy] of [[7,7],[39,7],[7,31],[39,31]])rect(x+sx,y+sy,2,2,light,.72);
+      if(r()>.48)rect(x+11,y+27,8+r()*8,2,r()>.5?"#38d9ee":"#e0ac54",.7);
+    }
   }
   // Granular wear and small chipped edges echo low-resolution retro material
   // work without importing third-party image pixels.
@@ -163,6 +210,9 @@ export function surfaceBumpScale(pattern:SurfacePattern):number {
     case "grate":case "metal":case "rust":return .3;
     case "concrete":return .2;
     case "moss":return .28;
+    case "ice_panel":return .34;
+    case "hydro_concrete":return .38;
+    case "orbital_panel":return .32;
     case "grass":return .22;
     case "asphalt":return .14;
     case "snow":return .12;
@@ -215,7 +265,7 @@ export function createPatternedMaterial(color:number,recipe:SurfaceRecipe):THREE
   tex.anisotropy=8;
   const material=new THREE.MeshStandardMaterial({
     map:tex,color:0xffffff,roughness:recipe.roughness,
-    metalness:["metal","rust","grate"].includes(recipe.pattern)?.20:0,
+    metalness:["metal","rust","grate","orbital_panel","ice_panel"].includes(recipe.pattern)?.20:0,
   });
   attachBump(material,canvas,recipe.pattern);
   return material;

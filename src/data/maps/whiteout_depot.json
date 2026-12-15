@@ -1637,15 +1637,15 @@
     "biome": "snow_rail",
     "label": "Whiteout alpine freight depot",
     "palette": {
-      "floor": "#c3cdd1",
-      "wall": "#657781",
-      "cover": "#526b78",
-      "accent": "#f6c56b",
-      "platform": "#718895",
-      "stair": "#9bafb7",
-      "sky": "#9aaebc",
-      "fog": "#bdcbd2",
-      "grid": "#a5b7c1"
+      "floor": "#cbdbe2",
+      "wall": "#456777",
+      "cover": "#587583",
+      "accent": "#ffb84d",
+      "platform": "#334f5b",
+      "stair": "#c5dce4",
+      "sky": "#9fc5d4",
+      "fog": "#cfe3ea",
+      "grid": "#90bccb"
     },
     "ambient": 1.9,
     "vegetation": 0,
@@ -1656,19 +1656,19 @@
         "roughness": 0.86
       },
       "wall": {
-        "pattern": "metal",
+        "pattern": "ice_panel",
         "tileSize": 4,
-        "roughness": 0.86
+        "roughness": 0.76
       },
       "cover": {
         "pattern": "metal",
         "tileSize": 3,
-        "roughness": 0.86
+        "roughness": 0.72
       },
       "platform": {
         "pattern": "grate",
         "tileSize": 2,
-        "roughness": 0.86
+        "roughness": 0.72
       },
       "stair": {
         "pattern": "grate",

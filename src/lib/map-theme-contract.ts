@@ -36,7 +36,7 @@ export const CITY_BUILDING_SHAPES = ["rect","narrow","round"] as const;
 export const CITY_BUILDING_FACADES = ["brick","stucco","concrete","glass","timber","industrial"] as const;
 export const MAP_SURFACE_PATTERNS = [
   "concrete","metal","grate","planks","rust","moss","brick","stone",
-  "pavers","snow","asphalt","grass",
+  "pavers","snow","asphalt","grass","ice_panel","hydro_concrete","orbital_panel",
 ] as const;
 export const MAP_SURFACE_SLOTS = ["floor","wall","cover","stair","platform"] as const;
 

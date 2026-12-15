@@ -201,8 +201,25 @@ export function mapProps(id:string,plan:MapBlueprint,theme:MapVisualTheme,extraS
       lamps.push({kind:"lamp",x,z,h:6.7,color:"#ffd69a"});
     }
     result.push(...lamps);
+    const sourceBuildings=result.filter(p=>p.kind==="building");
+    const fixedOrientation=new Set(sourceBuildings.filter(p=>p.turns!==undefined));
+    let oriented=[...sourceBuildings];
+    // Two deterministic relaxation passes account for neighbouring lots that
+    // themselves rotate away from a dead-end street during the first pass.
+    for(let pass=0;pass<2;pass++)for(let i=0;i<oriented.length;i++){
+      const building=oriented[i];
+      if(fixedOrientation.has(sourceBuildings[i]))continue;
+      const neighbors=oriented.filter(q=>q!==building&&
+        Math.abs(q.x-building.x)<22&&Math.abs(q.z-building.z)<22);
+      const turns=cityEntranceQuarter(building,neighbors,plan.regions,spawns);
+      oriented[i]={...building,turns:turns as 0|1|2|3};
+    }
+    for(let i=0;i<sourceBuildings.length;i++){
+      const original=sourceBuildings[i],index=result.indexOf(original);
+      if(index>=0)result[index]=oriented[i];
+    }
   } else {
-    const frequency=Math.ceil(theme.vegetation*(theme.biome==="highlands"?36:theme.biome==="jungle"?32:18));
+    const frequency=Math.ceil(theme.vegetation*(theme.biome==="highlands"?36:theme.biome==="jungle"?48:18));
   for(let r=0;r<plan.regions.length;r++){
     const region=plan.regions[r];
     for(let n=0;n<frequency;n++){
@@ -406,6 +423,74 @@ export function cityFixtureMaterial(style:CityFixtureStyle):
 export function cityFixtureBallisticId(p:MapProp,index:number):string{
   return `city:fixture:${p.lotId??(`${p.x}:${p.z}`)}:${index}`;
 }
+/** World-space outward normal for a city's front entrance (+local Z).
+ * The same quarter-turn is applied by the visible building group and collision. */
+export function cityEntranceDirection(p:MapProp):[number,number]{
+  const quarter=(((p.turns??0)%4)+4)%4;
+  return [[0,1],[1,0],[0,-1],[-1,0]][quarter] as [number,number];
+}
+/** Pick the quarter-turn whose front door opens onto the clearest playable
+ * street, rather than into the neighbouring lot. This is deterministic and
+ * only rotates generated/authored buildings that did not specify an orientation. */
+function cityEntranceQuarter(p:MapProp,others:readonly MapProp[],regions:readonly import("./map-blueprints").MapRegion[],spawns:readonly Vec3[]):number{
+  let best=0,bestScore=-Infinity;
+  const prepared=others.filter(q=>q!==p).map(q=>cityBuildingBoxes(q));
+  for(let quarter=0;quarter<4;quarter++){
+    const candidate={...p,turns:quarter as 0|1|2|3};
+    const [nx,nz]=cityEntranceDirection(candidate);
+    const qodd=quarter%2===1,d=qodd?(p.w??20):(p.d??20);
+    let score=0;
+    for(const distance of [1.2,2.5,3.8,5.1,6.4,7.7]){
+      const x=p.x+nx*(d/2+distance),z=p.z+nz*(d/2+distance);
+      if(insideRegions(x,z,regions,1))score+=8;else score-=22;
+      const blocked=prepared.some(boxes=>boxes.some(c=>
+        c.pos[1]-c.size[1]<1.9&&c.pos[1]+c.size[1]>.05&&
+        Math.abs(x-c.pos[0])<c.size[0]+.48&&Math.abs(z-c.pos[2])<c.size[2]+.48));
+      if(blocked)score-=20+Math.max(0,7.7-distance)*2;
+    }
+    const own=cityBuildingBoxes(candidate);
+    if(own.some(c=>spawns.some(s=>s[1]<c.pos[1]+c.size[1]+.3&&s[1]+1.8>c.pos[1]-c.size[1]&&
+      Math.abs(s[0]-c.pos[0])<c.size[0]+.4&&Math.abs(s[2]-c.pos[2])<c.size[2]+.4)))score-=1000;
+    if(score>bestScore){bestScore=score;best=quarter;}
+  }
+  return best;
+}
+
+/** Shared collision geometry for the walkable bell-tower ladder. The renderer
+ * draws these same frame, rings and rungs with detailed meshes. */
+export function cityChurchTowerBoxes(p:MapProp):CoverBox[]{
+  if(p.use!=="church")return [];
+  const quarter=(((p.turns??0)%4)+4)%4,odd=quarter%2===1;
+  const h=p.h??6.4;
+  const cosine=[1,0,-1,0][quarter],sine=[0,1,0,-1][quarter],base=p.y??0;
+  const boxes:CoverBox[]=[];
+  const put=(x:number,y:number,z:number,hx:number,hy:number,hz:number,kind:"cover"|"platform"|"stair"="cover")=>{
+    const wx=p.x+cosine*x+sine*z,wz=p.z-sine*x+cosine*z;
+    boxes.push({kind,pos:[wx,base+y,wz],size:[odd?hz:hx,hy,odd?hx:hz],
+      ...(kind==="cover"?{material:"reinforced" as const}:{})});
+  };
+  const tx=0,tz=0,wall=.14,wallH=4.4;
+  for(const side of [-1,1]){
+    put(tx+side*1.85,h+wallH,tz,wall,wallH,wall);
+    put(tx,h+wallH,tz+side*1.85,1.85,wallH,wall);
+  }
+  const ring=(y:number)=>{
+    for(const side of [-1,1]){
+      put(tx+side*1.55,y,tz,.55,.14,2.1,"platform");
+      put(tx,y,tz+side*1.55,1,.14,.55,"platform");
+    }
+  };
+  ring(h+3.0);ring(h+8.8-.14);
+  const count=Math.ceil(8.8/.42),rise=8.8/count;
+  for(let i=0;i<count;i++){
+    const wx=p.x+cosine*tx+sine*tz,wz=p.z-sine*tx+cosine*tz;
+    boxes.push({kind:"stair",ladder:true,
+      pos:[wx,base+h+(i+1)*rise-.07,wz],
+      size:[odd?.06:.56,.07,odd?.56:.06]});
+  }
+  return boxes;
+}
+
 export function cityBuildingBoxes(p:MapProp):CoverBox[]{
   const quarter=(((p.turns??0)%4)+4)%4;
   const odd=quarter%2===1;
@@ -480,10 +565,24 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
         if(hx<=.02||hz<=.02)return;
         put((x0+x1)/2,h+.16,(z0+z1)/2,hx,.16,hz,"platform");
       };
-      slab(-w/2,ax,-d/2,d/2);
-      slab(bx,w/2,-d/2,d/2);
-      slab(ax,bx,-d/2,az);
-      slab(ax,bx,bz,d/2);
+      if(p.use==="church"){
+        // Keep the bell-tower shaft clear as well as the stairwell. Splitting the
+        // roof into cells avoids a hidden slab across either route.
+        const holes=[{x0:ax,x1:bx,z0:az,z1:bz},{x0:-1.35,x1:1.35,z0:-1.35,z1:1.35}];
+        const xs=[...new Set([-w/2,w/2,...holes.flatMap(v=>[v.x0,v.x1])])].sort((a,b)=>a-b);
+        const zs=[...new Set([-d/2,d/2,...holes.flatMap(v=>[v.z0,v.z1])])].sort((a,b)=>a-b);
+        for(let xi=0;xi<xs.length-1;xi++)for(let zi=0;zi<zs.length-1;zi++){
+          const x0=xs[xi],x1=xs[xi+1],z0=zs[zi],z1=zs[zi+1];
+          const cx=(x0+x1)/2,cz=(z0+z1)/2;
+          if(holes.some(v=>cx>v.x0&&cx<v.x1&&cz>v.z0&&cz<v.z1))continue;
+          slab(x0,x1,z0,z1);
+        }
+      }else{
+        slab(-w/2,ax,-d/2,d/2);
+        slab(bx,w/2,-d/2,d/2);
+        slab(ax,bx,-d/2,az);
+        slab(ax,bx,bz,d/2);
+      }
       for(let i=0;i<count;i++){
         const height=stairRise*(i+1)/count,z=crest+(count-1-i)*tread;
         put(hatchX,height/2,z,1.15,height/2+.001,tread/2+.015,"stair");
@@ -530,6 +629,7 @@ export function cityBuildingBoxes(p:MapProp):CoverBox[]{
       }
     }
   }
+  if(p.use==="church")a.push(...cityChurchTowerBoxes(p));
   for(const [index,fixture] of cityInteriorFixtures({...p,w,d}).entries()){
     const material=cityFixtureMaterial(fixture.style);
     put(fixture.x,fixture.h/2,fixture.z,fixture.w/2,fixture.h/2,fixture.d/2,
@@ -569,7 +669,19 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       for(let i=0;i<count;i++)result.push({kind:"stair",ladder:true,pos:[p.x,base+(i+1)*rise-.07,p.z],size:[halfX,.07,halfZ]});
       continue;
     }
-    if(p.kind==="container"&&p.tilt){const count=Math.ceil(h/.42),rise=h/count,stepDepth=(p.w??8)/count;for(let i=0;i<count;i++){const top=(i+1)*rise;result.push({kind:"stair",pos:[p.x-(p.w??8)/2+(i+.5)*stepDepth,top/2,p.z],size:[stepDepth/2,top/2,(p.d??7)/2],material:"reinforced"});}continue;}
+    if(p.kind==="container"&&p.tilt){
+      const width=p.w??8,depth=p.d??7,count=Math.ceil(h/.42),rise=h/count,stepDepth=width/count,base=p.y??0;
+      for(let i=0;i<count;i++){
+        const top=(i+1)*rise,x=p.x-width/2+(i+.5)*stepDepth;
+        result.push({kind:"stair",pos:[x,base+top/2,p.z],size:[stepDepth/2,top/2,depth/2],material:"reinforced"});
+        // The tilted steel shell has no traversable side entrance. Step-shaped
+        // skirt panels stop players/bots phasing through the container flanks,
+        // while the ramp-facing top remains climbable.
+        for(const side of [-1,1])result.push({kind:"cover",material:"reinforced",
+          pos:[x,base+top/2,p.z+side*(depth/2-.12)],size:[stepDepth/2,top/2,.12]});
+      }
+      continue;
+    }
     // Tower crane: lattice mast, boom and the hoist rope column. The rope spans
     // the hook block to the boom's underside exactly like the rendered model.
     if(p.kind==="crane"){

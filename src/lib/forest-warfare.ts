@@ -5,7 +5,7 @@
  * regionBoundary() cover boxes, and cover props are rendered at these coordinates.
  */
 import type { CoverBox, Vec3 } from "./game-protocol";
-import { regionBoundary, type MapRegion } from "./map-blueprints";
+import { insideRegions, regionBoundary, type MapRegion } from "./map-blueprints";
 import { CTF_TREE_X, CTF_TREE_TOP } from "./ctf-rules";
 
 export const FOREST_HALF_EXTENT = 124;
@@ -193,7 +193,40 @@ for (let trial = 0; trial < 4000 && borderAdded < 46; trial++) {
   });
   borderAdded++;
 }
+// A second, deliberately flank-weighted tree pass connects the scattered
+// woodland into alternate routes beyond the central trunk corridor. It reuses
+// the same spawn, ladder, stair and region guards as the main infill.
+let flankTreesAdded=0;
+for(let trial=0;trial<6000&&flankTreesAdded<28;trial++){
+  const edge=nextForestRandom()<.62;
+  const side=nextForestRandom()<.5?-1:1;
+  const x=edge?side*(66+nextForestRandom()*49):(nextForestRandom()*2-1)*112;
+  const z=edge?(nextForestRandom()*2-1)*44:side*(29+nextForestRandom()*14);
+  if(!insideRegions(x,z,FOREST_REGIONS,2))continue;
+  if(Math.abs(Math.abs(x)-94)<5&&Math.abs(z)<37)continue;
+  if([-45,45].some(rampX=>Math.abs(x-rampX)<4.5&&Math.abs(z)>13&&Math.abs(z)<38))continue;
+  if(Math.abs(Math.abs(x)-107)<6&&Math.abs(z)<8)continue;
+  if(protectedSpawns.some(([sx,sz])=>Math.hypot(x-sx,z-sz)<6.2))continue;
+  if(forestBlocksClimb(x,z,1.5))continue;
+  if(layout.some(o=>Math.hypot(x-o.x,z-o.z)<(o.kind==="tree"?6.2:5.0)))continue;
+  layout.push({kind:"tree",x:Math.round(x*10)/10,z:Math.round(z*10)/10,
+    w:1.0+nextForestRandom()*.35,d:1.0+nextForestRandom()*.35,
+    h:nextForestRandom()<.22?16+nextForestRandom()*5:8+nextForestRandom()*6});
+  flankTreesAdded++;
+}
 export const FOREST_OBJECTS: readonly ForestObject[] = layout;
+/** Connected lower crown levels for ordinary/emergent forest trees. The first
+ * cone overlaps the 5.3m bole even on the tallest specimens; upper tiers rise
+ * gradually, so foliage never appears as a detached floating cluster. */
+export const FOREST_SMALL_TREE_TRUNK_HEIGHT=5.3;
+export function forestTreeCanopyCenters(height:number):number[]{
+  // Retain the emergent crowns (the old third tier reached h*0.52 + 3), but
+  // interpolate every intervening tier so the foliage path starts inside the
+  // bole instead of appearing as a detached crown on taller specimens.
+  const upper=Math.max(7.7,height*.52+3),lower=4.7;
+  const intervals=Math.max(2,Math.ceil((upper-lower)/1.5));
+  return Array.from({length:intervals+1},(_,i)=>lower+(upper-lower)*i/intervals);
+}
 /** Stable from authored tree/log coordinates, never an array index or RNG. */
 export function forestLogCoverId(p:Pick<ForestObject,"x"|"z">):string{
   return `forest:log:${p.x}:${p.z}`;

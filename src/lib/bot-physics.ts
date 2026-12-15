@@ -210,6 +210,11 @@ export const BOT_LADDER_FOOT_REACH = 3.2;
 export const BOT_LADDER_REACH = 1.6;
 /** How far past the top rung a climber can step sideways onto a deck. */
 export const BOT_LADDER_LANDING_REACH = 1.2;
+/** Keep player input on the climb plane until only a short step-off remains. */
+export const LADDER_STEP_OFF_HEIGHT = 0.8;
+export function ladderHorizontalCling(feetY:number,crestY:number):boolean{
+  return feetY<crestY-LADDER_STEP_OFF_HEIGHT;
+}
 
 /** The rung volume a bot is holding, mirroring the player's ladderAt().
  *  Rungs at or below the feet are stood on; rungs above the shoulders are out

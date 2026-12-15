@@ -743,15 +743,15 @@
     "biome": "orbital",
     "label": "Orbital station above a luminous gas giant",
     "palette": {
-      "floor": "#202a40",
-      "wall": "#323d62",
-      "cover": "#64728f",
-      "accent": "#4ce8fb",
-      "platform": "#465876",
-      "stair": "#8596b0",
-      "sky": "#07091d",
-      "fog": "#151d39",
-      "grid": "#305578"
+      "floor": "#17253b",
+      "wall": "#34445f",
+      "cover": "#53657f",
+      "accent": "#42e6f4",
+      "platform": "#263e59",
+      "stair": "#88a9bd",
+      "sky": "#070c1e",
+      "fog": "#243750",
+      "grid": "#34a9bf"
     },
     "ambient": 1.62,
     "vegetation": 0,
@@ -1212,14 +1212,14 @@
         "roughness": 0.6
       },
       "wall": {
-        "pattern": "concrete",
+        "pattern": "orbital_panel",
         "tileSize": 4,
-        "roughness": 0.42
+        "roughness": 0.55
       },
       "cover": {
-        "pattern": "metal",
+        "pattern": "orbital_panel",
         "tileSize": 3,
-        "roughness": 0.55
+        "roughness": 0.58
       },
       "stair": {
         "pattern": "grate",
