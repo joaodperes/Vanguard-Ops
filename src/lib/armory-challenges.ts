@@ -338,6 +338,9 @@ function baseAttachmentChallenge(weaponId: string, attachmentId: string): Armory
     mag_extended: "kills", mag_quickdraw: "ads_kills",
     mag_drum: "multikill_kills", mag_balanced: "hipfire_kills",
     mag_shell_carrier: "close_range_kills",
+  // Phase Tracker rewards the playstyle it was built for: settling into the
+  // sights instead of spamming the trigger.
+  mag_phase_tracker: "ads_kills",
   };
   const named = objectives[attachmentId];
   const precision = weapon.category === "sniper" || weapon.category === "dmr";

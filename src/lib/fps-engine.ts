@@ -152,6 +152,7 @@ import { botReloadDurationMs, incrementalReloadStepMs, shouldBotSmartReload, wea
 import { weaponFireIntervalMs, weaponShotReady } from "./weapon-fire-rules";
 import { shotSpread, shotBloomIncrease, recoilKickRadians, sustainedRecoilMultiplier, firingMotionFactor, spreadShotDirection } from "./weapon-accuracy";
 import { shotgunPelletDirection, shotgunConeRadians } from "./shotgun-pattern";
+import { phaseTrackerEquipped, phaseTrackerFocus, phaseTrackerTarget, phaseTrackerPellets, phaseTrackerConvergence, PHASE_TRACKER_FOCUS_MS, type PhaseTrackerTarget } from "./phase-tracker";
 import { normalizeSurvivalTier, survivalWaveMutators, survivalWavesCleared, survivalBotDifficulty, survivalPrepSeconds, type SurvivalTier } from "./survival";
 import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeDue, survivalOutgoingMultiplier, survivalIncomingMultiplier, survivalKillReward, survivalWaveHealing, survivalRegenDelayMultiplier, survivalRegenRateMultiplier, survivalMovementMultiplier, survivalReloadMultiplier, canUseSelfRevive, SURVIVAL_SELF_REVIVE_MS, SURVIVAL_SELF_REVIVE_HP, type SurvivalUpgradeId, type SurvivalUpgradeOffer, type SurvivalUpgradeRanks } from "./survival-upgrades";
 import { botCombatDecision, botPatrolSprint, botShotSpread } from "./bot-combat-posture";
@@ -290,6 +291,10 @@ export interface GungameLauncherReport {
   rejected: boolean;
 }
 
+/** Fixed ray-buffer size: the widest shotgun magazine the tracker is cut for
+ *  has eight pellets, so sixteen leaves room without ever reallocating. */
+const PHASE_TRACKER_RAY_CAPACITY = 16;
+
 export interface HudState {
   health: number;
   maxHealth: number;
@@ -342,6 +347,12 @@ export interface HudState {
    *  prove the server accepted the shot. `rejected` means no shotFx echoed back
    *  in time: the server dropped the shot, so no splash was ever resolved. */
   gungameLauncherReport?: GungameLauncherReport;
+  /** Phase Tracker (Mauler CS magazine) is fitted to the weapon in hand. */
+  phaseTrackerActive?: boolean;
+  /** 0..1 charge of the tracker's pull-in. Only meaningful while aiming. */
+  phaseTrackerFocus?: number;
+  /** A visible body is under the reticle and the pellets are being pulled in. */
+  phaseTrackerLocked?: boolean;
   specialActionLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
@@ -1155,6 +1166,17 @@ export class FPSEngine {
   private aiming = false;
   private adsProgress = 0;
   private precisionChargeStartedAt = -Infinity;
+  /** Sight-up clock for the Phase Tracker magazine. Kept separate from the
+   *  precision-charge clock above so a charged electron shot can never shift
+   *  the Mauler's pull-in start time. */
+  private phaseTrackerAdsAt = -Infinity;
+  /** Projected pellet rays. One fixed-capacity line buffer, redrawn a few
+   *  times a second while the optic is up; never grows with pellet count. */
+  private phaseRayLines: THREE.LineSegments | null = null;
+  private phaseRayPositions: Float32Array | null = null;
+  private phaseRayNextAt = 0;
+  private phaseRayFocus = 0;
+  private phaseRayLocked = false;
 
   // viewmodel
   private viewmodel!: THREE.Group;
@@ -11779,9 +11801,14 @@ export class FPSEngine {
       // server's accepted shotFx, so skipping it here left the crossbow firing
       // completely invisible shots in solo play.
       this.spawnTracer(origin,dir,this.getCurrentSkinId(),this.eff.coverPenetration??0,this.eff.range);
+      // Phase Tracker replaces the random cone with a deterministic one and
+      // pulls it onto the tracked body. Same solution the HUD rays drew from.
+      const pelletStats = {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery};
+      const phaseShot = multiPelletShotgun ? this.phaseTrackerSolution(origin, dir, now, pelletStats) : null;
       for (let i = 0; i < pellets; i++) {
-        const pdir = multiPelletShotgun
-          ? shotgunPelletDirection(dir, {...this.eff,spread:this.eff.spread*taserSpread*sprintRecovery}, this.aiming, undefined, i)
+        const pdir = phaseShot ? phaseShot.dirs[i]
+          : multiPelletShotgun
+          ? shotgunPelletDirection(dir, pelletStats, this.aiming, undefined, i)
           : pellets > 1 ? this.normalize(this.add(dir, this.randSpread(spread))) : dir;
         const victim = this.localFireRay(origin, pdir, w.stats.headshotMult, false, precisionMultiplier);
         if(victim && this.getCurrentAttachments().barrel==="barrel_explosive_payload"){
@@ -12808,6 +12835,107 @@ export class FPSEngine {
     else this.muzzleFlashUntil=performance.now()+60;
   }
 
+  /** Phase Tracker solution shared by the projected rays and the pellets that
+   *  follow them, so the HUD never promises a pattern the gun will not fire. */
+  private phaseTrackerSolution(origin: Vec3, aimDir: Vec3, now: number,
+    pelletStats: { spread: number; adsSpread: number }) {
+    const magazine = this.getCurrentAttachments().magazine;
+    if (!phaseTrackerEquipped(this.weaponId, magazine)) return null;
+    const focus = phaseTrackerFocus(this.aiming, this.phaseTrackerAdsAt, now);
+    const bodies: { id: string; pos: Vec3; alive?: boolean }[] = [];
+    for (const c of this.combatants.values()) {
+      if (!c.alive) continue;
+      if (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team) continue;
+      bodies.push({ id: c.id, pos: c.pos });
+    }
+    const target = this.aiming ? phaseTrackerTarget(origin, aimDir, this.eff.range, bodies) : null;
+    // A body behind cover cannot be focused: the rays would lie about where the
+    // pellets stop, and the server applies the same gate before it converges.
+    const locked = !!target && this.hasLineOfSight(origin, target.point);
+    const dirs = phaseTrackerPellets({
+      weaponId: this.weaponId, magazine, origin, aimDir, stats: pelletStats,
+      aiming: this.aiming, count: this.eff.pellets ?? 1, focus,
+      target: locked ? target!.point : null,
+    });
+    return dirs ? { focus, dirs, target: target as PhaseTrackerTarget | null, locked } : null;
+  }
+
+  private clearPhaseTrackerRays() {
+    if (!this.phaseRayLines) return;
+    this.phaseRayLines.removeFromParent();
+    this.phaseRayLines.geometry.dispose();
+    (this.phaseRayLines.material as THREE.Material).dispose();
+    this.phaseRayLines = null;
+    this.phaseRayPositions = null;
+    this.phaseRayNextAt = 0;
+  }
+
+  /** Draw one ray per pellet, each stopping where that pellet would stop.
+   *  Projection only: nothing here touches damage in either mode. */
+  private updatePhaseTrackerRays(now: number) {
+    const active = this.alive && !this.matchEnded &&
+      phaseTrackerEquipped(this.weaponId, this.getCurrentAttachments().magazine);
+    if (!active || !this.aiming) {
+      this.clearPhaseTrackerRays();
+      this.phaseRayFocus = 0;
+      this.phaseRayLocked = false;
+      return;
+    }
+    // The meter itself is arithmetic and runs every frame; the raycast solution
+    // is what gets throttled.
+    this.phaseRayFocus = phaseTrackerFocus(true, this.phaseTrackerAdsAt, now);
+    if (now < this.phaseRayNextAt) return;
+    // 14 Hz: the pattern changes only as the charge fills, so a per-frame
+    // rebuild would burn raycasts for pixels nobody can see move.
+    this.phaseRayNextAt = now + 70;
+    const solution = this.phaseTrackerSolution(
+      [this.camera.position.x, this.camera.position.y, this.camera.position.z],
+      this.aimDir(0), now, this.eff);
+    if (!solution) { this.clearPhaseTrackerRays(); return; }
+    this.phaseRayLocked = solution.locked;
+    const origin: Vec3 = [this.camera.position.x, this.camera.position.y, this.camera.position.z];
+    if (!this.phaseRayLines) {
+      const geometry = new THREE.BufferGeometry();
+      this.phaseRayPositions = new Float32Array(PHASE_TRACKER_RAY_CAPACITY * 6);
+      geometry.setAttribute("position", new THREE.BufferAttribute(this.phaseRayPositions, 3));
+      this.phaseRayLines = new THREE.LineSegments(geometry,
+        new THREE.LineBasicMaterial({ color: 0x54d9ff, transparent: true, opacity: 0.3, depthWrite: false }));
+      this.phaseRayLines.frustumCulled = false;
+      this.scene.add(this.phaseRayLines);
+    }
+    const positions = this.phaseRayPositions!;
+    const count = Math.min(solution.dirs.length, PHASE_TRACKER_RAY_CAPACITY);
+    for (let i = 0; i < count; i++) {
+      const dir = solution.dirs[i];
+      let stop = this.eff.range;
+      for (const cover of this.map.cover) {
+        const t = rayBox(origin, dir, cover.pos, cover.size);
+        if (t !== null && t > 0.05 && t < stop) stop = t;
+      }
+      for (const c of this.combatants.values()) {
+        if (!c.alive || c.id === this.selfId) continue;
+        if (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team) continue;
+        const hit = rayCombatantHit(origin, dir, c.pos);
+        if (hit && hit.t > 0.05 && hit.t < stop) stop = hit.t;
+      }
+      const base = i * 6;
+      positions[base] = origin[0]; positions[base + 1] = origin[1]; positions[base + 2] = origin[2];
+      positions[base + 3] = origin[0] + dir[0] * stop;
+      positions[base + 4] = origin[1] + dir[1] * stop;
+      positions[base + 5] = origin[2] + dir[2] * stop;
+    }
+    const geometry = this.phaseRayLines.geometry;
+    geometry.setDrawRange(0, count * 2);
+    geometry.attributes.position.needsUpdate = true;
+    const material = this.phaseRayLines.material as THREE.LineBasicMaterial;
+    // The pattern reads as cold blue while spread out, and snaps green the
+    // moment the charge is complete and a body is actually being tracked.
+    const convergence = phaseTrackerConvergence(solution.focus);
+    material.opacity = 0.16 + 0.44 * convergence;
+    material.color.setHex(solution.locked && solution.focus >= 1 ? 0x9dffb0
+      : solution.locked ? 0x6fe8ff : 0x54d9ff);
+  }
+
   private aimDir(spread: number): Vec3 {
     const cp = Math.cos(this.pitch);
     return spreadShotDirection([
@@ -13450,6 +13578,8 @@ export class FPSEngine {
       // Keep rendering the HUD, but do not simulate movement, AI, combat or timers.
       this.camera.position.set(this.pos.x,this.pos.y+EYE_HEIGHT,this.pos.z);
       this.camera.rotation.set(this.pitch,this.yaw+Math.PI,0,"YXZ");
+      // A paused Survival run must not leave a frozen fan of pellet rays up.
+      this.clearPhaseTrackerRays();
       this.positionViewmodel();
       const now=performance.now();
       if(now-this.lastHudAt>80){this.lastHudAt=now;this.emitHud(now);}
@@ -13771,6 +13901,10 @@ export class FPSEngine {
       !this.sprinting;
     if(this.aiming){if(!wasAiming)this.precisionChargeStartedAt=aimNow;}
     else this.precisionChargeStartedAt=-Infinity;
+    // Phase Tracker spools from the moment the sights come up. The server
+    // derives the same number from its own adsStartedAt.
+    if(this.aiming){if(!wasAiming)this.phaseTrackerAdsAt=aimNow;}
+    else this.phaseTrackerAdsAt=-Infinity;
     // The HUD charge window reopens only after a full-charge lockout has cooled.
     if(this.precisionChargeStartedAt<this.precisionChargeLockedUntil)
       this.precisionChargeStartedAt=this.precisionChargeLockedUntil;
@@ -14205,6 +14339,7 @@ export class FPSEngine {
     // Viewmodel parts are direct children of the camera; positionViewmodel (called above)
     // sets their camera-local positions. The camera's matrixWorld is updated by the renderer.
 
+    this.updatePhaseTrackerRays(now);
     if (now - this.lastHudAt > 80) {
       this.lastHudAt = now;
       this.emitHud(now);
@@ -16423,6 +16558,11 @@ export class FPSEngine {
       specialActionId:this.currentSpecialActionAttachment()??undefined,
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
       gungameAttachmentNames:this.opts.mode==="gungame"?this.gungameAttachmentNamesFor(this.weaponId):undefined,
+      phaseTrackerActive:phaseTrackerEquipped(this.weaponId,this.getCurrentAttachments().magazine),
+      phaseTrackerFocus:phaseTrackerEquipped(this.weaponId,this.getCurrentAttachments().magazine)
+        ?phaseTrackerFocus(this.aiming,this.phaseTrackerAdsAt,now):undefined,
+      phaseTrackerLocked:phaseTrackerEquipped(this.weaponId,this.getCurrentAttachments().magazine)
+        ?this.phaseRayLocked:undefined,
       gungameLauncherReport:(()=>{
         const watch=this.launcherShotWatch;
         if(this.opts.mode!=="gungame"||!watch)return undefined;
@@ -16793,6 +16933,7 @@ export class FPSEngine {
 
   dispose() {
     this.inputAbort?.abort();
+    this.clearPhaseTrackerRays();
     this.clearMechCockpit();
     for(const f of this.ripperFlights){
       f.group.removeFromParent();
