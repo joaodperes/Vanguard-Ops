@@ -63,8 +63,9 @@ describe("crane lookouts with climbing ladders", () => {
       expect(decks.length).toBeGreaterThan(0);
 
       // A climber grabs the rungs from outside the mast and holds on facing it.
-      const ladderSide = Math.sign(ladder.x - prop.x) || Math.sign(ladder.z - prop.z);
-      const axis = ladderSide !== 0 && Math.abs(ladder.x - prop.x) > Math.abs(ladder.z - prop.z) ? "x" : "z";
+      // Odd quarter-turn ladders mount to an X face even when their landing is
+      // shifted sideways along Z to clear an overhead obstruction.
+      const axis = (ladder.turns??0)%2===1 ? "x" : "z";
       const toLadder = ladder[axis] - prop[axis];
       for (const deck of decks) {
         const toDeck = deck.pos[axis === "x" ? 0 : 2] - (axis === "x" ? prop.x : prop.z);
@@ -75,14 +76,15 @@ describe("crane lookouts with climbing ladders", () => {
     }
   });
 
-  test("the boom plate spans the ladder column so the climber tops out on steel", () => {
+  test("the ladder clears the low boom chord while remaining on the crane landing", () => {
     for (const { prop, mapId } of cranesWithLadder) {
       const props: readonly MapProp[] = (MAPS[mapId] as { props?: readonly MapProp[] }).props ?? [];
       const ladder = props.find(p => p.kind === "ladder" && Math.hypot(p.x - prop.x, p.z - prop.z) < 3)!;
       const plate = boomPlate(coverOf(mapId), prop)!;
-      // The turn must not swing the plate off the mast: the climb crest lands on it.
+      // Keep the ladder on the boom's long span, but outside the narrow low
+      // chord so a player can crest without their head entering the steel.
       expect(Math.abs(ladder.x - plate.pos[0])).toBeLessThanOrEqual(plate.size[0]);
-      expect(Math.abs(ladder.z - plate.pos[2])).toBeLessThanOrEqual(plate.size[2]);
+      expect(Math.abs(ladder.z - plate.pos[2])).toBeGreaterThan(plate.size[2]+.45);
       // …and the plate still covers the tower footprint itself.
       expect(Math.abs(prop.x - plate.pos[0])).toBeLessThanOrEqual(plate.size[0]);
       expect(Math.abs(prop.z - plate.pos[2])).toBeLessThanOrEqual(plate.size[2]);

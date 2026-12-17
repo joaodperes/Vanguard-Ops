@@ -10,7 +10,8 @@ import {MAP_SURFACE_PATTERNS} from "../src/lib/map-theme-contract";
 import {botLadderAt,botLadderCrest,botLadderLanding} from "../src/lib/bot-physics";
 import {cityCoverKey,hiddenCityColliderKeys} from "../src/lib/city-render-colliders";
 import {
-  FOREST_OBJECTS,FOREST_SMALL_TREE_TRUNK_HEIGHT,forestTreeCanopyCenters,
+  FOREST_OBJECTS,FOREST_SMALL_TREE_TRUNK_HEIGHT,FOREST_PATHWAY_LIP,FOREST_CANOPY_TREES,
+  FOREST_CANOPY_BRIDGES,forestTreeCanopyCenters,
 } from "../src/lib/forest-warfare";
 
 const bodyIntersects=(box:CoverBox,x:number,y:number,z:number,r=.4,h=1.8)=>
@@ -48,22 +49,29 @@ describe("Map accessibility and art-direction regressions",()=>{
     const map=MAPS.dustwater;
     const church=(map.props??[]).find(p=>p.kind==="building"&&p.use==="church");
     expect(church).toBeDefined();
-    const ladder=map.cover.filter(c=>c.ladder&&Math.abs(c.pos[0]-church!.x)<.1&&Math.abs(c.pos[2]-church!.z)<.1);
+    const ladder=map.cover.filter(c=>c.ladder&&Math.abs(c.pos[0]-(church!.x+1.0))<.1&&Math.abs(c.pos[2]-church!.z)<.1);
     const tower=cityChurchTowerBoxes(church!);
     const hidden=hiddenCityColliderKeys(map.props??[]);
     expect(tower.length).toBeGreaterThan(ladder.length);
     expect(tower.every(c=>hidden.has(cityCoverKey(c)))).toBe(true);
+    // Use only the centered, built-in bell tower: a second offset set of
+    // authored walls/platforms created a disconnected pseudo-tower and blocked
+    // movement inside the church.
+    expect(MAP_BLUEPRINTS.maps.dustwater.features.some(f=>f.id.startsWith("church-tower-"))).toBe(false);
+    expect(church!.text).toBe("CHURCH");
     const expectedTop=(church!.y??0)+(church!.h??6.2)+8.8;
     expect(ladder.length).toBe(Math.ceil(8.8/.42));
-    const first=botLadderAt(map.cover,church!.x,church!.z,church!.h??6.2);
+    const ladderX=church!.x+1.0;
+    const first=botLadderAt(map.cover,ladderX,church!.z,church!.h??6.2);
     expect(first).not.toBeNull();
     expect(botLadderCrest(map.cover,first!)).toBeCloseTo(expectedTop,6);
-    const landing=botLadderLanding(map.cover,church!.x,church!.z,church!.h??6.2);
+    const landing=botLadderLanding(map.cover,ladderX,church!.z,church!.h??6.2);
     expect(landing).not.toBeNull();
     expect(landing![1]).toBeCloseTo(expectedTop,6);
-    // The tower has an actual roof cutout: no slab or stair wedge caps its foot.
+    // The ladder stays clear through both ring levels; it is mounted beside the
+    // wall and the side landing tongue does not cross its body column.
     for(let y=(church!.h??6.2);y<expectedTop+.5;y+=.4){
-      const blockers=map.cover.filter(c=>!c.ladder&&bodyIntersects(c,church!.x,y,church!.z));
+      const blockers=map.cover.filter(c=>!c.ladder&&bodyIntersects(c,ladderX,y,church!.z,.35,1.8));
       expect({y,blockers:blockers.length}).toEqual({y,blockers:0});
     }
   });
@@ -75,9 +83,15 @@ describe("Map accessibility and art-direction regressions",()=>{
     expect(landing).not.toBeNull();
     expect(landing![1]).toBeCloseTo(ladder!.h??0,5);
     expect(Math.hypot(landing![0]-ladder!.x,landing![2]-ladder!.z)).toBeLessThan(.45);
-    const deck=map.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[0]-12.145)<.01&&Math.abs(c.pos[2]-ladder!.z)<.01);
+    const deck=map.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[0]-12.145)<.01&&
+      Math.abs(c.pos[2]-ladder!.z)<=c.size[2]+.2);
     expect(deck).toBeDefined();
     expect(deck!.pos[0]+deck!.size[0]-ladder!.x).toBeGreaterThan(.35);
+    // The ladder is offset from the crane's low boom chord, so the climber can
+    // crest with full body clearance instead of striking the walk plate.
+    const crestY=landing![1];
+    const headRoom=map.cover.filter(c=>!c.ladder&&bodyIntersects(c,ladder!.x,crestY,ladder!.z,.35,1.8));
+    expect(headRoom).toHaveLength(0);
   });
 
   test("tilted Breakwater containers have solid side skirts as well as walkable ramp treads",()=>{
@@ -88,6 +102,9 @@ describe("Map accessibility and art-direction regressions",()=>{
     const skirts=boxes.filter(c=>c.kind==="cover"&&c.material==="reinforced");
     expect(stairs.length).toBe(Math.ceil((tilted!.h??3)/.42));
     expect(skirts.length).toBe(stairs.length*2);
+    const ramp=[...stairs].sort((a,b)=>a.pos[0]-b.pos[0]);
+    for(let i=1;i<ramp.length;i++)
+      expect(ramp[i-1].pos[0]+ramp[i-1].size[0]+ramp[i].size[0]-ramp[i].pos[0]).toBeGreaterThanOrEqual(.03);
     expect(skirts.every(c=>c.size[2]===.12)).toBe(true);
     expect(boxes.every(c=>c.material==="reinforced")).toBe(true);
   });
@@ -115,6 +132,51 @@ describe("Map accessibility and art-direction regressions",()=>{
     for(const p of props.filter(p=>["tree","rock","ruin","temple"].includes(p.kind)))
       expect(spawns.some(s=>Math.abs(s[0]-p.x)<((p.w??(p.kind==="tree"?1:8))/2)+2.5&&
         Math.abs(s[2]-p.z)<((p.d??(p.kind==="tree"?1:7))/2)+2.5)).toBe(false);
+  });
+
+  test("Floodgate generators use visible-sized collision and no duplicate invisible machine walls",()=>{
+    const plan=MAP_BLUEPRINTS.maps.floodgate;
+    const generators=(MAPS.floodgate.props??[]).filter(p=>p.kind==="generator");
+    expect(generators.length).toBeGreaterThanOrEqual(4);
+    for(const p of generators){
+      const colliders=propColliders([p],[],plan.features);
+      expect(colliders).toHaveLength(1);
+      expect(colliders[0].size[0]).toBeCloseTo((p.w??0)*.49,5);
+      expect(colliders[0].size[2]).toBeCloseTo((p.d??0)*.49,5);
+      expect(plan.features.some(f=>f.kind==="cover"&&f.x===p.x&&f.z===p.z)).toBe(false);
+    }
+  });
+
+  test("Verdant Ruins gives shrines real stairs and telegraphed timed spike routes",()=>{
+    const plan=MAP_BLUEPRINTS.maps.compound;
+    const shrines=plan.features.filter(f=>f.id.includes("verdant-")&&f.kind==="platform");
+    expect(shrines).toHaveLength(2);
+    expect(new Set(shrines.map(f=>(f.y??0)+f.h)).size).toBe(2);
+    for(const shrine of shrines){
+      const surface=MAPS.compound.cover.find(c=>c.kind==="platform"&&
+        Math.abs(c.pos[0]-shrine.x)<.01&&Math.abs(c.pos[2]-shrine.z)<.01&&
+        Math.abs(c.pos[1]+c.size[1]-(shrine.y??0)-shrine.h)<.01);
+      expect(surface).toBeDefined();
+      const treads=MAPS.compound.cover.filter(c=>c.kind==="stair"&&!c.ladder&&
+        Math.abs(c.pos[0]-shrine.x)<3&&Math.abs(c.pos[2]-shrine.z)<18);
+      // Platform features generate two real physical stair flights.
+      expect(shrine.autoStairs).not.toBe(false);
+      expect(treads.length).toBeGreaterThan(4);
+    }
+    expect(plan.hazards?.filter(h=>h.type==="spikes"&&h.warningFor&&h.activeFor)).toHaveLength(2);
+  });
+
+  test("Forest Warfare has more floating-tree hubs and separated, connected decking",()=>{
+    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(8);
+    expect(FOREST_PATHWAY_LIP).toBeGreaterThanOrEqual(.06);
+    for(const hub of FOREST_CANOPY_TREES){
+      const touching=FOREST_CANOPY_BRIDGES.filter(b=>
+        Math.abs(b.pos[0]-hub.x)<b.size[0]+hub.deckRadius&&
+        Math.abs(b.pos[2]-hub.z)<b.size[2]+hub.deckRadius);
+      expect(touching.length,`floating tree ${hub.x},${hub.z} needs a bridge`).toBeGreaterThan(0);
+    }
+    expect(FOREST_CANOPY_BRIDGES.every(b=>b.pos[1]+b.size[1] <=
+      Math.max(...FOREST_CANOPY_TREES.map(t=>t.top))-.02)).toBe(true);
   });
 
   test("Forest Warfare spreads more trees into the flanks and every crown meets its bole",()=>{

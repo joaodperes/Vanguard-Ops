@@ -490,46 +490,6 @@
         "material": "reinforced"
       },
       {
-        "id": "turbine--72",
-        "x": -72,
-        "z": -8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine--24",
-        "x": -24,
-        "z": 8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine-24",
-        "x": 24,
-        "z": 8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine-72",
-        "x": 72,
-        "z": -8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
         "id": "junction-cover--100--40",
         "x": -100,
         "z": -40,

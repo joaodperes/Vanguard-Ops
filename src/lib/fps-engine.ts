@@ -3454,23 +3454,27 @@ export class FPSEngine {
           }
           // Mid-tower landing is a ring, leaving a 2m square aperture for the ladder.
           const slabY=h+3.0;
-          cube(group,towerStone,tx-1.55,slabY,tz,1.1,.28,4.2);
-          cube(group,towerStone,tx+1.55,slabY,tz,1.1,.28,4.2);
-          cube(group,towerStone,tx,slabY,tz-1.55,2.0,.28,1.1);
-          cube(group,towerStone,tx,slabY,tz+1.55,2.0,.28,1.1);
+          cube(group,towerStone,tx-1.8,slabY,tz,.6,.28,4.2);
+          for(const side of [-1,1]){
+            cube(group,towerStone,tx+1.55,slabY,tz+side*1.35,1.1,.28,1.5);
+            cube(group,towerStone,tx-1.25,slabY,tz+side*1.55,.5,.28,1.1);
+          }
+          cube(group,towerStone,tx-.5,slabY,tz,2,.28,3.4);
           // Open top ring is a real ladder crest, not a decorative shaft that
           // ends in mid-air. The centre stays open so the last rung is reachable.
           const topY=h+8.8-.14;
-          cube(group,towerStone,tx-1.55,topY,tz,1.1,.28,4.2);
-          cube(group,towerStone,tx+1.55,topY,tz,1.1,.28,4.2);
-          cube(group,towerStone,tx,topY,tz-1.55,2.0,.28,1.1);
-          cube(group,towerStone,tx,topY,tz+1.55,2.0,.28,1.1);
+          cube(group,towerStone,tx-1.8,topY,tz,.6,.28,4.2);
+          for(const side of [-1,1]){
+            cube(group,towerStone,tx+1.55,topY,tz+side*1.35,1.1,.28,1.5);
+            cube(group,towerStone,tx-1.25,topY,tz+side*1.55,.5,.28,1.1);
+          }
+          cube(group,towerStone,tx-.5,topY,tz,2,.28,3.4);
           // Visible timber ladder matches the narrow climbable collision treads.
           const ladderBase=h,ladderHeight=8.8;
           for(const side of [-1,1])
-            cube(group,wood,tx+side*.56,ladderBase+ladderHeight/2,tz,.12,ladderHeight,.12);
+            cube(group,wood,tx+1.0+side*.56,ladderBase+ladderHeight/2,tz,.12,ladderHeight,.12);
           for(let rung=0;rung<=20;rung++)
-            cube(group,wood,tx,ladderBase+.35+rung*.42,tz,1.12,.09,.12);
+            cube(group,wood,tx+1.0,ladderBase+.35+rung*.42,tz,1.12,.09,.12);
           const spire=new THREE.Mesh(new THREE.ConeGeometry(2.65,3.1,4),spireMat);
           spire.position.set(tx,h+10.45,tz);spire.rotation.y=Math.PI/4;spire.castShadow=true;group.add(spire);
           cube(group,trim,tx,h+11.85,tz,.22,1.15,.22);

@@ -161,6 +161,28 @@
         "d": 1.150521295597434,
         "h": 6.2424376338873735,
         "material": "concrete"
+      },
+      {
+        "id": "verdant-west-shrine",
+        "x": -35,
+        "z": -55,
+        "w": 9,
+        "d": 8,
+        "y": 0,
+        "h": 3.6,
+        "kind": "platform",
+        "label": "West canopy shrine"
+      },
+      {
+        "id": "verdant-east-shrine",
+        "x": 15,
+        "z": -65,
+        "w": 9,
+        "d": 8,
+        "y": 0,
+        "h": 5.0,
+        "kind": "platform",
+        "label": "East canopy shrine"
       }
     ],
     "spawns": {
@@ -514,7 +536,41 @@
           ]
         ]
       }
-    }
+    },
+    "hazards": [
+      {
+        "id": "verdant-west-spike-trap",
+        "type": "spikes",
+        "x": -25,
+        "z": 34,
+        "y": 0,
+        "w": 5,
+        "d": 5,
+        "h": 1.5,
+        "damage": 34,
+        "period": 28,
+        "activeFor": 5,
+        "offset": 7,
+        "warningFor": 5,
+        "visual": "spikes"
+      },
+      {
+        "id": "verdant-east-spike-trap",
+        "type": "spikes",
+        "x": 25,
+        "z": -34,
+        "y": 0,
+        "w": 5,
+        "d": 5,
+        "h": 1.5,
+        "damage": 34,
+        "period": 32,
+        "activeFor": 5,
+        "offset": 15,
+        "warningFor": 5,
+        "visual": "spikes"
+      }
+    ]
   },
   "theme": {
     "biome": "jungle",

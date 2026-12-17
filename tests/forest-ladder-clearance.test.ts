@@ -52,8 +52,8 @@ function blockers(column: { x: number; z: number }): string[] {
 }
 
 describe("forest climb columns", () => {
-  test("there are eight giants and each one has a ladder column", () => {
-    expect(FOREST_GIANTS.length).toBe(8);
+  test("there are ten giants and each one has a ladder column", () => {
+    expect(FOREST_GIANTS.length).toBe(10);
     for (const t of FOREST_GIANTS) {
       const column = forestLadderColumn(t);
       // The column is outside the bark, so the climber stands clear of the trunk.

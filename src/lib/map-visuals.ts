@@ -469,21 +469,27 @@ export function cityChurchTowerBoxes(p:MapProp):CoverBox[]{
     boxes.push({kind,pos:[wx,base+y,wz],size:[odd?hz:hx,hy,odd?hx:hz],
       ...(kind==="cover"?{material:"reinforced" as const}:{})});
   };
-  const tx=0,tz=0,wall=.14,wallH=4.4;
+  const tx=0,tz=0,wall=.14,wallH=4.4,ladderX=1.0;
   for(const side of [-1,1]){
     put(tx+side*1.85,h+wallH,tz,wall,wallH,wall);
     put(tx,h+wallH,tz+side*1.85,1.85,wallH,wall);
   }
   const ring=(y:number)=>{
+    // The ladder hugs the inside of the east wall. Notch both ring levels at
+    // its climb column instead of burying a centered rung ladder in the slab.
+    put(tx-1.8,y,tz,.3,.14,2.1,"platform");
     for(const side of [-1,1]){
-      put(tx+side*1.55,y,tz,.55,.14,2.1,"platform");
-      put(tx,y,tz+side*1.55,1,.14,.55,"platform");
+      put(tx+1.55,y,tz+side*1.35,.55,.14,.75,"platform");
+      put(tx-1.25,y,tz+side*1.55,.25,.14,.55,"platform");
     }
+    // A broad landing tongue occupies the west half of the shaft. Its edge is
+    // 0.5 m clear of the wall-mounted ladder, so the crest is open to step off.
+    put(tx-.5,y,tz,1.0,.14,1.7,"platform");
   };
   ring(h+3.0);ring(h+8.8-.14);
   const count=Math.ceil(8.8/.42),rise=8.8/count;
   for(let i=0;i<count;i++){
-    const wx=p.x+cosine*tx+sine*tz,wz=p.z-sine*tx+cosine*tz;
+    const wx=p.x+cosine*ladderX,wz=p.z-sine*ladderX;
     boxes.push({kind:"stair",ladder:true,
       pos:[wx,base+h+(i+1)*rise-.07,wz],
       size:[odd?.06:.56,.07,odd?.56:.06]});
@@ -673,12 +679,15 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       const width=p.w??8,depth=p.d??7,count=Math.ceil(h/.42),rise=h/count,stepDepth=width/count,base=p.y??0;
       for(let i=0;i<count;i++){
         const top=(i+1)*rise,x=p.x-width/2+(i+.5)*stepDepth;
-        result.push({kind:"stair",pos:[x,base+top/2,p.z],size:[stepDepth/2,top/2,depth/2],material:"reinforced"});
-        // The tilted steel shell has no traversable side entrance. Step-shaped
-        // skirt panels stop players/bots phasing through the container flanks,
-        // while the ramp-facing top remains climbable.
+        // Adjacent stair/skirt slices overlap slightly. Exact butt joints let
+        // a fast-moving capsule leak through floating-point seams in the tilted
+        // shell's stepped approximation.
+        const halfStep=stepDepth/2+.035;
+        result.push({kind:"stair",pos:[x,base+top/2,p.z],size:[halfStep,top/2,depth/2],material:"reinforced"});
+        // Close both long sloping flanks: the ramp-facing surface remains
+        // walkable, but its side walls now reach the actual container edges.
         for(const side of [-1,1])result.push({kind:"cover",material:"reinforced",
-          pos:[x,base+top/2,p.z+side*(depth/2-.12)],size:[stepDepth/2,top/2,.12]});
+          pos:[x,base+top/2,p.z+side*(depth/2-.12)],size:[halfStep,top/2,.12]});
       }
       continue;
     }
@@ -816,12 +825,18 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
        p.kind==="vent_stack"||p.kind==="storage_rack"||p.kind==="generator"||p.kind==="steel_coil"){
       const pw=p.w??2.8,pd=p.d??2.8,ph=p.h??3.2,base=p.y??0;
       const colH=p.kind==="holo_table"?Math.min(1.25,ph*.52):ph;
-      const alreadyCovered=authoredFeatures.some(f=>f.kind==="cover"&&
-        Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
+      const alreadyCovered=p.kind==="generator"
+        ?authoredFeatures.some(f=>f.kind==="cover"&&Math.abs(f.x-p.x)<.25&&Math.abs(f.z-p.z)<.25&&
+          Math.abs(f.w-pw)<.25&&Math.abs(f.d-pd)<.25)
+        :authoredFeatures.some(f=>f.kind==="cover"&&
+          Math.abs(f.x-p.x)<Math.max(1.2,f.w*.45)&&Math.abs(f.z-p.z)<Math.max(1.2,f.d*.45));
       const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+colH+.3&&
         Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
       if(!alreadyCovered&&!hitsSpawn){
-        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material:"reinforced"});
+        // Generator skids/body span almost the entire authored footprint; the
+        // former .44 inset left a visible border players and rays could enter.
+        const halfScale=p.kind==="generator"?.49:.44;
+        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*halfScale,colH/2,pd*halfScale],material:"reinforced"});
       }
       continue;
     }
@@ -848,7 +863,9 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
       const hitsSpawn=spawns.some(s=>s[1]+1.8>base&&s[1]<base+colH+.3&&
         Math.abs(s[0]-p.x)<pw/2+3&&Math.abs(s[2]-p.z)<pd/2+3);
       if(!alreadyCovered&&!hitsSpawn){
-        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*.44,colH/2,pd*.44],material});
+        const machineFullBody=["turbine_housing","penstock","draft_tube","spillway_gate","switchgear"].includes(p.kind);
+        const halfScale=machineFullBody?.49:.44;
+        result.push({kind:"cover",pos:[p.x,base+colH/2,p.z],size:[pw*halfScale,colH/2,pd*halfScale],material});
       }
       continue;
     }
