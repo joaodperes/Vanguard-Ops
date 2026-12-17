@@ -156,7 +156,7 @@
   "bounty": {
     "id": "bounty",
     "label": "Most Wanted",
-    "description": "Team elimination with a public mark. One operative is the Most Wanted: their bounty grows the longer they stay alive, and dropping them pays it to your team.",
+    "description": "Free-for-all with a public mark. One operative is the Most Wanted: their bounty grows the longer they stay alive, and dropping them banks it. Everyone else is worth a single point.",
     "icon": "Crosshair",
     "defaultScoreLimit": 40,
     "scoreOptions": [
@@ -169,7 +169,7 @@
       8,
       10
     ],
-    "teamBased": true,
+    "teamBased": false,
     "accentColor": "#f43f5e"
   }
 }

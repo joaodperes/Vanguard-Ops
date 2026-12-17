@@ -11,7 +11,7 @@ import {
   BOUNTY_BASE_VALUE, BOUNTY_ESCALATION_MS, BOUNTY_ESCALATION_STEP, BOUNTY_KILL_POINTS, BOUNTY_MAX_VALUE,
   bountyAward, bountyLeader, bountyMark, bountyReconcile, bountyValue, createBountyState,
 } from "../src/lib/bounty-rules";
-import { DEFAULT_CONFIG, MAP_LIST, mapAllowedForMode } from "../src/lib/game-protocol";
+import { DEFAULT_CONFIG, MAP_LIST, isFreeForAllMode, mapAllowedForMode } from "../src/lib/game-protocol";
 import { MATCH_MODES } from "../src/lib/game-data";
 import { matchHudInfo } from "../src/lib/match-hud";
 
@@ -104,11 +104,13 @@ describe("Most Wanted rules", () => {
 });
 
 describe("Most Wanted registration", () => {
-  test("the mode is in the catalog as a team mode", () => {
+  test("the mode is in the catalog as a free-for-all", () => {
     const mode = MATCH_MODES.bounty;
     expect(mode).toBeDefined();
     expect(mode.label).toBe("Most Wanted");
-    expect(mode.teamBased).toBe(true);
+    // The mark can be anybody, so team-mate logic must not apply anywhere.
+    expect(mode.teamBased).toBe(false);
+    expect(isFreeForAllMode("bounty")).toBe(true);
     expect(mode.defaultScoreLimit).toBe(DEFAULT_CONFIG("bounty", 0).scoreLimit);
     expect(mode.defaultTimeLimit * 60).toBe(DEFAULT_CONFIG("bounty", 0).timeLimit);
   });
@@ -122,8 +124,30 @@ describe("Most Wanted registration", () => {
   test("the scoreboard and countdown name it", () => {
     const info = matchHudInfo("bounty");
     expect(info.title).toBe("Most Wanted");
-    expect(info.teamBased).toBe(true);
-    expect(info.teamObjective).toBe("BOUNTY");
+    expect(info.teamBased).toBe(false);
+    expect(info.personalPrimary).toBe("PTS");
+  });
+
+  test("every hostile check treats the mode as free-for-all", () => {
+    // The mode shipped as team-based first and read as broken: the sweep that
+    // put bounty behind the shared predicate is what keeps it that way.
+    const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
+    const server = readFileSync(new URL("../src/lib/game-server.ts", import.meta.url), "utf8");
+    expect(engine).toContain("!isFreeForAllMode(this.opts.mode)");
+    expect(server).toContain("!isFreeForAllMode(room.mode)");
+    expect(engine).not.toContain('this.opts.mode === "ffa" || this.opts.mode === "gungame"');
+    expect(server).not.toContain('room.mode !== "ffa" && room.mode !== "gungame"');
+  });
+
+  test("scoring is per operative, not per team", () => {
+    const server = readFileSync(new URL("../src/lib/game-server.ts", import.meta.url), "utf8");
+    expect(server).toContain('if (room.mode === "ffa" || room.mode === "bounty") {');
+    expect(server).toContain('room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + award.points);');
+    // A bounty kill must not also feed a team total in a free-for-all.
+    expect(server).not.toContain('room.teamScores[attacker.team as "red" | "blue"] += award.points;');
+    const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
+    expect(engine).toContain('if (killerId === this.selfId) this.bountyPoints += award.points;');
+    expect(engine).toContain('let best = this.bountyPoints;');
   });
 
   test("the play screen offers it and lets the host set limits", () => {
@@ -137,7 +161,6 @@ describe("Most Wanted registration", () => {
     const server = readFileSync(new URL("../src/lib/game-server.ts", import.meta.url), "utf8");
     expect(server).toContain('import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";');
     expect(server).toContain('const award = bountyAward(room.bounty ?? createBountyState(), victim.id, bountyNow);');
-    expect(server).toContain('room.teamScores[attacker.team as "red" | "blue"] += award.points;');
     expect(server).toContain('room.bounty = bountyReconcile(room.bounty ?? createBountyState(), candidates, now);');
     expect(server).toContain('bounty: room.mode === "bounty" && room.bounty ? { ...room.bounty, value: bountyValue(room.bounty, Date.now()) } : undefined,');
     expect(server).toContain('room.bounty = room.mode === "bounty" ? createBountyState() : undefined;');
@@ -145,16 +168,27 @@ describe("Most Wanted registration", () => {
 
   test("the offline engine pays the same bounty and reads the online mark", () => {
     const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
-    expect(engine).toContain("private awardLocalBounty(team: \"red\" | \"blue\", victimId: string) {");
-    expect(engine).toContain('if(this.opts.mode==="bounty")this.awardLocalBounty(');
+    expect(engine).toContain("private awardLocalBounty(killerId: string, victimId: string) {");
+    expect(engine).toContain('if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id);');
     expect(engine).toContain('if (msg.bounty) this.bountyState = { targetId: msg.bounty.targetId, sinceAt: msg.bounty.sinceAt };');
     expect(engine).toContain("bountyValue:this.opts.mode===\"bounty\"?bountyValue(this.bountyState,now):undefined,");
   });
 
-  test("the HUD puts the mark on screen", () => {
+  test("the HUD names the mark and never substitutes an instruction for its name", () => {
     const hud = readFileSync(new URL("../src/components/game/Hud.tsx", import.meta.url), "utf8");
     expect(hud).toContain('data-testid="bounty-banner"');
-    expect(hud).toContain('hud.bountyIsSelf ? "You are the Most Wanted" : "Most Wanted"');
-    expect(hud).toContain('mode === "bounty" ? "Most Wanted · Bounty"');
+    expect(hud).toContain("{hud.bountyIsSelf ? \"You\" : hud.bountyTargetName}");
+    expect(hud).toContain("Break line of sight to survive");
+    // The old copy put that instruction in the NAME slot, which read as
+    // "break line of sight = 3 points".
+    expect(hud).not.toContain("hud.bountyIsSelf ? \"Break line of sight\"");
+  });
+
+  test("the engine hangs a body marker over the marked operative", () => {
+    const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
+    expect(engine).toContain("private updateBountyMarker(now: number) {");
+    expect(engine).toContain("this.updateBountyMarker(now);");
+    expect(engine).toContain("const target = targetId && targetId !== this.selfId ? this.combatants.get(targetId) : undefined;");
+    expect(engine).toContain("this.clearBountyMarker();\n    this.clearMechCockpit();");
   });
 });

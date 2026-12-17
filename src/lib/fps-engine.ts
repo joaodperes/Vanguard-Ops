@@ -170,6 +170,7 @@ import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbit
 import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import {
   getMap, MAP_LIST, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS, LADDER_CLIMB_SPEED,
+  isFreeForAllMode,
   SURVIVAL_RESPAWN_MS, survivalWaveBotCount, survivalWaveHealthMul, survivalWaveDamageMul,
   GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, KC_TAG_LIFETIME_MS, KC_PICKUP_RADIUS, killConfirmedPickupPoints, killConfirmedTagExpiresAt,
   type C2S, type Vec3, type LoadoutWire, type GameMode, type MapId, type MapDef, type SnapshotPlayer, type S2C, type KillFeedEntry, type CoverBox, type BotDifficulty, type KillDifficulty, type KillConfirmedTag,
@@ -349,6 +350,8 @@ export interface HudState {
   bountyValue?: number;
   /** The local player is the mark. */
   bountyIsSelf?: boolean;
+  /** Bounty points the local player has banked (offline; online uses the scoreboard). */
+  bountyScore?: number;
   specialActionLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
@@ -1362,6 +1365,10 @@ export class FPSEngine {
   private teamScores = { red: 0, blue: 0 };
   /** Most Wanted: the offline mirror of the server's mark. */
   private bountyState: BountyState = createBountyState();
+  /** Bounty points the local player has banked this match. */
+  private bountyPoints = 0;
+  /** World-space marker over whoever is currently the Most Wanted. */
+  private bountyMarker: THREE.Group | null = null;
   // Kill Confirmed collectibles and per-player objectives (separate from kills).
   private kcTags = new Map<string, { tag: KillConfirmedTag; mesh: THREE.Group }>();
   private kcNextTagId = 0;
@@ -1543,7 +1550,7 @@ export class FPSEngine {
       if(noise.sourceId===bot.id)continue;
       const source=noise.sourceId===this.selfId
         ? {alive:this.alive,team:this.opts.team} : this.combatants.get(noise.sourceId);
-      if(!source?.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&source.team===bot.team))continue;
+      if(!source?.alive||(!isFreeForAllMode(this.opts.mode)&&source.team===bot.team))continue;
       if(Math.hypot(bot.pos[0]-noise.pos[0],bot.pos[2]-noise.pos[2])>105)continue;
       const occluded=!this.hasLineOfSight(
         [bot.pos[0],bot.pos[1]+PLAYER_HEIGHT/2,bot.pos[2]],
@@ -2689,12 +2696,12 @@ export class FPSEngine {
     this.showOrbitalPulse(origin);
     const candidates=[...this.combatants.values()].map(c=>({
       id:c.id,pos:c.pos as readonly number[],alive:c.alive,
-      protected:(c.spawnProtectedUntil??0)>Date.now(),friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===team,
+      protected:(c.spawnProtectedUntil??0)>Date.now(),friendly:!isFreeForAllMode(this.opts.mode)&&c.team===team,
     }));
     if(attacker)candidates.push({
       id:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z],
       alive:this.alive,protected:this.selfSpawnProtectedUntil>Date.now(),
-      friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&this.opts.team===team,
+      friendly:!isFreeForAllMode(this.opts.mode)&&this.opts.team===team,
     });
     const targets=orbitalPulseTargets(origin,candidates,pos=>{
       const dist=Math.hypot(pos[0]-origin[0],pos[2]-origin[2]);
@@ -2715,10 +2722,10 @@ export class FPSEngine {
     const candidates=[...this.combatants.values()].filter(c=>c.id!==attacker.id)
       .map(c=>({id:c.id,pos:c.pos,alive:c.alive,
         protected:(c.spawnProtectedUntil??0)>Date.now(),
-        friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===attacker.team}));
+        friendly:!isFreeForAllMode(this.opts.mode)&&c.team===attacker.team}));
     candidates.push({id:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z],
       alive:this.alive,protected:this.selfSpawnProtectedUntil>Date.now(),
-      friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&this.opts.team===attacker.team});
+      friendly:!isFreeForAllMode(this.opts.mode)&&this.opts.team===attacker.team});
     const target=chooseQuickMeleeTarget(attacker.pos,attacker.yaw,candidates,
       (victim,dist)=>{
         const eye:Vec3=[attacker.pos[0],attacker.pos[1]+1.1,attacker.pos[2]];
@@ -2762,7 +2769,7 @@ export class FPSEngine {
     if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")attacker.score=attacker.kills;
     if(this.opts.mode==="killconfirmed")this.dropLocalKillConfirmedTag(victim.id,victim.team,victim.pos);
     if(this.opts.mode==="tdm")this.teamScores[attacker.team as "red"|"blue"]+=1;
-    if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.team as "red"|"blue",victim.id);
+    if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id);
     const entry:KillFeedEntry={killer:attacker.name,victim:victim.name,weapon:weaponId,
       headshot:false,killerTeam:attacker.team,victimTeam:victim.team};
     this.killFeed.unshift(entry);if(this.killFeed.length>6)this.killFeed.pop();
@@ -2777,10 +2784,10 @@ export class FPSEngine {
   private offlineOrbitalBotSwing(attacker:Combatant){
     const candidates=[...this.combatants.values()].filter(c=>c.id!==attacker.id)
       .map(c=>({id:c.id,pos:c.pos,alive:c.alive,
-        protected:(c.spawnProtectedUntil??0)>Date.now(),friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===attacker.team}));
+        protected:(c.spawnProtectedUntil??0)>Date.now(),friendly:!isFreeForAllMode(this.opts.mode)&&c.team===attacker.team}));
     candidates.push({id:this.selfId,
       pos:[this.pos.x,this.pos.y,this.pos.z],alive:this.alive,
-      protected:this.selfSpawnProtectedUntil>Date.now(),friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&this.opts.team===attacker.team});
+      protected:this.selfSpawnProtectedUntil>Date.now(),friendly:!isFreeForAllMode(this.opts.mode)&&this.opts.team===attacker.team});
     const profile=quickMeleeProfile(weaponById(ORBITAL_REAPER_ID).stats,ORBITAL_REAPER_ID);
     const target=chooseQuickMeleeTarget(attacker.pos,attacker.yaw,candidates,
       (candidate,dist)=>{
@@ -5851,7 +5858,7 @@ export class FPSEngine {
     }
     for (const c of this.combatants.values()) {
       if (!c.alive || c.id === this.selfId) continue;
-      if (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team) continue;
+      if (!isFreeForAllMode(this.opts.mode) && c.team === this.opts.team) continue;
       const hit = rayCombatantHit([origin.x, origin.y, origin.z], dir, c.pos);
       if (hit && hit.t >= 0 && hit.t < maxT) maxT = hit.t;
     }
@@ -7175,7 +7182,7 @@ export class FPSEngine {
     const distance = (feet: Vec3) => blastDistance(origin, mineContactPoint(origin, feet));
     const visible = (feet: Vec3) => this.hasLineOfSight(origin, mineContactPoint(origin, feet));
     const rivals = [...this.combatants.values()].filter(c => c.alive && c.id !== mine.ownerId &&
-      (this.opts.mode === "ffa" || this.opts.mode === "gungame" || c.team !== mine.ownerTeam) &&
+      (isFreeForAllMode(this.opts.mode) || c.team !== mine.ownerTeam) &&
       !(c.spawnProtectedUntil && c.spawnProtectedUntil > Date.now()));
     for (const victim of rivals) {
       const d = distance(victim.pos);
@@ -7192,7 +7199,7 @@ export class FPSEngine {
       if (mine.ownerId === this.selfId) {
         this.takeDamage(mineSplashDamage(distance(playerPos)), this.opts.playerName,
           this.opts.team, false, "equipment_mine");
-      } else if (this.opts.mode === "ffa" || this.opts.mode === "gungame" || this.opts.team !== mine.ownerTeam) {
+      } else if (isFreeForAllMode(this.opts.mode) || this.opts.team !== mine.ownerTeam) {
         const direct = triggerId === this.selfId;
         const damage = direct
           ? Math.max(this.health * 8, equipmentById("mine").damage)
@@ -7208,7 +7215,7 @@ export class FPSEngine {
             owner.kills += 1;
             if (this.opts.mode !== "ctf" && this.opts.mode !== "killconfirmed") owner.score = owner.kills;
             if (this.opts.mode === "tdm") this.teamScores[owner.team as "red" | "blue"] += 1;
-            if (this.opts.mode === "bounty") this.awardLocalBounty(owner.team as "red" | "blue", this.selfId);
+            if (this.opts.mode === "bounty") this.awardLocalBounty(owner.id, this.selfId);
             if (this.opts.mode === "gungame") {
               if (this.advanceCombatantGungameTier(owner)) this.finalizeMatchLocal();
             } else this.checkWin();
@@ -7249,10 +7256,10 @@ export class FPSEngine {
       const distance = (feet: Vec3) => blastDistance(origin, mineContactPoint(origin, feet));
       const visible = (feet: Vec3) => this.hasLineOfSight(origin, mineContactPoint(origin, feet));
       const rivals = [...this.combatants.values()].filter(c => c.alive && c.id !== mine.ownerId &&
-        (this.opts.mode === "ffa" || this.opts.mode === "gungame" || c.team !== mine.ownerTeam) &&
+        (isFreeForAllMode(this.opts.mode) || c.team !== mine.ownerTeam) &&
         !(c.spawnProtectedUntil && c.spawnProtectedUntil > Date.now()));
       const playerIsRival = this.alive && mine.ownerId !== this.selfId &&
-        (this.opts.mode === "ffa" || this.opts.mode === "gungame" || this.opts.team !== mine.ownerTeam) &&
+        (isFreeForAllMode(this.opts.mode) || this.opts.team !== mine.ownerTeam) &&
         this.selfSpawnProtectedUntil <= Date.now();
       const targets = [...rivals.map(c => ({ id: c.id, pos: c.pos })),
         ...(playerIsRival ? [{ id: this.selfId, pos: [this.pos.x, this.pos.y, this.pos.z] as Vec3 }] : [])];
@@ -7617,7 +7624,7 @@ export class FPSEngine {
         if(flight.offline){
           this.damageDeployCoverBlast(flight.to,3.35,52);
           for(const target of this.combatants.values()){
-            if(!target.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team))continue;
+            if(!target.alive||(!isFreeForAllMode(this.opts.mode)&&target.team===this.opts.team))continue;
             const distance=Math.hypot(target.pos[0]-flight.to[0],target.pos[1]+PLAYER_HEIGHT/2-flight.to[1],target.pos[2]-flight.to[2]);
             if(distance>3.35||!this.hasLineOfSight(flight.to,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
             const direct=distance<.85,damage=direct?76:Math.max(8,Math.round(52*Math.pow(1-distance/3.35,1.35)));
@@ -7640,7 +7647,7 @@ export class FPSEngine {
     const origin:Vec3=[this.camera.position.x,this.camera.position.y,this.camera.position.z],dir=this.aimDir(0);
     let best:Combatant|null=null,bestT=8;
     for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      if(!c.alive||(!isFreeForAllMode(this.opts.mode)&&c.team===this.opts.team))continue;
       const hit=rayCombatantHit(origin,dir,c.pos);
       if(!hit||hit.t<0||hit.t>bestT||!this.hasLineOfSight(origin,[c.pos[0],c.pos[1]+1,c.pos[2]]))continue;
       best=c;bestT=hit.t;
@@ -7668,7 +7675,7 @@ export class FPSEngine {
     const end:Vec3=[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range];
     let suppressedAny=false;
     for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      if(!c.alive||(!isFreeForAllMode(this.opts.mode)&&c.team===this.opts.team))continue;
       const point=[c.pos[0],c.pos[1]+1.05,c.pos[2]] as Vec3,seg=[end[0]-origin[0],end[1]-origin[1],end[2]-origin[2]];
       const len2=seg[0]*seg[0]+seg[1]*seg[1]+seg[2]*seg[2],t=len2?Math.max(0,Math.min(1,((point[0]-origin[0])*seg[0]+(point[1]-origin[1])*seg[1]+(point[2]-origin[2])*seg[2])/len2)):0;
       const near=[origin[0]+seg[0]*t,origin[1]+seg[1]*t,origin[2]+seg[2]*t];
@@ -7706,7 +7713,7 @@ export class FPSEngine {
     const range=mode==="grenade"?28:24,cover=closestCoverHit(this.coverForRay(origin,dir,range),origin,dir,range,rayBox);
     let impactT=cover?.distance??range;
     for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      if(!c.alive||(!isFreeForAllMode(this.opts.mode)&&c.team===this.opts.team))continue;
       const hit=rayCombatantHit(origin,dir,c.pos);if(hit&&hit.t<impactT)impactT=hit.t;
     }
     const impact:Vec3=[origin[0]+dir[0]*impactT,origin[1]+dir[1]*impactT,origin[2]+dir[2]*impactT];
@@ -10370,7 +10377,7 @@ export class FPSEngine {
         [...this.combatants.values()].filter(c=>c.id!==this.selfId).map(c=>({
           id:c.id,pos:c.pos,alive:c.alive,team:c.team,
           protected:!!c.spawnProtectedUntil&&c.spawnProtectedUntil>Date.now(),
-        })),this.opts.team,this.opts.mode==="ffa"||this.opts.mode==="gungame",
+        })),this.opts.team,isFreeForAllMode(this.opts.mode),
         this.eff.range,p=>this.hasLineOfSight(origin,[...p] as Vec3));
       for(const target of targets)if(this.smartTags.size<SMART_MAX_TAGS||this.smartTags.has(target.id))
         this.smartTags.set(target.id,now+SMART_TAG_MS);
@@ -10408,7 +10415,7 @@ export class FPSEngine {
       if(!field.offline||this.opts.online||this.matchEnded||time<field.tickAt)continue;
       field.tickAt=time+500;
       for(const c of this.combatants.values()){
-        if(!c.alive||c.id===field.ownerId||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===field.ownerTeam))continue;
+        if(!c.alive||c.id===field.ownerId||(!isFreeForAllMode(this.opts.mode)&&c.team===field.ownerTeam))continue;
         if(Math.hypot(c.pos[0]-field.pos[0],c.pos[2]-field.pos[2])>field.radius)continue;
         if(this.hasLineOfSight([field.pos[0],field.pos[1]+.35,field.pos[2]],[c.pos[0],c.pos[1]+.9,c.pos[2]])){
           const owner=this.combatants.get(field.ownerId);
@@ -10757,7 +10764,7 @@ export class FPSEngine {
       team:this.opts.team as string,protected:this.selfSpawnProtectedUntil>Date.now(),
     });
     return candidates.filter(c=>stormEnemy(c,ownerId,ownerTeam,
-      this.opts.mode==="ffa"||this.opts.mode==="gungame"));
+      isFreeForAllMode(this.opts.mode)));
   }
   private chainStormOffline(first:Combatant,baseDamage:number,jumps:number,counts?:Map<string,number>,ownerId=this.selfId,ownerTeam=this.opts.team as string){
     const visited=new Set([first.id]);
@@ -10765,7 +10772,7 @@ export class FPSEngine {
     for(let jump=1;jump<=jumps;jump++){
       const next=nextStormChainTarget(from,this.stormVictims(ownerId,ownerTeam),
         visited,ownerId,ownerTeam,
-        this.opts.mode==="ffa"||this.opts.mode==="gungame",
+        isFreeForAllMode(this.opts.mode),
         STORM_MINE_CHAIN_RADIUS,(a,b)=>this.hasLineOfSight(a,b));
       if(!next)break;
       visited.add(next.id);
@@ -10900,7 +10907,7 @@ export class FPSEngine {
     let from: ArcCandidate = { id: first.id, pos: first.pos, alive: true, team: first.team };
     const visited = new Set([first.id]);
     const candidates: ArcCandidate[] = [...this.combatants.values()]
-      .filter(c => this.opts.mode === "ffa" || this.opts.mode === "gungame" || c.team !== this.opts.team)
+      .filter(c => isFreeForAllMode(this.opts.mode) || c.team !== this.opts.team)
       .map(c => ({ id: c.id, pos: c.pos, alive: c.alive, team: c.team, protected: !!c.spawnProtectedUntil && c.spawnProtectedUntil > Date.now() }));
     for (let jump = 1; jump <= special.jumps; jump++) {
       const next = nextArcTarget(from, candidates, visited, special.radius, true, (a, b) => {
@@ -10923,7 +10930,7 @@ export class FPSEngine {
   private fireNovelWonderOffline(w:WeaponDef,origin:Vec3,dir:Vec3){
     const kind=w.wonder?.kind;
     const enemies=()=>[...this.combatants.values()].filter(c=>c.id!==this.selfId&&c.alive&&
-      (this.opts.mode==="ffa"||this.opts.mode==="gungame"||c.team!==this.opts.team));
+      (isFreeForAllMode(this.opts.mode)||c.team!==this.opts.team));
     if(kind==="seismic"){
       const feet:Vec3=[this.pos.x,this.pos.y,this.pos.z],radius=w.wonder?.radius??8;
       this.spawnWonderBeam([feet[0],feet[1]+.12,feet[2]],[feet[0],feet[1]+.12,feet[2]],"seismic");
@@ -11354,7 +11361,7 @@ export class FPSEngine {
         const d=this.normalize(this.add(dir,this.randSpread(mode==="minigun"?.024:.14)));
         const cover=closestCoverHit(this.coverForRay(origin,d,mode==="minigun"?70:17),origin,d,mode==="minigun"?70:17,rayBox);
         const target=[...this.combatants.values()].filter(c=>c.alive&&
-          (this.opts.mode==="ffa"||this.opts.mode==="gungame"||c.team!==this.opts.team))
+          (isFreeForAllMode(this.opts.mode)||c.team!==this.opts.team))
           .map(c=>({c,hit:rayCombatantHit(origin,d,c.pos)}))
           .filter((v):v is {c:Combatant;hit:{t:number;head:boolean}}=>v.hit!==null)
           .filter(v=>v.hit.t<=(mode==="minigun"?70:17)&&(!cover||v.hit.t<cover.distance))
@@ -11590,7 +11597,7 @@ export class FPSEngine {
       if(!this.opts.online&&this.wonderModuleId==="residual_beacon"){
         const a=this.chronoAnchor.pos;
         for(const target of this.combatants.values())if(target.alive&&
-          (this.opts.mode==="ffa"||this.opts.mode==="gungame"||target.team!==this.opts.team)&&
+          (isFreeForAllMode(this.opts.mode)||target.team!==this.opts.team)&&
           Math.hypot(target.pos[0]-a[0],target.pos[2]-a[2])<12&&
           this.hasLineOfSight(a,[target.pos[0],target.pos[1]+1,target.pos[2]]))
           this.smartTags.set(target.id,performance.now()+2200);
@@ -11785,7 +11792,7 @@ export class FPSEngine {
         if (first?.box.environmentId && this.environmentWalls.has(first.box.environmentId)) {
           // Do not hit a wall that is behind the first combatant impact.
           const nearerEnemy = [...this.combatants.values()].some(c => {
-            if (!c.alive || (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team)) return false;
+            if (!c.alive || (!isFreeForAllMode(this.opts.mode) && c.team === this.opts.team)) return false;
             const hit = rayCombatantHit(origin, dir, c.pos);
             return hit !== null && hit.t < first.distance;
           });
@@ -11817,7 +11824,7 @@ export class FPSEngine {
         if(victim && this.getCurrentAttachments().barrel==="barrel_explosive_payload"){
           const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
           for(const target of this.combatants.values()){
-            if(!target.alive||target.id===victim.id||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            if(!target.alive||target.id===victim.id||target.id===this.selfId||!isFreeForAllMode(this.opts.mode)&&target.team===this.opts.team)continue;
             const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
             const distance=blastExposureDistance(blastCenter,targetPoint,EXPLOSIVE_PAYLOAD_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
             if(distance!==null)this.applyDamageLocal(target,explosivePayloadSplashDamage(distance),false,w.id);
@@ -11831,7 +11838,7 @@ export class FPSEngine {
         if(drill!==null&&this.getCurrentAttachments().magazine==="mag_drillcharge"){
           const detonation:Vec3=[origin[0]+pdir[0]*drill,origin[1]+pdir[1]*drill,origin[2]+pdir[2]*drill];
           for(const target of this.combatants.values()){
-            if(!target.alive||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            if(!target.alive||target.id===this.selfId||!isFreeForAllMode(this.opts.mode)&&target.team===this.opts.team)continue;
             const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
             const distance=blastExposureDistance(detonation,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
             if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
@@ -11842,7 +11849,7 @@ export class FPSEngine {
         if(victim && this.getCurrentAttachments().magazine==="mag_drillcharge"){
           const blastCenter:Vec3=[victim.pos[0],victim.pos[1]+1.0,victim.pos[2]];
           for(const target of this.combatants.values()){
-            if(!target.alive||target.id===victim.id||target.id===this.selfId||this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+            if(!target.alive||target.id===victim.id||target.id===this.selfId||!isFreeForAllMode(this.opts.mode)&&target.team===this.opts.team)continue;
             const targetPoint:Vec3=[target.pos[0],target.pos[1]+1.0,target.pos[2]];
             const distance=blastExposureDistance(blastCenter,targetPoint,DRILLCHARGE_BLAST_RADIUS,(from,to)=>this.hasLineOfSight(from,to));
             if(distance!==null)this.applyDamageLocal(target,drillchargeSplashDamage(distance),false,w.id);
@@ -11855,7 +11862,7 @@ export class FPSEngine {
           if(progress.pulse){
             const now=performance.now(),until=now+CDP_FLASH_MS;
             for(const target of this.combatants.values()){
-              if(!target.alive || target.id===this.selfId || this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)continue;
+              if(!target.alive || target.id===this.selfId || !isFreeForAllMode(this.opts.mode)&&target.team===this.opts.team)continue;
               const distance=Math.hypot(target.pos[0]-victim.pos[0],target.pos[1]-victim.pos[1],target.pos[2]-victim.pos[2]);
               if(distance>CDP_PULSE_RADIUS || !this.hasLineOfSight([victim.pos[0],victim.pos[1]+1.1,victim.pos[2]],[target.pos[0],target.pos[1]+1.1,target.pos[2]]))continue;
               this.botFlashUntil.set(target.id,Math.max(this.botFlashUntil.get(target.id)??0,until));
@@ -11924,7 +11931,7 @@ export class FPSEngine {
     }
     let nearest:{victim:Combatant;t:number;head:boolean;shield:boolean}|null=null;
     for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      if(!c.alive||(!isFreeForAllMode(this.opts.mode)&&c.team===this.opts.team))continue;
       const body=rayCombatantHit(origin,dir,c.pos);
       const shield=rayRiotShield(origin,dir,c);
       const shieldFirst=shield!==null&&shield>=0&&(!body||shield<body.t);
@@ -11977,7 +11984,7 @@ export class FPSEngine {
       [...this.combatants.values()].map(c=>({
         id:c.id,pos:c.pos,alive:c.alive,
         protected:(c.spawnProtectedUntil??0)>Date.now(),
-        friendly:this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team,
+        friendly:!isFreeForAllMode(this.opts.mode)&&c.team===this.opts.team,
       })),
       (c,dist)=>{
         const eye:Vec3=[from[0],from[1]+1.1,from[2]];
@@ -12031,7 +12038,7 @@ export class FPSEngine {
         this.eff.coverPenetration ?? 0, this.weaponId === "wonder_phasebreaker").blockedAt;
       let firstBody = Infinity;
       for (const c of this.combatants.values()) {
-        if (!c.alive || this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team) continue;
+        if (!c.alive || !isFreeForAllMode(this.opts.mode) && c.team === this.opts.team) continue;
         const body = rayCombatantHit(origin, dir, c.pos);
         const shield = rayRiotShield(origin, dir, c);
         if (body) firstBody = Math.min(firstBody, body.t);
@@ -12044,7 +12051,7 @@ export class FPSEngine {
       const maxDistance = maxWeaponHitRange(this.eff.range, this.eff);
       const contacts: BodyRayContact<Combatant>[] = [];
       for (const c of this.combatants.values()) {
-        if (!c.alive || (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team)) continue;
+        if (!c.alive || (!isFreeForAllMode(this.opts.mode) && c.team === this.opts.team)) continue;
         const panel = rayRiotShield(origin, dir, c);
         const body = rayCombatantHit(origin, dir, c.pos);
         const shieldFirst = panel !== null && panel >= 0 && (!body || panel < body.t);
@@ -12107,7 +12114,7 @@ export class FPSEngine {
     let nearest: { c: Combatant; t: number; head: boolean; shield?:boolean } | null = null;
     for (const c of this.combatants.values()) {
       if (!c.alive) continue;
-      if (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === this.opts.team) continue;
+      if (!isFreeForAllMode(this.opts.mode) && c.team === this.opts.team) continue;
       const panel=rayRiotShield(origin,dir,c);
       if(panel!==null&&panel<=maxWeaponHitRange(this.eff.range,this.eff)&&(!nearest||panel<nearest.t))nearest={c,t:panel,head:false,shield:true};
       const hit = rayCombatantHit(origin, dir, c.pos);
@@ -12214,12 +12221,18 @@ export class FPSEngine {
     if (miss < 2.6) this.sound.playBulletWhiz(miss);
   }
 
-  /** Offline Most Wanted: bank the kill and keep the mark on a live operative. */
-  private awardLocalBounty(team: "red" | "blue", victimId: string) {
+  /** Offline Most Wanted: bank the kill on the KILLER and keep the mark live.
+   *  The mode scores per operative, so what matters is who got the kill, not
+   *  which side of the lobby they were assigned to. */
+  private awardLocalBounty(killerId: string, victimId: string) {
     const now = Date.now();
     const award = bountyAward(this.bountyState, victimId, now);
     this.bountyState = award.state;
-    this.teamScores[team] += award.points;
+    if (killerId === this.selfId) this.bountyPoints += award.points;
+    else {
+      const killer = this.combatants.get(killerId);
+      if (killer) killer.score = (killer.score ?? killer.kills) + award.points;
+    }
     const candidates: { id: string; score: number; alive: boolean }[] = [
       { id: this.selfId, score: this.kills, alive: this.alive },
     ];
@@ -12261,7 +12274,7 @@ export class FPSEngine {
         const expire=this.smartTags.get(victim.id)??0;
         if(expire>performance.now()){
           const match=[...this.combatants.values()].find(c=>c.alive&&c.id!==victim.id&&
-            (this.opts.mode==="ffa"||this.opts.mode==="gungame"||c.team!==this.opts.team)&&
+            (isFreeForAllMode(this.opts.mode)||c.team!==this.opts.team)&&
             Math.hypot(c.pos[0]-victim.pos[0],c.pos[2]-victim.pos[2])<12&&
             this.hasLineOfSight(victim.pos,[c.pos[0],c.pos[1]+1,c.pos[2]]));
           if(match)this.smartTags.set(match.id,performance.now()+SMART_TAG_MS);
@@ -12270,7 +12283,7 @@ export class FPSEngine {
       const dot=this.poisonByVictim.get(victim.id);
       if(dot?.weaponId==="wonder_corrosion"&&this.wonderModuleId==="spore_relay"){
         for(const other of this.combatants.values())if(other.alive&&other.id!==victim.id&&
-          (this.opts.mode==="ffa"||this.opts.mode==="gungame"||other.team!==this.opts.team)&&
+          (isFreeForAllMode(this.opts.mode)||other.team!==this.opts.team)&&
           Math.hypot(other.pos[0]-victim.pos[0],other.pos[2]-victim.pos[2])<=3.5&&
           this.hasLineOfSight(victim.pos,[other.pos[0],other.pos[1]+1,other.pos[2]]))
             this.poisonByVictim.set(other.id,{expiresAt:performance.now()+1800,tickAt:performance.now()+CORROSION_TICK_MS,
@@ -12285,12 +12298,12 @@ export class FPSEngine {
       this.localBurning.delete(victim.id);
       this.poisonByVictim.delete(victim.id);
       victim.deaths += 1;
-      if (this.opts.mode==="ffa"||this.opts.mode==="gungame"||victim.team!==this.opts.team)
+      if (isFreeForAllMode(this.opts.mode)||victim.team!==this.opts.team)
         this.recordOrbitalKill(victim.pos,[this.pos.x,this.pos.y,this.pos.z]);
       this.releaseOrbitalBotWeapon(victim);
       if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(victim.id, [...victim.pos] as Vec3);
       if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf") victim.score = victim.kills;
-      if (this.opts.mode === "bounty") this.awardLocalBounty(this.opts.team as "red" | "blue", victim.id);
+      if (this.opts.mode === "bounty") this.awardLocalBounty(this.selfId, victim.id);
       this.kills += 1;
       this.headshots += head ? 1 : 0;
       if(this.opts.mode==="survival"){
@@ -12658,7 +12671,12 @@ export class FPSEngine {
     // deaths/respawns or bot kills) without the player reaching the final tier.
     if (this.opts.mode === "gungame") return;
     if (this.scoreLimit <= 0) return; // 0 means no score limit
-    if (this.opts.mode === "ffa") {
+    if (this.opts.mode === "bounty") {
+      // Bounty points, not kills: the player or a bot can win the match.
+      let best = this.bountyPoints;
+      for (const c of this.combatants.values()) best = Math.max(best, c.score ?? 0);
+      if (best >= this.scoreLimit) this.finalizeMatchLocal();
+    } else if (this.opts.mode === "ffa") {
       if (this.kills >= this.scoreLimit) this.finalizeMatchLocal();
     } else {
       if (this.teamScores.red >= this.scoreLimit || this.teamScores.blue >= this.scoreLimit) this.finalizeMatchLocal();
@@ -12718,7 +12736,7 @@ export class FPSEngine {
     // gun-game tier). Previously gungame fell through to the team-score branch
     // which is always false for FFA-style modes, so the player could never
     // "win" a Gun Game match (Win Rate stayed 0%).
-    const isFfaStyle = this.opts.mode === "ffa" || this.opts.mode === "gungame";
+    const isFfaStyle = isFreeForAllMode(this.opts.mode);
     const ownTeam = this.opts.team as "red" | "blue";
     const otherTeam = ownTeam === "red" ? "blue" : "red";
     const won = this.operation ? this.operation.status==="won" : isSurvival ? (this.survivalTier==="default" && this.getSurvivalClearedWaves()>=30)
@@ -12780,7 +12798,7 @@ export class FPSEngine {
     // Gun Game is FFA — winnerTeam may be "ffa" OR the server may report the
     // winner id differently. Treat gungame like ffa: the local player wins if
     // they're at the top of the standings.
-    const isFfaStyle = this.opts.mode === "ffa" || this.opts.mode === "gungame";
+    const isFfaStyle = isFreeForAllMode(this.opts.mode);
     if(this.operation)this.operation={...this.operation,status:winnerTeam==="blue" ? "won" : "failed"};
     const won = this.operation ? winnerTeam==="blue" : isSurvival ? (this.survivalTier==="default" && winnerTeam === "blue")
       : (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" || this.opts.mode === "searchdestroy" || this.opts.mode === "hardpoint" || this.opts.mode === "frontier") ? winnerTeam === this.opts.team
@@ -12852,6 +12870,56 @@ export class FPSEngine {
     else this.muzzleFlashUntil=performance.now()+60;
   }
 
+  /** Tear the mark down when nobody carries it. */
+  private clearBountyMarker() {
+    if (!this.bountyMarker) return;
+    this.bountyMarker.removeFromParent();
+    this.bountyMarker.traverse(child => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    });
+    this.bountyMarker = null;
+  }
+
+  /**
+   * Most Wanted needs a body marker, not just a name in the corner: the whole
+   * point of the mode is that you can SEE who the lobby is hunting. A downward
+   * chevron with a ring under it hangs over the marked operative, colour-coded
+   * to the HUD banner. It is hidden for the player carrying the mark (you do
+   * not need a beacon over your own head) and whenever the target is gone.
+   */
+  private updateBountyMarker(now: number) {
+    const targetId = this.opts.mode === "bounty" ? this.bountyState.targetId : null;
+    const target = targetId && targetId !== this.selfId ? this.combatants.get(targetId) : undefined;
+    if (!targetId || !target || !target.alive || this.matchEnded || !this.alive) {
+      this.clearBountyMarker();
+      return;
+    }
+    if (!this.bountyMarker) {
+      const group = new THREE.Group();
+      const chevron = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.26, 4),
+        new THREE.MeshBasicMaterial({ color: 0xff4d6d }));
+      chevron.rotation.x = Math.PI; // point down at the target
+      const glow = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.4, 4),
+        new THREE.MeshBasicMaterial({ color: 0xff8fa3, transparent: true, opacity: 0.22, depthWrite: false }));
+      glow.rotation.x = Math.PI;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.03, 8, 32),
+        new THREE.MeshBasicMaterial({ color: 0xffb3c1, transparent: true, opacity: 0.75, depthWrite: false }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = -0.22;
+      group.add(chevron, glow, ring);
+      group.frustumCulled = false;
+      this.scene.add(group);
+      this.bountyMarker = group;
+    }
+    const bob = Math.sin(now / 380) * 0.07;
+    this.bountyMarker.position.set(target.pos[0], target.pos[1] + 2.2 + bob, target.pos[2]);
+    const pulse = 1 + Math.sin(now / 220) * 0.06;
+    this.bountyMarker.scale.setScalar(pulse);
+  }
+
   private aimDir(spread: number): Vec3 {
     const cp = Math.cos(this.pitch);
     return spreadShotDirection([
@@ -12868,7 +12936,7 @@ export class FPSEngine {
       if(t!==null&&t>=0&&t<distance)distance=t;
     }
     for(const c of this.combatants.values()){
-      if(!c.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&c.team===this.opts.team))continue;
+      if(!c.alive||(!isFreeForAllMode(this.opts.mode)&&c.team===this.opts.team))continue;
       const hit=rayCombatantHit(origin,dir,c.pos);
       if(hit&&hit.t>=0&&hit.t<distance)distance=hit.t;
     }
@@ -13086,7 +13154,7 @@ export class FPSEngine {
     // Also stop at the first hostile combatant hit.
     for (const c of projectileCandidates) {
       if (!c.alive || c.id === rocketOwnerId) continue;
-      if (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && c.team === rocketOwnerTeam) continue;
+      if (!isFreeForAllMode(this.opts.mode) && c.team === rocketOwnerTeam) continue;
       const center: Vec3 = [c.pos[0], c.pos[1] + PLAYER_HEIGHT / 2, c.pos[2]];
       const hit = rayCapsule(origin, ndir, center, PLAYER_RADIUS, PLAYER_HEIGHT);
       if (hit && hit.t >= 0 && hit.t < maxT) maxT = hit.t;
@@ -13099,7 +13167,7 @@ export class FPSEngine {
     const isGravity = weaponById(weaponId).wonder?.kind === "singularity";
     if (isGravity) {
       const candidates = [...this.combatants.values()].filter(c => c.alive && c.id !== this.selfId &&
-        (this.opts.mode === "ffa" || this.opts.mode === "gungame" || c.team !== this.opts.team))
+        (isFreeForAllMode(this.opts.mode) || c.team !== this.opts.team))
         .map(c => [c.pos[0], c.pos[1] + PLAYER_HEIGHT / 2, c.pos[2]] as Vec3);
       const targetT = gravityTargetDistance(origin, ndir, candidates, maxT);
       if (targetT !== null) maxT = Math.min(maxT, targetT);
@@ -13248,7 +13316,7 @@ export class FPSEngine {
           this.spawnExplosion(new THREE.Vector3(...well.pos), "singularity", well.radius);
           for (const enemy of this.combatants.values()) {
             if (!enemy.alive || enemy.id === well.ownerId ||
-                (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && enemy.team === well.ownerTeam)) continue;
+                (!isFreeForAllMode(this.opts.mode) && enemy.team === well.ownerTeam)) continue;
             const distance = Math.hypot(enemy.pos[0] - well.pos[0],
               enemy.pos[1] + PLAYER_HEIGHT / 2 - well.pos[1], enemy.pos[2] - well.pos[2]);
             const damage = gravityBlastDamage(distance, well.radius, weaponById(well.weaponId).stats.damage);
@@ -13289,7 +13357,7 @@ export class FPSEngine {
       if (!well.offline || this.matchEnded) continue;
       for (const enemy of this.combatants.values()) {
         if (!enemy.alive || !enemy.isBot || enemy.id === well.ownerId ||
-            (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && enemy.team === well.ownerTeam)) continue;
+            (!isFreeForAllMode(this.opts.mode) && enemy.team === well.ownerTeam)) continue;
         const [dx, dz] = gravityPullOffset(well.pos, enemy.pos, well.radius, dt*wonderModuleEffects("wonder_singularity",well.ownerId===this.selfId?this.wonderModuleId:undefined).pullMul);
         if (!dx && !dz) continue;
         if (!this.hasLineOfSight(well.pos, [enemy.pos[0], enemy.pos[1] + 1, enemy.pos[2]])) continue;
@@ -13593,6 +13661,7 @@ export class FPSEngine {
         this.preMatchCountdown = 0;
         this.matchStartedAt = performance.now();
         this.bountyState = createBountyState();
+        this.bountyPoints = 0;
         if (!this.opts.online) {
           this.selfSpawnProtectedUntil = Date.now() + 2500;
           for (const c of this.combatants.values()) if (c.alive && this.opts.mode !== "survival") c.spawnProtectedUntil = Date.now() + 2500;
@@ -14250,6 +14319,7 @@ export class FPSEngine {
     // Viewmodel parts are direct children of the camera; positionViewmodel (called above)
     // sets their camera-local positions. The camera's matrixWorld is updated by the renderer.
 
+    this.updateBountyMarker(now);
     if (now - this.lastHudAt > 80) {
       this.lastHudAt = now;
       this.emitHud(now);
@@ -14440,7 +14510,7 @@ export class FPSEngine {
       if(c.alive)c.group.visible=true;
       // Thermal vision: override body material emissive for living enemies.
       if (c.skinMaterial && c.alive) {
-        const isEnemy = c.team !== this.opts.team || this.opts.mode === "ffa" || this.opts.mode === "gungame";
+        const isEnemy = c.team !== this.opts.team || isFreeForAllMode(this.opts.mode);
         if (frozen) {
           c.skinMaterial.emissive.setHex(0x8defff);
           c.skinMaterial.emissiveIntensity=.72;
@@ -14480,7 +14550,7 @@ export class FPSEngine {
         updateSurvivalBossArmor(c.bossVisual,c.weaponId,charge,now);
       }
       const thermalVisible=isThermalAds&&c.alive&&!c.isSelf&&
-        (this.opts.mode==="ffa"||this.opts.mode==="gungame"||c.team!==this.opts.team)&&
+        (isFreeForAllMode(this.opts.mode)||c.team!==this.opts.team)&&
         Math.hypot(c.pos[0]-this.pos.x,c.pos[2]-this.pos.z)<165&&
         this.hasLineOfSight([this.pos.x,this.pos.y+EYE_HEIGHT,this.pos.z],
           [c.pos[0],c.pos[1]+1.1,c.pos[2]]);
@@ -14755,7 +14825,7 @@ export class FPSEngine {
     const water=floodgateWaterEffect(this.pos.x,this.pos.y,this.pos.z,
       this.map.id==="floodgate"&&this.floodgateBreachAt!==null
         ?this.environmentTime-this.floodgateBreachAt:null,this.map.cover);
-    const baseSpeed = MOVEMENT.walk * ctfCarrierWeaponSpeed(this.eff.moveSpeed,carryingFlag) * speedMul * sludgeMovementFactor([this.pos.x,this.pos.y,this.pos.z],this.opts.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * water.speedMultiplier;
+    const baseSpeed = MOVEMENT.walk * ctfCarrierWeaponSpeed(this.eff.moveSpeed,carryingFlag) * speedMul * sludgeMovementFactor([this.pos.x,this.pos.y,this.pos.z],this.opts.team,Date.now(),[...this.wonderFields.values()],isFreeForAllMode(this.opts.mode)) * water.speedMultiplier;
     // Footstep SFX: every ~320ms while running on ground. Louder/faster when sprinting.
     // Ladder climbing is silent: there is no footfall to report to nearby bots.
     if (this.onGround && move.lengthSq() > 0.1 && !this.climbingLadder) {
@@ -14848,7 +14918,7 @@ export class FPSEngine {
       const nowMs = Date.now();
       if (!this.alive || nowMs < well.activatesAt || nowMs >= well.expiresAt ||
           well.ownerId === this.selfId ||
-          (this.opts.mode !== "ffa" && this.opts.mode !== "gungame" && well.ownerTeam === this.opts.team)) continue;
+          (!isFreeForAllMode(this.opts.mode) && well.ownerTeam === this.opts.team)) continue;
       if (!this.hasLineOfSight(well.pos, [this.pos.x, this.pos.y + 1, this.pos.z])) continue;
       const [dx, dz] = gravityPullOffset(well.pos, [this.pos.x, this.pos.y, this.pos.z], well.radius, dt*wonderModuleEffects("wonder_singularity",well.ownerId===this.selfId?this.wonderModuleId:undefined).pullMul);
       next.x += dx;
@@ -14929,7 +14999,7 @@ export class FPSEngine {
         const origin:Vec3=[oldPos.x,oldPos.y+1.05,oldPos.z],dir:Vec3=[this.bayonetChargeDir.x,0,this.bayonetChargeDir.z];
         let hit:Combatant|null=null,bestT=chargeLen+1.15;
         for(const target of this.combatants.values()){
-          if(!target.alive||(this.opts.mode!=="ffa"&&this.opts.mode!=="gungame"&&target.team===this.opts.team)||
+          if(!target.alive||(!isFreeForAllMode(this.opts.mode)&&target.team===this.opts.team)||
             (target.spawnProtectedUntil&&target.spawnProtectedUntil>Date.now()))continue;
           const ray=rayCombatantHit(origin,dir,target.pos);
           if(!ray||ray.t<0||ray.t>bestT||!this.hasLineOfSight(origin,[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
@@ -14967,7 +15037,7 @@ export class FPSEngine {
       kills:this.kills,deaths:this.deaths,score:0,
     });
     return targets.filter(c=>c.alive&&c.id!==owner.id&&
-      (this.opts.mode==="ffa"||this.opts.mode==="gungame"||c.team!==owner.team)&&
+      (isFreeForAllMode(this.opts.mode)||c.team!==owner.team)&&
       !(c.spawnProtectedUntil&&c.spawnProtectedUntil>Date.now()));
   }
 
@@ -15230,7 +15300,7 @@ export class FPSEngine {
       if(t.hp<=0)this.removeBulletSpitter(id);
     }
     const scout=[...this.harbingerDrones.values()].find(d=>d.offline&&d.ownerId!==c.id&&
-      (this.opts.mode==="ffa"||this.opts.mode==="gungame"||d.ownerTeam!==c.team)&&
+      (isFreeForAllMode(this.opts.mode)||d.ownerTeam!==c.team)&&
       Math.hypot(c.pos[0]-d.pos[0],c.pos[2]-d.pos[2])<22&&
       this.hasLineOfSight([c.pos[0],c.pos[1]+1.45,c.pos[2]],d.pos));
     if(!flashBlinded&&scout&&(!rival||Math.hypot(rival.pos[0]-c.pos[0],rival.pos[2]-c.pos[2])>17)&&
@@ -15257,12 +15327,12 @@ export class FPSEngine {
         : alert?this.combatants.get(alert.sourceId):null;
       const audioInvestigation=!enemy?botAlertInvestigation(alert,c.pos,now,ai.difficulty,
         ai.archetype,!!alertSource?.alive &&
-        (this.opts.mode==="ffa"||this.opts.mode==="gungame"||alertSource.team!==c.team)):null;
+        (isFreeForAllMode(this.opts.mode)||alertSource.team!==c.team)):null;
       if(alert&&!audioInvestigation&&!enemy)ai.lastAlert=null;
       if(enemy)ai.lastAlert=null;
       const investigation=!enemy ? botInvestigation(remembered,c.pos,now,
         ai.difficulty,ai.archetype,!!rememberedEnemy?.alive &&
-        (this.opts.mode==="ffa"||this.opts.mode==="gungame"||rememberedEnemy.team!==c.team),
+        (isFreeForAllMode(this.opts.mode)||rememberedEnemy.team!==c.team),
         c.id) : null;
       if(remembered&&!investigation&&!enemy)ai.lastSighting=null;
       // Collect/deny nearby Kill Confirmed tags when immediate combat doesn't
@@ -15438,7 +15508,7 @@ export class FPSEngine {
         perkBaseSpeedMultiplier:botMovementPerkMultiplier(perk),
         weaponMoveSpeedMultiplier:ctfCarrierWeaponSpeed(eff.moveSpeed,botCarryingFlag),
         orbitalMultiplier:orbitalReaperEquipped(this.map,c.weaponId)&&!botCarryingFlag?ORBITAL_REAPER_SPEED_MULTIPLIER:1,
-        environmentMultiplier:sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier * ((this.botCryoSlowUntil.get(c.id)??0)>now?CRYO_SLOW_FACTOR:1),
+        environmentMultiplier:sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],isFreeForAllMode(this.opts.mode)) * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier * ((this.botCryoSlowUntil.get(c.id)??0)>now?CRYO_SLOW_FACTOR:1),
       });
       const ideal=w.category==="melee" ? Math.max(.7,w.stats.range-.15) : stance.idealDistance;
       const chaseThreshold=w.category==="melee" ? ideal : ideal+3;
@@ -15715,7 +15785,7 @@ export class FPSEngine {
         // Task 16-a: substepped, collision-aware movement (brings the wander
         // path to parity with the engage path so bots can't clip into walls
         // mid-wander). SUBSTEP=0.15, with slide-along-wall + 45° diagonal.
-        const moveSpeed = (this.opts.mode === "ctf" && (this.ctfFlags.red.carrierId === c.id || this.ctfFlags.blue.carrierId === c.id) ? CTF_SPEED_MULTIPLIER : 1) * ai.moveSpeed * 5 * MOVEMENT.botPursuitMultiplier * (ai.sprinting ? 1.25 : 1) * dt * sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],this.opts.mode==="ffa"||this.opts.mode==="gungame") * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier * ((this.botCryoSlowUntil.get(c.id)??0)>performance.now()?CRYO_SLOW_FACTOR:1);
+        const moveSpeed = (this.opts.mode === "ctf" && (this.ctfFlags.red.carrierId === c.id || this.ctfFlags.blue.carrierId === c.id) ? CTF_SPEED_MULTIPLIER : 1) * ai.moveSpeed * 5 * MOVEMENT.botPursuitMultiplier * (ai.sprinting ? 1.25 : 1) * dt * sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],isFreeForAllMode(this.opts.mode)) * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier * ((this.botCryoSlowUntil.get(c.id)??0)>performance.now()?CRYO_SLOW_FACTOR:1);
         const mvx = fx * moveSpeed * cornerSpeed;
         const mvz = fz * moveSpeed * cornerSpeed;
         const moveLen = Math.hypot(mvx, mvz);
@@ -16049,7 +16119,7 @@ export class FPSEngine {
     // exists, the bot wanders; target scoring only applies to visible rivals.
     for (const e of candidates) {
       if (e.id === c.id || !e.alive || (this.opts.mode === "survival" && e.isBot)) continue;
-      if (e.id!=="__operation_escort__"&&e.team === c.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
+      if (e.id!=="__operation_escort__"&&e.team === c.team && !isFreeForAllMode(this.opts.mode)) continue;
       const d = Math.hypot(e.pos[0] - c.pos[0], e.pos[2] - c.pos[2]);
       if (d > radius) continue;
       const fromY = c.pos[1] + PLAYER_HEIGHT / 2;
@@ -16103,7 +16173,7 @@ export class FPSEngine {
     const candidates = [...this.combatants.values(), selfC,...(escort?[escort]:[])];
     for (const e of candidates) {
       if (e.id === attacker.id || e.id === "__operation_escort__" || !e.alive) continue;
-      if (e.team === attacker.team && this.opts.mode !== "ffa" && this.opts.mode !== "gungame") continue;
+      if (e.team === attacker.team && !isFreeForAllMode(this.opts.mode)) continue;
       const panel = rayRiotShield(origin, dir, e);
       const body = rayCombatantHit(origin, dir, e.pos);
       const shieldFirst = panel !== null && panel >= 0 && (!body || panel < body.t);
@@ -16187,7 +16257,7 @@ export class FPSEngine {
         this.takeDamage(dmg, attacker.name, attacker.team, headshotMult > 1,
           attacker.weaponId,attacker.pos);
       } else {
-        if(nearest.victim.ai && (this.opts.mode==="ffa"||this.opts.mode==="gungame"||nearest.victim.team!==attacker.team)){
+        if(nearest.victim.ai && (isFreeForAllMode(this.opts.mode)||nearest.victim.team!==attacker.team)){
           nearest.victim.ai.lastAlert=botRememberHit(attacker.id,attacker.pos,performance.now());
           nearest.victim.ai.nextDecisionAt=0;
         }
@@ -16204,7 +16274,7 @@ export class FPSEngine {
 
           this.dropOfflineFrontierLoadout(nearest.victim);
           nearest.victim.deathAnimAt = performance.now(); nearest.victim.deathAnimDur = 900;
-          if(this.opts.mode==="ffa"||this.opts.mode==="gungame"||attacker.team!==nearest.victim.team)
+          if(isFreeForAllMode(this.opts.mode)||attacker.team!==nearest.victim.team)
             this.recordOrbitalKill(nearest.victim.pos,attacker.pos);
           this.releaseOrbitalBotWeapon(nearest.victim);
           if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(nearest.victim.id, [...nearest.victim.pos] as Vec3);
@@ -16296,7 +16366,7 @@ export class FPSEngine {
       // Falling, environmental hazards and friendly damage must not charge
       // the reactor; only a legitimate opposing-team kill contributes.
       if ((attackerTeam==="red"||attackerTeam==="blue"||attackerTeam==="ffa"&&attackerPos!==undefined)&&
-          (this.opts.mode==="ffa"||this.opts.mode==="gungame"||attackerTeam!==this.opts.team))
+          (isFreeForAllMode(this.opts.mode)||attackerTeam!==this.opts.team))
         this.recordOrbitalKill([this.pos.x,this.pos.y,this.pos.z],attackerPos);
       this.grantOrbitalReaper(false);
       if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(this.selfId, [this.pos.x,this.pos.y,this.pos.z]);
@@ -16347,7 +16417,7 @@ export class FPSEngine {
     });
     return combatThreats(hazards, {
       id: this.selfId, team: this.opts.team as string,
-      freeForAll: this.opts.mode === "ffa" || this.opts.mode === "gungame",
+      freeForAll: isFreeForAllMode(this.opts.mode),
       pos: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, now: Date.now(),
     }, point => this.hasLineOfSight(
       [this.pos.x, this.pos.y + EYE_HEIGHT, this.pos.z], point));
@@ -16485,6 +16555,7 @@ export class FPSEngine {
         ?(this.bountyState.targetId===this.selfId?this.opts.playerName:this.combatants.get(this.bountyState.targetId)?.name):undefined,
       bountyValue:this.opts.mode==="bounty"?bountyValue(this.bountyState,now):undefined,
       bountyIsSelf:this.opts.mode==="bounty"&&this.bountyState.targetId===this.selfId,
+      bountyScore:this.opts.mode==="bounty"?(this.opts.online?undefined:this.bountyPoints):undefined,
       gungameLauncherReport:(()=>{
         const watch=this.launcherShotWatch;
         if(this.opts.mode!=="gungame"||!watch)return undefined;
@@ -16855,6 +16926,7 @@ export class FPSEngine {
 
   dispose() {
     this.inputAbort?.abort();
+    this.clearBountyMarker();
     this.clearMechCockpit();
     for(const f of this.ripperFlights){
       f.group.removeFromParent();

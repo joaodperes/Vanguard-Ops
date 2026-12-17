@@ -18,6 +18,12 @@ import { FOREST_SPAWNS, FOREST_WARFARE_COVER, FOREST_REGIONS, FOREST_HALF_EXTENT
 import type { CtfFlags } from "./ctf-rules";
 
 export type Vec3 = [number, number, number];
+/** Modes where every other operative is hostile and team-mate rules do not
+ *  apply. Most Wanted is a free-for-all: the mark can be anyone, including the
+ *  player hunting it, so nothing team-shaped may gate hostility for it. */
+export const isFreeForAllMode = (mode: GameMode): boolean =>
+  mode === "ffa" || mode === "gungame" || mode === "bounty";
+
 export type GameMode = "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier" | "bounty";
 export type MapId = "compound" | "skybridge" | "bunker" | "shipyard" | "terminal" | "arena_neon" | "forest_warfare" | "orbital_nexus" | "floodgate" | "whiteout_depot" | "emberhold" | "dustwater";
 

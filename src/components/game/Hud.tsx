@@ -709,9 +709,10 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
       </div>
       )}
 
-      {/* Most Wanted: the mark is public information, so it lives on the HUD
-          rather than in the scoreboard. Carrying it is a warning, not a badge. */}
-      {mode === "bounty" && (hud.bountyTargetName || hud.bountyIsSelf) && (
+      {/* Most Wanted: the mark is public information. The banner names the
+          operative and what dropping them pays — the mark's own copy is a
+          warning, never a substituted name. */}
+      {mode === "bounty" && hud.bountyTargetId && (
         <div
           className={`absolute left-1/2 top-[16%] z-30 -translate-x-1/2 rounded-lg border px-4 py-1.5 text-center shadow-xl ${
             hud.bountyIsSelf ? "border-rose-400/70 bg-rose-950/85" : "border-amber-300/50 bg-black/80"
@@ -721,16 +722,26 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
           aria-live="polite"
         >
           <span className={`block text-[9px] font-black uppercase tracking-[0.25em] ${hud.bountyIsSelf ? "text-rose-200" : "text-amber-300/80"}`}>
-            {hud.bountyIsSelf ? "You are the Most Wanted" : "Most Wanted"}
+            Most Wanted
           </span>
           <span className="flex items-baseline justify-center gap-2">
             <span className={`text-sm font-bold tracking-wide ${hud.bountyIsSelf ? "text-white" : "text-white/90"}`}>
-              {hud.bountyIsSelf ? "Break line of sight" : hud.bountyTargetName}
+              {hud.bountyIsSelf ? "You" : hud.bountyTargetName}
             </span>
-            <span className={`tabular-nums text-sm font-black ${hud.bountyIsSelf ? "text-rose-300" : "text-amber-300"}`}>
-              {Math.round(hud.bountyValue ?? 0)} pts
+            <span className={`rounded px-1.5 py-0.5 tabular-nums text-[11px] font-black ${hud.bountyIsSelf ? "bg-rose-400/25 text-rose-200" : "bg-amber-400/20 text-amber-300"}`}>
+              +{Math.round(hud.bountyValue ?? 0)} PTS
             </span>
           </span>
+          {hud.bountyIsSelf && (
+            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-rose-200/70">
+              Break line of sight to survive
+            </span>
+          )}
+          {!hud.bountyIsSelf && hud.bountyScore !== undefined && (
+            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-white/40">
+              Your bounty: {hud.bountyScore} pts
+            </span>
+          )}
         </div>
       )}
 
@@ -1058,13 +1069,13 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
           (Red / Blue) so friendlies and enemies are visually grouped. In all
           other modes (ffa / gungame / survival) it remains a single flat table. */}
       {(showScoreboard||hud.controllerScoreboard) && hud.alive !== undefined && (hud.pointerLocked || !!hud.matchEnding) && (
-        (mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier" || mode === "bounty") ? (
+        (mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier") ? (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] max-w-[94vw]">
             <div className="bg-black/80 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden">
               {/* header bar */}
               <div className="px-4 py-2.5 bg-white/5 border-b border-white/10 flex items-center gap-2">
                 <Users className="w-4 h-4 text-white/70" />
-                <span className="text-white font-bold tracking-wider uppercase text-sm">{mode === "ctf" ? "Capture the Flag · Captures" : mode === "killconfirmed" ? "Kill Confirmed · Points" : mode === "searchdestroy" ? "Search & Destroy · Eliminations" : mode === "hardpoint" ? "Hardpoint · Objective Time" : mode === "bounty" ? "Most Wanted · Bounty" : mode === "frontier" ? "Frontier · Eliminations" : "Team Deathmatch · Kills"}</span>
+                <span className="text-white font-bold tracking-wider uppercase text-sm">{mode === "ctf" ? "Capture the Flag · Captures" : mode === "killconfirmed" ? "Kill Confirmed · Points" : mode === "searchdestroy" ? "Search & Destroy · Eliminations" : mode === "hardpoint" ? "Hardpoint · Objective Time" : mode === "frontier" ? "Frontier · Eliminations" : "Team Deathmatch · Kills"}</span>
                 <span className="ml-auto text-white/40 text-xs">Hold TAB</span>
               </div>
               <div className="px-4 py-2 border-b border-white/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/65">
