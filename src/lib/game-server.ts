@@ -1209,7 +1209,7 @@ function losBlocked(room: Room, origin: Vec3, dir: Vec3, maxT: number, ignoreOpe
   for (const c of coverForRay(room,origin,dir,maxT)) {
     if(ignoreOperationCart&&c.environmentId==="operation-escort-cart")continue;
     const t = rayBox(origin, dir, c.pos, c.size);
-    if (t !== null && t < maxT) return true;
+    if (t !== null && t > 1e-4 && t < maxT) return true;
   }
   return false;
 }
@@ -2505,7 +2505,9 @@ function applyQueuedLoadout(room: Room, p: PlayerNet) {
     room.frontierAmmoRemaining??=new Map();
     const atts=queued.secondaryWeaponId===p.weaponId?queued.secondaryAttachments:queued.attachments;
     const capacity=computeEffectiveStats(weaponById(p.weaponId),atts).magSize;
-    room.frontierAmmoRemaining.set(p.id,capacity+frontierReserveAmmo(capacity*3));
+    const baseTotal = capacity + frontierReserveAmmo(capacity * 3);
+    const existing = room.frontierAmmoRemaining.get(p.id) ?? 0;
+    room.frontierAmmoRemaining.set(p.id, Math.max(existing, baseTotal));
   }
   p.weaponSkinId = queued.weaponSkinId;
   p.playerSkinId = queued.playerSkinId;

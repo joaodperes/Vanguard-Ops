@@ -158,9 +158,11 @@
     "label": "Frontier",
     "description": "A fast western gunfight. Rifles, revolvers and shotguns only—with enhanced sprinting, jumping and evasive movement.",
     "icon": "Swords",
-    "defaultScoreLimit": 75,
+    "defaultScoreLimit": 40,
     "scoreOptions": [
-      75
+      25,
+      40,
+      60
     ],
     "defaultTimeLimit": 10,
     "timeOptions": [

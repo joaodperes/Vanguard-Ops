@@ -11620,7 +11620,12 @@ export class FPSEngine {
     if(w.wonder?.kind==="seismic"){this.meleeSwingAt=now;this.meleeSwingDur=660;}
     this.selfSpawnProtectedUntil = 0; // protection ends when the attack actually fires
     if (usesWonderCharges(w)) this.ammoInMag = this.wonderStates.get(w.id)!.charges;
-    else if (special?.kind !== "heat") this.ammoInMag--;
+    else if (special?.kind !== "heat") {
+      this.ammoInMag--;
+      if (this.opts.mode === "frontier" && this.frontierAmmoRemaining !== undefined) {
+        this.frontierAmmoRemaining = Math.max(0, this.frontierAmmoRemaining - 1);
+      }
+    }
     // Round 19o: Keep per-slot ammo in sync so swapping preserves the correct count.
     this.saveAmmoToSlot(this.currentSlot);
     if(w.wonder?.kind==="drone"){
