@@ -16472,12 +16472,12 @@ export class FPSEngine {
       }
     } else {
       for (const c of this.combatants.values()) {
-        scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" ? c.score : c.kills, isBot: c.isBot, isSelf: false, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&c.id===this.searchDestroyState?.bomb.carrierId });
+        scoreboard.push({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths, score: this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" || this.opts.mode === "bounty" ? c.score : c.kills, isBot: c.isBot, isSelf: false, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&c.id===this.searchDestroyState?.bomb.carrierId });
       }
       scoreboard.push({ id: this.selfId, name: this.opts.playerName, team: this.opts.team as string, kills: this.kills, deaths: this.deaths,
         // Offline Hardpoint has no server objective clock, so this column shows
         // the same value the online board shows when nobody has held the hill.
-        score: this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "hardpoint" ? this.objectiveScoreSeconds : this.kills,
+        score: this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "hardpoint" ? this.objectiveScoreSeconds : this.opts.mode === "bounty" ? this.bountyPoints : this.kills,
         isBot: false, isSelf: true, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&this.selfId===this.searchDestroyState?.bomb.carrierId });
     }
     scoreboard.sort((a, b) => b.score - a.score || b.kills - a.kills);

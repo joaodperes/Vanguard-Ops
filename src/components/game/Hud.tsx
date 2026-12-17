@@ -6,7 +6,7 @@ import { formatMatchClock } from "@/lib/match-clock";
 import { operationById, OPERATION_DEADLINE_SECONDS } from "@/lib/operations";
 import { SURVIVAL_UPGRADES, survivalUpgradeValueText, type SurvivalUpgradeId } from "@/lib/survival-upgrades";
 import { scoreboardRules } from "@/lib/scoreboard-rules";
-import type { GameMode } from "@/lib/game-protocol";
+import { isFreeForAllMode, type GameMode } from "@/lib/game-protocol";
 import { Minimap } from "./Minimap";
 import { weaponById, WEAPONS, ATTACHMENTS } from "@/lib/game-data";
 import { displayMapLabel } from "@/lib/display-labels";
@@ -177,7 +177,13 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
   // mark every teammate as an "ally" (Shield icon) since all players on your
   // team are friendlies.
   const selfTeam = hud.playerTeam ?? hud.scoreboard.find(r => r.isSelf)?.team;
-  const ranking = killRank(hud.scoreboard, hud.kills);
+  // Rank by whatever the mode scores: Most Wanted banks bounty points, so a
+  // kill-based rank told the player they were first while the board said third.
+  const ranking = killRank(
+    hud.scoreboard,
+    mode === "bounty" ? hud.bountyScore ?? 0 : hud.kills,
+    mode === "bounty" ? "score" : "kills",
+  );
   const teamScores = teamScorePerspective(hud.teamScores, selfTeam);
   const flagLine = hud.ctfFlags ? ctfFlagLine(hud.ctfFlags, selfTeam, !!hud.ctfCarrying) : null;
   const clockEnding = !hud.unlimitedTime && !hud.ctfOvertime && hud.timeLeft > 0 && hud.timeLeft <= 30;
@@ -1120,7 +1126,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                       <th className="text-left px-4 py-1.5 font-medium">Player</th>
                       <th className="text-center px-2 py-1.5 font-medium w-14">K</th>
                       <th className="text-center px-2 py-1.5 font-medium w-14">D</th>
-                      <th className="text-center px-4 py-1.5 font-medium w-16">Score</th>
+                      <th className="text-center px-4 py-1.5 font-medium w-16">{mode === "bounty" ? "PTS" : "Score"}</th>
                       {mode==="survival" && !hud.operation && <th className="text-left px-3 py-1.5 font-medium">Active upgrades</th>}
                     </tr>
                   </thead>
@@ -1128,7 +1134,9 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                     {hud.scoreboard.filter(r=>mode!=="survival"||!r.isBot).sort((a, b) => b.score - a.score).map((r) => (
                       <tr key={r.id} className={`border-t border-white/5 ${r.isSelf ? "bg-emerald-500/10" : ""}`}>
                         <td className="px-4 py-1.5">
-                          <span className={`inline-block w-2 h-2 rounded-full mr-2 ${teamDot(r.team)}`} />
+                          <span className={`inline-block w-2 h-2 rounded-full mr-2 ${
+                            isFreeForAllMode(mode) ? (r.isSelf ? "bg-emerald-400" : "bg-rose-400/70") : teamDot(r.team)
+                          }`} />
                           <span className={r.isSelf ? "text-emerald-300 font-semibold" : "text-white/90"}>{r.name}</span>
                           {r.isBot && <span className="ml-1.5 text-white/30 text-xs">BOT</span>}
                         </td>

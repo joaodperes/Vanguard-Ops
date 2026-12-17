@@ -18,6 +18,8 @@ import {
 import { DEFAULT_CONFIG, isFreeForAllMode, mapAllowedForMode, MAP_LIST } from "../src/lib/game-protocol";
 import { MATCH_MODES } from "../src/lib/game-data";
 import { matchHudInfo } from "../src/lib/match-hud";
+import { killRank } from "../src/lib/hud-top-stats";
+import { scoreboardRules } from "../src/lib/scoreboard-rules";
 
 const MIN = 60_000;
 const marked = (id = "alpha", now = 0): BountyState => bountyMark(createBountyState(), id, now);
@@ -211,6 +213,35 @@ describe("Most Wanted registration", () => {
     expect(hud).toContain("{hud.bountyIsSelf ? \"You\" : hud.bountyTargetName}");
     // No instructional copy in the banner at all.
     expect(hud).not.toContain("Break line of sight");
+  });
+
+  test("the tracker ranks by the score the mode actually uses", () => {
+    // Third by points while leading the kill column: the old kill-based rank
+    // put this player first on screen, which is what the board contradicted.
+    const rows = [
+      { kills: 9, score: 22, isSelf: true },
+      { kills: 11, score: 31, isSelf: false },
+      { kills: 2, score: 27, isSelf: false },
+    ];
+    expect(killRank(rows, 0, "score")).toEqual({ rank: 3, players: 3 });
+    expect(killRank(rows, 0, "kills")).toEqual({ rank: 2, players: 3 });
+  });
+
+  test("the scoreboard's rule line asks for bounty points", () => {
+    const labels = scoreboardRules("bounty", { scoreLimit: 100, timeLimitSec: 480, elapsedSeconds: 60 });
+    expect(labels[0]).toBe("First to 100 bounty points");
+  });
+
+  test("the offline board shows and sorts by bounty points", () => {
+    const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
+    expect(engine).toContain('|| this.opts.mode === "bounty" ? c.score : c.kills,');
+    expect(engine).toContain('this.opts.mode === "bounty" ? this.bountyPoints : this.kills,');
+  });
+
+  test("free-for-all scoreboard rows carry no team colours", () => {
+    const hud = readFileSync(new URL("../src/components/game/Hud.tsx", import.meta.url), "utf8");
+    expect(hud).toContain("isFreeForAllMode(mode) ? (r.isSelf ? \"bg-emerald-400\" : \"bg-rose-400/70\") : teamDot(r.team)");
+    expect(hud).toContain('{mode === "bounty" ? "PTS" : "Score"}');
   });
 
   test("the HUD scores in bounty points, not kills", () => {

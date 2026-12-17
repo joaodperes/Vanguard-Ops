@@ -47,6 +47,7 @@ export function scoreboardRules(mode: GameMode, hud: ScoreboardRuleState): strin
     mode === "ctf" ? `First to ${limit} flag captures` :
     mode === "killconfirmed" ? `First to ${limit} confirmed points` :
     mode === "tdm" ? `First to ${limit} team kills` :
+    mode === "bounty" ? `First to ${limit} bounty points` :
     `First to ${limit} kills`;
   if (mode === "ctf" && hud.ctfOvertime) return [goal, `Overtime · Elapsed ${elapsed}`];
   if (hud.unlimitedTime || !hud.timeLimitSec || hud.timeLimitSec <= 0)
