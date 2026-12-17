@@ -772,6 +772,7 @@ function createLobbyRoom(
   // the progression length as the score limit).
   if (!isSurvival && !isGungame) {
     if (typeof cfg.scoreLimit === "number" && cfg.scoreLimit >= 0) config.scoreLimit = cfg.scoreLimit;
+    if (cfg.bountyRules === "standard" || cfg.bountyRules === "mostWantedOnly") config.bountyRules = cfg.bountyRules;
     if (typeof cfg.timeLimit === "number" && cfg.timeLimit >= 0) config.timeLimit = cfg.timeLimit;
     if (mode === "killconfirmed" && isValidKillConfirmedTagLifetimeMs(cfg.tagLifetimeMs ?? config.tagLifetimeMs)) config.tagLifetimeMs = cfg.tagLifetimeMs ?? config.tagLifetimeMs;
     if (mode === "killconfirmed") config.denialScoreEnabled = cfg.denialScoreEnabled === true;
@@ -2401,10 +2402,11 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
       attacker.kills += 1;
       // Kill Confirmed awards score only when the dropped tag is collected.
       if (room.mode === "bounty") {
-        // Most Wanted pays the marked player's current value, and one point for
-        // everybody else. The mark is re-placed from the scoreboard afterwards.
+        // Most Wanted: an ordinary kill pays 1, a kill made while you carry the
+        // mark pays an accelerating bonus, and dropping the mark pays its full
+        // value. `mostWantedOnly` pays the mark's kills alone.
         const bountyNow = Date.now();
-        const award = bountyAward(room.bounty ?? createBountyState(), victim.id, bountyNow);
+        const award = bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard");
         room.bounty = award.state;
         room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + award.points);
       } else if (room.mode !== "killconfirmed" && room.mode !== "ctf") {

@@ -39,33 +39,37 @@ connection requires returning to match setup to rejoin an available room.
 
 A free-for-all with one public target. A single operative carries the mark — the
 Most Wanted — and the whole lobby can see who they are and what they are worth.
-Dropping them banks the bounty for the killer; every other kill pays a single
-point. The mark then moves to the hottest living operative, so the match keeps
-producing a focal point instead of flattening into a kill tally.
+Dropping them banks the bounty for the killer. The mark then moves to the hottest
+living operative, so the match keeps producing a focal point instead of
+flattening into a kill tally.
 
 **Scoring is per operative, not per team, and it is bounty points — not kills.**
-A mark is worth 3 when the mark lands and 2 more for every 20 s the carrier
-stays alive, so the scoreboard moves in +1s and +3..15s. `isFreeForAllMode`
-covers this mode, so every hostility check treats all other operatives as
-enemies: no friendly fire rules, no team-mate targeting, no team score. The
-first operative to the score limit ends the match.
+A mark is worth 3 when the mark lands and climbs +1 per 20 s carried and +1 per
+kill made while carrying it, capped at 15. `isFreeForAllMode` covers this mode,
+so every hostility check treats all other operatives as enemies: no friendly
+fire rules, no team-mate targeting, no team score. The first operative to the
+score limit (default 100) ends the match.
 
-The rules live in `src/lib/bounty-rules.ts` and are pure, so the server, the
-offline engine and the HUD all read the same numbers:
-
-| | |
+| event | pays |
 | --- | --- |
-| opening bounty | `BOUNTY_BASE_VALUE` (3) |
-| growth | `+BOUNTY_ESCALATION_STEP` (2) every `BOUNTY_ESCALATION_MS` (20 s) alive and marked |
-| ceiling | `BOUNTY_MAX_VALUE` (15) |
-| ordinary kill | `BOUNTY_KILL_POINTS` (1) |
-| default match | 40 points, 8 minutes |
+| ordinary kill | +1 |
+| kill made while you ARE the Most Wanted | +2 at first, +1 per 20 s marked and +1 per kill already made in that state, capped at +8 |
+| dropping the Most Wanted | the mark's full value, 3 … 15 |
+| under `mostWantedOnly` | only the second row scores |
+
+The lobby's **Scoring** choice picks between `standard` and `mostWantedOnly`;
+under the latter, ordinary kills and killing the mark are worth nothing and the
+only way to score is to be hunted and survive it. `BOUNTY_SCORING_LABELS` owns
+the copy for both.
 
 Notes that matter when changing it:
 
-- **The clock is per mark, not per player.** Re-marking the same operative keeps
-  their clock running, so a wanted player cannot reset their own value by dying
-  and returning; a new target starts at the base value.
+- **The acceleration state belongs to the mark, not the player.** `killsAsMark`
+  lives on the mark and dies with it, so a mark's bonus resets when they are
+  dropped — which is what stops a leader who is marked repeatedly from banking
+  an ever-growing multiplier.
+- **`bountyAward` takes the killer**, because what a kill pays depends on who
+  made it, not only on who died.
 - **The mark is reconciled on the room tick.** A target who dies, disconnects or
   is otherwise no longer in the match is replaced immediately, so the mode always
   has something to hunt. `bountyReconcile` returns the same object when nothing
@@ -74,10 +78,8 @@ Notes that matter when changing it:
   for this mode: it asks nothing of a map beyond two spawn pools, so a layout
   pass cannot orphan it. Disabled maps (currently Dustwater) stay disabled.
 - **The mark is a body, not a label.** A chevron-and-ring marker hangs over the
-  marked operative so the lobby can see who is being hunted; it is hidden when
-  the local player carries the mark (they get the warning banner instead) and
-  whenever the target is dead.
-- **The banner names the mark.** It reads `MOST WANTED`, the operative's name and
-  `+N PTS`. When the player is the mark it reads `You`, the same value, and a
-  separate "break line of sight to survive" line — an instruction never takes the
-  name slot, because that reads as a scoring rule.
+  marked operative; it is hidden when the local player carries the mark and
+  whenever the target is dead. The radar shows nobody as friendly: contacts
+  appear only when gunfire reveals them.
+- **The HUD scores in PTS.** The band shows `PTS n / limit` and, in the banner,
+  the mark's payout — or, when the player carries it, what their own kills pay.

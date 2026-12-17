@@ -5,6 +5,7 @@ import { useGame } from "@/lib/game-store";
 import { waitForAttachmentSaves } from "@/lib/attachment-save-queue";
 import { displayLabel, displayMapLabel, weaponCategoryLabel, contentLabel } from "@/lib/display-labels";
 import { TEAM_IDENTITIES } from "@/lib/team-identity";
+import { BOUNTY_SCORING_LABELS, type BountyScoring } from "@/lib/bounty-rules";
 import { resolveGameServerConnection } from "@/lib/game-network";
 import { formatPlantTimer } from "@/lib/scoreboard-rules";
 import { MAP_FOOTPRINT, type MapPace } from "@/lib/map-footprint";
@@ -237,6 +238,7 @@ export function Play() {
       tagLifetimeMs: mode === "killconfirmed" ? roomConfig.tagLifetimeMs : undefined,
       ctfFlagResetMs: mode === "ctf" ? roomConfig.ctfFlagResetMs : undefined,
       denialScoreEnabled: mode === "killconfirmed" ? roomConfig.denialScoreEnabled : undefined, 
+      bountyRules: mode === "bounty" ? roomConfig.bountyRules ?? "standard" : undefined,
       searchDestroyRoundTimeSeconds: mode === "searchdestroy" ? roomConfig.searchDestroyRoundTimeSeconds : undefined,
       searchDestroyRoundsToWin: mode === "searchdestroy" ? roomConfig.searchDestroyRoundsToWin : undefined,
     };
@@ -348,7 +350,7 @@ export function Play() {
                   <p className="text-xs text-white/50 mb-3">Choose a mode, then create a room with your preferred settings or browse active rooms.</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {(["ffa", "tdm", "killconfirmed", "ctf", "survival", "gungame", "searchdestroy", "hardpoint", "bounty"] as GameMode[]).map((m) => (
-                      <ModePickCard key={m} mode={m} selected={roomConfig.mode === m} onSelect={(mode) => setRoomConfig({ mode, fillWithBots: roomConfig.fillWithBots, mapId: mapAllowedForMode(mode,roomConfig.mapId)?roomConfig.mapId:mode==="ctf"?"forest_warfare":mode==="hardpoint"?"whiteout_depot":"compound", scoreLimit: MATCH_MODES[mode].defaultScoreLimit, timeLimit: MATCH_MODES[mode].defaultTimeLimit * 60, searchDestroyRoundTimeSeconds: 120, searchDestroyRoundsToWin: 6 })} />
+                      <ModePickCard key={m} mode={m} selected={roomConfig.mode === m} onSelect={(mode) => setRoomConfig({ mode, fillWithBots: roomConfig.fillWithBots, mapId: mapAllowedForMode(mode,roomConfig.mapId)?roomConfig.mapId:mode==="ctf"?"forest_warfare":mode==="hardpoint"?"whiteout_depot":"compound", scoreLimit: MATCH_MODES[mode].defaultScoreLimit, timeLimit: MATCH_MODES[mode].defaultTimeLimit * 60, searchDestroyRoundTimeSeconds: 120, searchDestroyRoundsToWin: 6, bountyRules: "standard" })} />
                     ))}
                   </div>
 
@@ -359,9 +361,9 @@ export function Play() {
                     <div className={roomConfig.mode === "ctf" ? "grid grid-cols-1 sm:grid-cols-2 gap-3 items-start" : "grid grid-cols-1 gap-3 items-start"}>
                       {roomConfig.mode !== "searchdestroy" && <>
                       <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
-                        <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Trophy className="w-3 h-3" /> {roomConfig.mode === "ctf" ? "Flag Captures to Win" : roomConfig.mode === "hardpoint" ? "Capture Score Target" : roomConfig.mode === "killconfirmed" ? "Confirmed Tags Target" : "Kill Target"}</Label>
+                        <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Trophy className="w-3 h-3" /> {roomConfig.mode === "ctf" ? "Flag Captures to Win" : roomConfig.mode === "hardpoint" ? "Capture Score Target" : roomConfig.mode === "killconfirmed" ? "Confirmed Tags Target" : roomConfig.mode === "bounty" ? "Bounty Points Target" : "Kill Target"}</Label>
                         <div className="flex flex-wrap gap-1.5">
-                          {(roomConfig.mode === "ctf" ? [0, 1, 2, 3, 5, 7] : roomConfig.mode === "hardpoint" ? [0, 100, 150, 200, 250, 300] : roomConfig.mode === "killconfirmed" ? [0, 15, 30, 40, 50, 75, 100] : [0, 15, 25, 30, 40, 50, 60, 75, 100]).map((s) => (
+                          {(roomConfig.mode === "ctf" ? [0, 1, 2, 3, 5, 7] : roomConfig.mode === "hardpoint" ? [0, 100, 150, 200, 250, 300] : roomConfig.mode === "killconfirmed" ? [0, 15, 30, 40, 50, 75, 100] : roomConfig.mode === "bounty" ? [0, 50, 75, 100, 150, 200] : [0, 15, 25, 30, 40, 50, 60, 75, 100]).map((s) => (
                             <button key={s} onClick={() => setRoomConfig({ scoreLimit: s, ...(roomConfig.mode === "ctf" && s === 0 && roomConfig.timeLimit === 0 ? { timeLimit: 600 } : {}) })}
                               className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${roomConfig.scoreLimit === s ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
                               {s === 0 ? "No limit" : s}
@@ -436,6 +438,21 @@ export function Play() {
                             ))}
                           </div>
                           <p className="text-white/35 text-[11px] leading-snug mt-2">Off: deny only. +1: recovering allied tags also scores.</p>
+                        </div>
+                      )}
+                      {roomConfig.mode === "bounty" && (
+                        <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3">
+                          <Label className="text-white/60 text-xs mb-1.5 flex items-center gap-1.5"><Crosshair className="w-3 h-3" /> Scoring</Label>
+                          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Most Wanted scoring">
+                            {(Object.entries(BOUNTY_SCORING_LABELS) as [BountyScoring, { label: string; hint: string }][]).map(([key, option]) => (
+                              <button key={key} type="button" aria-pressed={(roomConfig.bountyRules ?? "standard") === key}
+                                onClick={() => setRoomConfig({ bountyRules: key })}
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${(roomConfig.bountyRules ?? "standard") === key ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-zinc-900/50 text-white/50 border border-white/10 hover:border-white/20"}`}>
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="text-white/35 text-[11px] leading-snug mt-2">{BOUNTY_SCORING_LABELS[roomConfig.bountyRules ?? "standard"].hint}</p>
                         </div>
                       )}
                       {(roomConfig.scoreLimit === 0 && roomConfig.timeLimit === 0) && (

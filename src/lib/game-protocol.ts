@@ -17,6 +17,8 @@ import type { MapVisualTheme } from "./map-visuals";
 import { FOREST_SPAWNS, FOREST_WARFARE_COVER, FOREST_REGIONS, FOREST_HALF_EXTENT } from "./forest-warfare";
 import type { CtfFlags } from "./ctf-rules";
 
+import { BOUNTY_DEFAULT_SCORE_LIMIT, type BountyScoring } from "./bounty-rules";
+
 export type Vec3 = [number, number, number];
 /** Modes where every other operative is hostile and team-mate rules do not
  *  apply. Most Wanted is a free-for-all: the mark can be anyone, including the
@@ -177,6 +179,7 @@ export interface CreateRoomConfig {
   operationId?: string;
   survivalTier?: SurvivalTier; // default / hard / elite / nightmare
   timeOfDay?: TimeOfDay;
+  bountyRules?: BountyScoring;
 }
 
 // ---- Combat constants -------------------------------------------------------
@@ -1791,6 +1794,7 @@ export interface MatchConfig {
   tagLifetimeMs: number;   // Kill Confirmed tag lifetime in ms; -1 means infinite
   ctfFlagResetMs: number; // CTF dropped flag return timer
   denialScoreEnabled: boolean; // friendly tag recoveries earn a point when true
+  bountyRules?: BountyScoring; // Most Wanted: which kill pays what
   operationId?: string;
   survivalTier?: SurvivalTier;
   timeOfDay?: TimeOfDay;
@@ -1799,12 +1803,13 @@ export interface MatchConfig {
 export const DEFAULT_CONFIG = (mode: GameMode, botCount: number): MatchConfig => ({
   mode,
   botCount,
-  scoreLimit: mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 200 : mode === "frontier" ? 40 : mode === "ctf" ? 3 : mode === "ffa" ? 30 : mode === "tdm" ? 60 : mode === "killconfirmed" ? 40 : mode === "bounty" ? 40 : 0,
+  scoreLimit: mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 200 : mode === "frontier" ? 40 : mode === "ctf" ? 3 : mode === "ffa" ? 30 : mode === "tdm" ? 60 : mode === "killconfirmed" ? 40 : mode === "bounty" ? BOUNTY_DEFAULT_SCORE_LIMIT : 0,
   timeLimit: mode === "survival" || mode === "gungame" || mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 600 : mode === "frontier" ? 600 : mode === "ctf" || mode === "killconfirmed" || mode === "bounty" ? 480 : 360,
   friendlyFire: false,
   tagLifetimeMs: KC_TAG_LIFETIME_MS,
   ctfFlagResetMs: 30000,
   denialScoreEnabled: false,
+  bountyRules: mode === "bounty" ? "standard" : undefined,
   searchDestroyRoundTimeSeconds: mode === "searchdestroy" ? 120 : undefined,
   searchDestroyRoundsToWin: mode === "searchdestroy" ? 6 : undefined,
   survivalTier: mode === "survival" ? "default" : undefined,

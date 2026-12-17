@@ -165,7 +165,7 @@ import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPE
   forestLadderOffset, forestTreeHatch, type ForestGiant,
   FOREST_LADDER_Z_HALF, forestLogCoverId, forestTreeCanopyCenters } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
-import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";
+import { bountyAward, bountyReconcile, bountyValue, createBountyState, markKillPoints, type BountyScoring, type BountyState } from "./bounty-rules";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
 import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import {
@@ -227,6 +227,8 @@ export interface LobbyState {
 
 export interface EngineOptions {
   mode: GameMode;
+  /** Most Wanted: which kill pays what. */
+  bountyRules?: BountyScoring;
   gungamePreset?: "all" | "cqc" | "long_range" | "assault" | "smg" | "shotgun" | "dmr" | "sniper" | "lmg";
   gungameMultiplier?: number;
   botCount: number;
@@ -350,8 +352,10 @@ export interface HudState {
   bountyValue?: number;
   /** The local player is the mark. */
   bountyIsSelf?: boolean;
-  /** Bounty points the local player has banked (offline; online uses the scoreboard). */
+  /** Bounty points the local player has banked. */
   bountyScore?: number;
+  /** What a kill pays right now while carrying the mark. */
+  bountyKillValue?: number;
   specialActionLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
@@ -9021,7 +9025,7 @@ export class FPSEngine {
         }
         this.teamScores = msg.teamScores;
         // Most Wanted mark arrives with every snapshot; the banner reads it.
-        if (msg.bounty) this.bountyState = { targetId: msg.bounty.targetId, sinceAt: msg.bounty.sinceAt };
+        if (msg.bounty) this.bountyState = { targetId: msg.bounty.targetId, sinceAt: msg.bounty.sinceAt, killsAsMark: msg.bounty.killsAsMark ?? 0, value: msg.bounty.value };
         // The server now owns objective scoring in Hardpoint: its snapshot
         // `scores` carry time-on-point seconds for everyone, so mirror them onto
         // the local combatants and keep the standings honest.
@@ -12227,7 +12231,7 @@ export class FPSEngine {
    *  which side of the lobby they were assigned to. */
   private awardLocalBounty(killerId: string, victimId: string) {
     const now = Date.now();
-    const award = bountyAward(this.bountyState, victimId, now);
+    const award = bountyAward(this.bountyState, killerId, victimId, now, this.opts.bountyRules ?? "standard");
     this.bountyState = award.state;
     if (killerId === this.selfId) this.bountyPoints += award.points;
     else {
@@ -12235,9 +12239,9 @@ export class FPSEngine {
       if (killer) killer.score = (killer.score ?? killer.kills) + award.points;
     }
     const candidates: { id: string; score: number; alive: boolean }[] = [
-      { id: this.selfId, score: this.kills, alive: this.alive },
+      { id: this.selfId, score: this.bountyPoints, alive: this.alive },
     ];
-    for (const c of this.combatants.values()) candidates.push({ id: c.id, score: c.kills, alive: c.alive });
+    for (const c of this.combatants.values()) candidates.push({ id: c.id, score: c.score ?? c.kills, alive: c.alive });
     this.bountyState = bountyReconcile(this.bountyState, candidates, now);
   }
 
@@ -16557,6 +16561,7 @@ export class FPSEngine {
       bountyValue:this.opts.mode==="bounty"?bountyValue(this.bountyState,now):undefined,
       bountyIsSelf:this.opts.mode==="bounty"&&this.bountyState.targetId===this.selfId,
       bountyScore:this.opts.mode==="bounty"?this.bountyPoints:undefined,
+      bountyKillValue:this.opts.mode==="bounty"?markKillPoints(this.bountyState,Date.now()):undefined,
       gungameLauncherReport:(()=>{
         const watch=this.launcherShotWatch;
         if(this.opts.mode!=="gungame"||!watch)return undefined;

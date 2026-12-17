@@ -746,6 +746,11 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
               +{Math.round(hud.bountyValue ?? 0)} PTS
             </span>
           </span>
+          {hud.bountyIsSelf && hud.bountyKillValue !== undefined && (
+            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-rose-200/80">
+              Your kills pay +{hud.bountyKillValue}
+            </span>
+          )}
           {!hud.bountyIsSelf && hud.bountyScore !== undefined && (
             <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-white/40">
               Your bounty: {hud.bountyScore} pts

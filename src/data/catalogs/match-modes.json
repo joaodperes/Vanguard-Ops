@@ -156,13 +156,14 @@
   "bounty": {
     "id": "bounty",
     "label": "Most Wanted",
-    "description": "Free-for-all with a public mark. One operative is the Most Wanted: their bounty grows the longer they stay alive, and dropping them banks it. Everyone else is worth a single point.",
+    "description": "Free-for-all with a public mark. Kills pay 1, kills made while YOU are the Most Wanted pay an accelerating bonus, and dropping the mark banks its bounty.",
     "icon": "Crosshair",
-    "defaultScoreLimit": 40,
+    "defaultScoreLimit": 100,
     "scoreOptions": [
-      25,
-      40,
-      60
+      50,
+      75,
+      100,
+      150
     ],
     "defaultTimeLimit": 8,
     "timeOptions": [

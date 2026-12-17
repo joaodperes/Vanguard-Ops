@@ -1,105 +1,133 @@
 /** Most Wanted (`bounty`) — the mode that replaced Frontier.
  *
  *  The interesting part of this mode is entirely arithmetic, so the arithmetic
- *  is tested directly: what the mark is worth, who carries it, and what a kill
- *  pays. The registration tests exist because a mode is only real once every
- *  table that enumerates `GameMode` knows about it.
+ *  is tested directly: what the mark is worth, what a kill pays, how the marked
+ *  kill bonus accelerates and when it resets. The registration tests exist
+ *  because a mode is only real once every table that enumerates `GameMode`
+ *  knows about it — and, in this mode's history, once the score on screen is
+ *  the score that wins.
  */
 import { readFileSync } from "fs";
 import { describe, expect, test } from "bun:test";
 import {
-  BOUNTY_BASE_VALUE, BOUNTY_ESCALATION_MS, BOUNTY_ESCALATION_STEP, BOUNTY_KILL_POINTS, BOUNTY_MAX_VALUE,
-  bountyAward, bountyLeader, bountyMark, bountyReconcile, bountyValue, createBountyState,
+  BOUNTY_BASE_VALUE, BOUNTY_DEFAULT_SCORE_LIMIT, BOUNTY_MARK_KILL_BASE, BOUNTY_MARK_KILL_MAX,
+  BOUNTY_MAX_VALUE, BOUNTY_ORDINARY_KILL_POINTS, BOUNTY_VALUE_CLOCK_MS,
+  bountyAward, bountyLeader, bountyMark, bountyReconcile, bountyValue, createBountyState, markKillPoints,
+  type BountyState,
 } from "../src/lib/bounty-rules";
-import { DEFAULT_CONFIG, MAP_LIST, isFreeForAllMode, mapAllowedForMode } from "../src/lib/game-protocol";
+import { DEFAULT_CONFIG, isFreeForAllMode, mapAllowedForMode, MAP_LIST } from "../src/lib/game-protocol";
 import { MATCH_MODES } from "../src/lib/game-data";
 import { matchHudInfo } from "../src/lib/match-hud";
 
+const MIN = 60_000;
+const marked = (id = "alpha", now = 0): BountyState => bountyMark(createBountyState(), id, now);
+
 describe("Most Wanted rules", () => {
-  test("the mark starts at the base value and escalates on a fixed clock", () => {
-    const state = bountyMark(createBountyState(), "alpha", 1000);
-    expect(bountyValue(state, 1000)).toBe(BOUNTY_BASE_VALUE);
-    expect(bountyValue(state, 1000 + BOUNTY_ESCALATION_MS - 1)).toBe(BOUNTY_BASE_VALUE);
-    expect(bountyValue(state, 1000 + BOUNTY_ESCALATION_MS)).toBe(BOUNTY_BASE_VALUE + BOUNTY_ESCALATION_STEP);
-    expect(bountyValue(state, 1000 + BOUNTY_ESCALATION_MS * 2)).toBe(BOUNTY_BASE_VALUE + BOUNTY_ESCALATION_STEP * 2);
+  test("a fresh mark carries the base bounty", () => {
+    expect(BOUNTY_BASE_VALUE).toBe(3);
+    expect(marked().value).toBe(BOUNTY_BASE_VALUE);
+    expect(bountyValue(marked(), 0)).toBe(3);
   });
 
-  test("a bounty stops growing so one leader cannot be worth the whole match", () => {
-    const state = bountyMark(createBountyState(), "alpha", 0);
-    expect(bountyValue(state, BOUNTY_ESCALATION_MS * 500)).toBe(BOUNTY_MAX_VALUE);
+  test("the mark's value climbs on a slow clock and per kill", () => {
+    // +1 per 20 s carried …
+    expect(bountyValue(marked("alpha", 0), BOUNTY_VALUE_CLOCK_MS)).toBe(4);
+    expect(bountyValue(marked("alpha", 0), BOUNTY_VALUE_CLOCK_MS * 3)).toBe(6);
+    // … and +1 for every kill made while carrying it.
+    const aggressive: BountyState = { ...marked("alpha", 0), killsAsMark: 2 };
+    expect(bountyValue(aggressive, 0)).toBe(5);
   });
 
-  test("there is no value without a target", () => {
-    expect(bountyValue(createBountyState(), 999999)).toBe(0);
+  test("the mark's value is capped", () => {
+    const hoarded: BountyState = { ...marked("alpha", 0), killsAsMark: 40 };
+    expect(bountyValue(hoarded, MIN * 10)).toBe(BOUNTY_MAX_VALUE);
   });
 
-  test("re-marking the same player never resets the clock", () => {
-    const first = bountyMark(createBountyState(), "alpha", 1000);
-    const again = bountyMark(first, "alpha", 40000);
-    expect(again).toEqual(first);
-    expect(bountyValue(again, 1000 + BOUNTY_ESCALATION_MS)).toBeGreaterThan(BOUNTY_BASE_VALUE);
+  test("a kill pays one point when neither operative carries the mark", () => {
+    const { state, points, kind } = bountyAward(marked("alpha", 0), "bravo", "charlie", 0);
+    expect(points).toBe(BOUNTY_ORDINARY_KILL_POINTS);
+    expect(kind).toBe("ordinary");
+    expect(state.targetId).toBe("alpha");
   });
 
-  test("marking somebody else restarts the clock", () => {
-    const first = bountyMark(createBountyState(), "alpha", 1000);
-    const swapped = bountyMark(first, "bravo", 30000);
-    expect(swapped.targetId).toBe("bravo");
-    expect(bountyValue(swapped, 30000)).toBe(BOUNTY_BASE_VALUE);
+  test("dropping the mark pays its full value and clears the mark", () => {
+    const aged: BountyState = { ...marked("alpha", 0), killsAsMark: 1 };
+    const value = bountyValue(aged, 0);
+    const { state, points, kind } = bountyAward(aged, "bravo", "alpha", 0);
+    expect(kind).toBe("markPayout");
+    expect(points).toBe(value);
+    // No carrier until the next reconciliation picks one.
+    expect(state.targetId).toBeNull();
+    expect(state.killsAsMark).toBe(0);
   });
 
-  test("dropping the Most Wanted pays the full bounty and clears the mark", () => {
-    const state = bountyMark(createBountyState(), "alpha", 0);
-    const now = BOUNTY_ESCALATION_MS * 2;
-    const award = bountyAward(state, "alpha", now);
-    expect(award.points).toBe(bountyValue(state, now));
-    expect(award.collected).toBe(award.points);
-    expect(award.tookTheMark).toBe(true);
-    expect(award.state.targetId).toBeNull();
+  test("kills made while carrying the mark pay an accelerating bonus", () => {
+    const fresh = marked("alpha", 0);
+    expect(markKillPoints(fresh, 0)).toBe(BOUNTY_MARK_KILL_BASE);
+    const first = bountyAward(fresh, "alpha", "bravo", 0);
+    expect(first.kind).toBe("markKill");
+    expect(first.points).toBe(BOUNTY_MARK_KILL_BASE);
+    // The kill feeds the acceleration: the next one pays more.
+    const second = bountyAward(first.state, "alpha", "charlie", 0);
+    expect(second.points).toBe(BOUNTY_MARK_KILL_BASE + 1);
+    // Time carrying the mark accelerates it too.
+    expect(markKillPoints(fresh, BOUNTY_VALUE_CLOCK_MS * 2)).toBe(BOUNTY_MARK_KILL_BASE + 2);
+    expect(markKillPoints({ ...fresh, killsAsMark: 99 }, 0)).toBe(BOUNTY_MARK_KILL_MAX);
   });
 
-  test("an ordinary kill pays one point and leaves the mark alone", () => {
-    const state = bountyMark(createBountyState(), "alpha", 0);
-    const award = bountyAward(state, "bravo", 5000);
-    expect(award.points).toBe(BOUNTY_KILL_POINTS);
-    expect(award.collected).toBe(0);
-    expect(award.tookTheMark).toBe(false);
-    expect(award.state).toEqual(state);
+  test("the acceleration resets when the mark dies", () => {
+    const carrying = bountyAward(marked("alpha", 0), "alpha", "bravo", 0).state;
+    expect(carrying.killsAsMark).toBe(1);
+    // Somebody drops the mark; reconciliation hands it on with a clean slate.
+    const cleared = bountyAward(carrying, "bravo", "alpha", 0).state;
+    const moved = bountyReconcile(cleared, [{ id: "bravo", score: 9 }, { id: "charlie", score: 2 }], 5);
+    expect(moved.targetId).toBe("bravo");
+    expect(moved.killsAsMark).toBe(0);
+    expect(moved.value).toBe(BOUNTY_BASE_VALUE);
   });
 
-  test("the mark goes to the hottest living operative", () => {
+  test("the Most Wanted only ruleset pays the marked operative alone", () => {
+    const state = marked("alpha", 0);
+    // An ordinary kill earns nothing, and neither does dropping the mark.
+    expect(bountyAward(state, "bravo", "charlie", 0, "mostWantedOnly").points).toBe(0);
+    expect(bountyAward(state, "bravo", "alpha", 0, "mostWantedOnly").points).toBe(0);
+    // Only the operative being hunted scores.
+    const markedKill = bountyAward(state, "alpha", "bravo", 0, "mostWantedOnly");
+    expect(markedKill.points).toBe(BOUNTY_MARK_KILL_BASE);
+    expect(markedKill.kind).toBe("markKill");
+  });
+
+  test("the mark moves to the hottest living operative", () => {
     const candidates = [
       { id: "alpha", score: 4 },
-      { id: "bravo", score: 9 },
-      { id: "charlie", score: 9 },
-      { id: "delta", score: 12, alive: false },
+      { id: "bravo", score: 12, alive: false },
+      { id: "charlie", score: 7 },
     ];
-    // charlie wins the tie on id order, and the dead leader is skipped.
-    expect(bountyLeader(candidates)).toBe("bravo");
-    expect(bountyLeader(candidates, "bravo")).toBe("charlie");
-  });
-
-  test("an empty or fully-dead scoreboard has no mark", () => {
-    expect(bountyLeader([])).toBeNull();
-    expect(bountyLeader([{ id: "alpha", score: 3, alive: false }])).toBeNull();
-  });
-
-  test("reconcile keeps a live mark and replaces a dead one", () => {
-    const state = bountyMark(createBountyState(), "alpha", 1000);
-    const alive = [{ id: "alpha", score: 2 }, { id: "bravo", score: 5 }];
-    expect(bountyReconcile(state, alive, 2000)).toEqual(state);
-
-    const dead = [{ id: "alpha", score: 2, alive: false }, { id: "bravo", score: 5 }];
-    const moved = bountyReconcile(state, dead, 2000);
-    expect(moved.targetId).toBe("bravo");
-    expect(moved.sinceAt).toBe(2000);
+    expect(bountyLeader(candidates)?.id).toBe("charlie");
+    const moved = bountyReconcile(createBountyState(), candidates, 1000);
+    expect(moved.targetId).toBe("charlie");
+    expect(moved.sinceAt).toBe(1000);
   });
 
   test("a mark that leaves the match moves to somebody still in it", () => {
-    // Disconnects must not leave the mode with nothing to hunt.
-    const state = bountyMark(createBountyState(), "alpha", 1000);
+    const state = marked("alpha", 1000);
     const moved = bountyReconcile(state, [{ id: "bravo", score: 1 }], 2000);
     expect(moved.targetId).toBe("bravo");
     expect(moved.sinceAt).toBe(2000);
+  });
+
+  test("reconciliation is stable, and refreshes the cached value", () => {
+    const state = marked("alpha", 0);
+    const still = bountyReconcile(state, [{ id: "alpha", score: 1 }], 0);
+    expect(still).toBe(state);
+    const aged = bountyReconcile(state, [{ id: "alpha", score: 1 }], BOUNTY_VALUE_CLOCK_MS);
+    expect(aged.value).toBe(BOUNTY_BASE_VALUE + 1);
+  });
+
+  test("the default goal is a hundred points", () => {
+    expect(BOUNTY_DEFAULT_SCORE_LIMIT).toBe(100);
+    expect(DEFAULT_CONFIG("bounty", 0).scoreLimit).toBe(100);
+    expect(DEFAULT_CONFIG("bounty", 0).bountyRules).toBe("standard");
   });
 });
 
@@ -160,7 +188,7 @@ describe("Most Wanted registration", () => {
   test("the server banks the bounty, reconciles the mark, and ships it in snapshots", () => {
     const server = readFileSync(new URL("../src/lib/game-server.ts", import.meta.url), "utf8");
     expect(server).toContain('import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";');
-    expect(server).toContain('const award = bountyAward(room.bounty ?? createBountyState(), victim.id, bountyNow);');
+    expect(server).toContain('bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard")');
     expect(server).toContain('room.bounty = bountyReconcile(room.bounty ?? createBountyState(), candidates, now);');
     expect(server).toContain('bounty: room.mode === "bounty" && room.bounty ? { ...room.bounty, value: bountyValue(room.bounty, Date.now()) } : undefined,');
     expect(server).toContain('room.bounty = room.mode === "bounty" ? createBountyState() : undefined;');
@@ -170,8 +198,11 @@ describe("Most Wanted registration", () => {
     const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
     expect(engine).toContain("private awardLocalBounty(killerId: string, victimId: string) {");
     expect(engine).toContain('if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id);');
-    expect(engine).toContain('if (msg.bounty) this.bountyState = { targetId: msg.bounty.targetId, sinceAt: msg.bounty.sinceAt };');
-    expect(engine).toContain("bountyValue:this.opts.mode===\"bounty\"?bountyValue(this.bountyState,now):undefined,");
+    // The snapshot carries the whole mark, including the acceleration state.
+    expect(engine).toContain("killsAsMark: msg.bounty.killsAsMark ?? 0, value: msg.bounty.value };");
+    // Offline mark selection uses bounty points, not raw kills.
+    expect(engine).toContain("{ id: this.selfId, score: this.bountyPoints, alive: this.alive },");
+    expect(engine).toContain('bountyKillValue:this.opts.mode==="bounty"?markKillPoints(this.bountyState,Date.now()):undefined,');
   });
 
   test("the HUD names the mark and never substitutes an instruction for its name", () => {

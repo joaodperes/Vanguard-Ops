@@ -1,127 +1,192 @@
 /**
- * Most Wanted — the `bounty` match mode.
+ * Most Wanted (`bounty`) — the whole ruleset, pure and shared.
  *
- * A team elimination match with a public target. One operative is marked as the
- * Most Wanted: everyone can see who they are and how much they are worth, and
- * that value grows the longer they stay alive. Dropping them pays the full
- * bounty to the killer's team; ordinary kills still pay a single point. The
- * mark then moves to the next-hottest player, so the match keeps producing a
- * focal point instead of flattening into a scoreboard.
+ * Scoring, as specified:
  *
- * Everything here is pure: the live server, the offline engine and the HUD all
- * read the same functions, so the number a player sees on the banner is the
- * number the next kill pays.
+ * - An ordinary kill pays `BOUNTY_ORDINARY_KILL_POINTS` (+1).
+ * - A kill made WHILE you carry the mark pays `markKillPoints()` — a value that
+ *   accelerates with how long you have held the mark and with how many kills you
+ *   have already made in that state. It resets when the mark leaves you, which
+ *   in practice means on your death.
+ * - Dropping the mark pays its current bounty value (3 … 15).
+ * - The mark's value climbs on a slower clock (+1 per 20 s) and also +1 per kill
+ *   made while carrying it, so an aggressive mark is the lobby's jackpot.
+ *
+ * `mostWantedOnly` is the alternative ruleset offered in the lobby: ordinary
+ * kills and killing the mark are worth nothing, and the ONLY scoring event is a
+ * kill made while you are the Most Wanted.
  */
 
-export const BOUNTY_MODE_ID = "bounty" as const;
-/** What a marked player is worth the moment the mark lands. */
+export type BountyScoring = "standard" | "mostWantedOnly";
+
+export const BOUNTY_SCORING_LABELS: Record<BountyScoring, { label: string; hint: string }> = {
+  standard: {
+    label: "Standard",
+    hint: "Kills +1 · marked kills +N · dropping the mark pays its value",
+  },
+  mostWantedOnly: {
+    label: "Most Wanted only",
+    hint: "Only kills made while you ARE the Most Wanted score",
+  },
+};
+
+/** Bounty a fresh mark carries. */
 export const BOUNTY_BASE_VALUE = 3;
-/** Extra value earned for every `BOUNTY_ESCALATION_MS` spent alive and marked. */
-export const BOUNTY_ESCALATION_STEP = 2;
-/** A bounty stops growing here so a runaway leader is not worth the whole match. */
+/** Ceiling on a mark's payout. */
 export const BOUNTY_MAX_VALUE = 15;
-export const BOUNTY_ESCALATION_MS = 20_000;
-/** An ordinary kill is still worth this much. */
-export const BOUNTY_KILL_POINTS = 1;
+/** How long the mark's value takes to climb one step. */
+export const BOUNTY_VALUE_CLOCK_MS = 20_000;
+/** Value gained per elapsed clock while marked. */
+export const BOUNTY_VALUE_PER_CLOCK = 1;
+/** Value gained per kill made while marked. */
+export const BOUNTY_VALUE_PER_MARK_KILL = 1;
+
+/** A kill made by somebody who is not the mark and is not killing the mark. */
+export const BOUNTY_ORDINARY_KILL_POINTS = 1;
+
+/** First kill a fresh mark makes. */
+export const BOUNTY_MARK_KILL_BASE = 2;
+/** Ceiling on what a marked kill can pay. */
+export const BOUNTY_MARK_KILL_MAX = 8;
+
+export const BOUNTY_DEFAULT_SCORE_LIMIT = 100;
 
 export interface BountyState {
-  /** Player carrying the mark, or null before the first mark is placed. */
+  /** Operative carrying the mark, or null before the first placement. */
   targetId: string | null;
-  /** When the current mark was placed; drives escalation. */
+  /** When the current mark was placed. */
   sinceAt: number;
+  /** Kills the current mark has made while marked — the acceleration state. */
+  killsAsMark: number;
+  /** Cached payout of the mark, recomputed by `bountyReconcile`. */
+  value: number;
 }
 
 export interface BountyCandidate {
   id: string;
-  score: number;
-  /** Dead players cannot be the Most Wanted. Omitted means alive. */
+  score?: number;
   alive?: boolean;
 }
 
-export function createBountyState(): BountyState {
-  return { targetId: null, sinceAt: 0 };
-}
+export const createBountyState = (): BountyState => ({
+  targetId: null,
+  sinceAt: 0,
+  killsAsMark: 0,
+  value: BOUNTY_BASE_VALUE,
+});
 
-/** Current worth of the mark, escalating on a fixed clock. */
+const elapsedSteps = (state: BountyState, now: number) =>
+  Math.max(0, Math.floor((now - state.sinceAt) / BOUNTY_VALUE_CLOCK_MS));
+
+/** Current payout of the mark: base + clock + kills made while marked. */
 export function bountyValue(state: BountyState, now: number): number {
   if (!state.targetId) return 0;
-  const elapsed = Number.isFinite(now) && Number.isFinite(state.sinceAt) ? now - state.sinceAt : 0;
-  const steps = Math.max(0, Math.floor(elapsed / BOUNTY_ESCALATION_MS));
-  return Math.min(BOUNTY_MAX_VALUE, BOUNTY_BASE_VALUE + steps * BOUNTY_ESCALATION_STEP);
-}
-
-/** Place (or keep) the mark. Re-marking the same player never resets the clock,
- *  so the bounty cannot be farmed by dying and returning. */
-export function bountyMark(state: BountyState, targetId: string | null, now: number): BountyState {
-  if (!targetId) return { targetId: null, sinceAt: 0 };
-  if (state.targetId === targetId) return { ...state, sinceAt: Number.isFinite(state.sinceAt) ? state.sinceAt : now };
-  return { targetId, sinceAt: now };
-}
-
-export function bountyClear(): BountyState {
-  return createBountyState();
+  return Math.min(
+    BOUNTY_MAX_VALUE,
+    BOUNTY_BASE_VALUE
+      + elapsedSteps(state, now) * BOUNTY_VALUE_PER_CLOCK
+      + state.killsAsMark * BOUNTY_VALUE_PER_MARK_KILL,
+  );
 }
 
 /**
- * The hottest player who is not already excluded, preferring the living. Ties
- * resolve to the earliest id so two servers watching the same snapshot agree.
+ * What a kill pays the operative who carries the mark. Accelerates with time
+ * marked and with kills already made in the state, so a mark that is rampaging
+ * is both richer to kill and harder to keep off the board.
  */
-export function bountyLeader(
-  candidates: readonly BountyCandidate[],
-  excludeId?: string | null,
-): string | null {
-  let best: BountyCandidate | null = null;
-  for (const candidate of candidates) {
-    if (candidate.id === excludeId) continue;
-    if (candidate.alive === false) continue;
-    if (!best || candidate.score > best.score ||
-        (candidate.score === best.score && candidate.id < best.id)) {
-      best = candidate;
-    }
-  }
-  return best?.id ?? null;
+export function markKillPoints(state: BountyState, now: number): number {
+  if (!state.targetId) return BOUNTY_ORDINARY_KILL_POINTS;
+  return Math.min(
+    BOUNTY_MARK_KILL_MAX,
+    BOUNTY_MARK_KILL_BASE + elapsedSteps(state, now) + state.killsAsMark,
+  );
 }
 
-export interface BountyAward {
+/** Place (or move) the mark on an operative, resetting its state. */
+export function bountyMark(state: BountyState, targetId: string, now: number): BountyState {
+  return { targetId, sinceAt: now, killsAsMark: 0, value: bountyValue({ targetId, sinceAt: now, killsAsMark: 0, value: 0 }, now) };
+}
+
+/** The hottest living operative — who the mark should move to. */
+export function bountyLeader(candidates: BountyCandidate[]): BountyCandidate | null {
+  let best: BountyCandidate | null = null;
+  for (const c of candidates) {
+    if (c.alive === false) continue;
+    if (!best || (c.score ?? 0) > (best.score ?? 0)) best = c;
+  }
+  return best;
+}
+
+export type BountyKillKind = "markPayout" | "markKill" | "ordinary" | "none";
+
+export interface BountyKill {
   state: BountyState;
-  /** Points the killer's team banks for this kill. */
   points: number;
-  /** The part of `points` that came from the bounty itself. */
-  collected: number;
-  /** True when this kill took the mark down. */
-  tookTheMark: boolean;
+  kind: BountyKillKind;
 }
 
 /**
- * Resolve a kill. Dropping the Most Wanted pays their full current value and
- * clears the mark (the caller re-marks from the scoreboard); every other kill
- * pays the flat kill value and leaves the mark alone.
+ * Bank a kill. Returns the next mark state (never mutates the input) and what
+ * the killer is owed under the active ruleset.
  */
 export function bountyAward(
   state: BountyState,
+  killerId: string,
   victimId: string,
   now: number,
-  killPoints: number = BOUNTY_KILL_POINTS,
-): BountyAward {
-  const flat = Number.isFinite(killPoints) ? Math.max(0, killPoints) : BOUNTY_KILL_POINTS;
-  if (state.targetId && state.targetId === victimId) {
-    const collected = bountyValue(state, now);
-    return { state: createBountyState(), points: collected, collected, tookTheMark: true };
+  scoring: BountyScoring = "standard",
+): BountyKill {
+  const killerIsMark = state.targetId !== null && state.targetId === killerId;
+  const victimWasMark = state.targetId !== null && state.targetId === victimId;
+
+  let points = 0;
+  let kind: BountyKillKind = "none";
+  if (victimWasMark) {
+    // Dropping the mark clears it; `bountyReconcile` hands it to the next
+    // hottest operative. Under `mostWantedOnly` the kill is worth nothing —
+    // the ruleset only pays the operative who is being hunted.
+    if (scoring === "standard") {
+      points = bountyValue(state, now);
+      kind = "markPayout";
+    }
+  } else if (killerIsMark) {
+    points = markKillPoints(state, now);
+    kind = "markKill";
+  } else if (scoring === "standard") {
+    points = BOUNTY_ORDINARY_KILL_POINTS;
+    kind = "ordinary";
   }
-  return { state, points: flat, collected: 0, tookTheMark: false };
+
+  let next: BountyState;
+  if (victimWasMark) {
+    // The mark is dead: the acceleration state dies with them.
+    next = { targetId: null, sinceAt: 0, killsAsMark: 0, value: 0 };
+  } else if (killerIsMark) {
+    next = { ...state, killsAsMark: state.killsAsMark + 1 };
+  } else {
+    next = state;
+  }
+  if (next.targetId) next = { ...next, value: bountyValue(next, now) };
+  return { state: next, points, kind };
 }
 
-/** Ensure the mark points at somebody live, re-marking from the scoreboard when
- *  the current target is gone. Returns the same object when nothing changed. */
+/**
+ * Keep the mark on a living operative and refresh its value. Returns the same
+ * object when nothing changed, which is what keeps this cheap enough to run
+ * every room tick.
+ */
 export function bountyReconcile(
   state: BountyState,
-  candidates: readonly BountyCandidate[],
+  candidates: BountyCandidate[],
   now: number,
 ): BountyState {
-  const current = state.targetId;
-  if (current) {
-    const target = candidates.find(candidate => candidate.id === current);
-    if (target && target.alive !== false) return state;
+  const alive = candidates.filter(c => c.alive !== false);
+  const current = state.targetId ? alive.find(c => c.id === state.targetId) : undefined;
+  if (!current) {
+    const next = bountyLeader(alive);
+    if (!next) return state.targetId === null ? state : { targetId: null, sinceAt: 0, killsAsMark: 0, value: 0 };
+    return { targetId: next.id, sinceAt: now, killsAsMark: 0, value: BOUNTY_BASE_VALUE };
   }
-  return bountyMark(state, bountyLeader(candidates, current), now);
+  const value = bountyValue(state, now);
+  return value === state.value ? state : { ...state, value };
 }
