@@ -1,3 +1,5 @@
+import type { GameMode } from "./game-protocol";
+import { isFreeForAllMode } from "./game-protocol";
 /** Team-aware minimap pings; unrelated to inventory/perks. Coordinates are game world X/Z. */
 export const RADAR_NORMAL_RADIUS = 42;
 export const RADAR_SUPPRESSED_RADIUS = 15;
@@ -15,7 +17,11 @@ export function trackedRadarPosition<T extends RadarPoint>(now: number, expiresA
 export type RadarTeam = "red" | "blue" | "ffa" | string;
 export type RadarPoint = { x: number; z: number };
 export function friendlyOnRadar(mode: string, observerTeam: RadarTeam, targetTeam: RadarTeam) {
-  return mode !== "ffa" && mode !== "gungame" && observerTeam !== "ffa" && observerTeam === targetTeam;
+  // Free-for-all modes (Most Wanted included): every other operative is hostile,
+  // so nothing may persist on the radar as an ally — they only show up when
+  // their gunfire gives them away. Team identity in the snapshot is irrelevant.
+  if (isFreeForAllMode(mode as GameMode)) return false;
+  return observerTeam !== "ffa" && observerTeam === targetTeam;
 }
 export function canHearGunshot(observer: RadarPoint, shooter: RadarPoint, suppressed: boolean) {
   if (![observer.x, observer.z, shooter.x, shooter.z].every(Number.isFinite)) return false;

@@ -9065,6 +9065,7 @@ export class FPSEngine {
         }else this.lastSearchDestroyBombTickSecond=-1;
         if(msg.frontierAmmoRemaining)this.frontierAmmoRemaining=msg.frontierAmmoRemaining[this.selfId];
         this.trackScoreDeficit();
+        if(this.opts.mode==="bounty")this.bountyPoints=msg.scores?.[this.selfId]??this.bountyPoints;
         if(this.opts.mode==="ctf")this.ctfCaptures=msg.scores[this.selfId]??this.ctfCaptures;
         if(reactorObjective(this.map)){
           if(msg.orbitalCharge!==undefined)this.orbitalCharge=msg.orbitalCharge;
@@ -16555,7 +16556,7 @@ export class FPSEngine {
         ?(this.bountyState.targetId===this.selfId?this.opts.playerName:this.combatants.get(this.bountyState.targetId)?.name):undefined,
       bountyValue:this.opts.mode==="bounty"?bountyValue(this.bountyState,now):undefined,
       bountyIsSelf:this.opts.mode==="bounty"&&this.bountyState.targetId===this.selfId,
-      bountyScore:this.opts.mode==="bounty"?(this.opts.online?undefined:this.bountyPoints):undefined,
+      bountyScore:this.opts.mode==="bounty"?this.bountyPoints:undefined,
       gungameLauncherReport:(()=>{
         const watch=this.launcherShotWatch;
         if(this.opts.mode!=="gungame"||!watch)return undefined;

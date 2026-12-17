@@ -13,7 +13,7 @@ import {
   MATCH_MODES, RARITY_COLORS, weaponById, WEAPONS,
 } from "@/lib/game-data";
 import {
-  MAP_LIST, getMap, recommendedTeamSize, teamSizesForMap, roomCapacity, mapAllowedForMode, resolveRoomSelection,
+  MAP_LIST, getMap, recommendedTeamSize, teamSizesForMap, roomCapacity, mapAllowedForMode, resolveRoomSelection, isFreeForAllMode,
   KC_TAG_LIFETIME_OPTIONS_MS, KC_TAG_LIFETIME_INFINITE_MS,
   type MapId, type GameMode, type TeamSize, type RoomSummary, type CreateRoomConfig,
   type S2C, type C2S, type BotDifficulty,
@@ -610,7 +610,7 @@ export function Play() {
                                     team size here is what this arena can hold.
                                     This chip is the only player-count label the
                                     grid carries — no suggested-size duplicates. */}
-                                {roomConfig.mode !== "survival" && <span className="rounded px-1.5 py-0.5 font-semibold text-amber-200 bg-amber-400/15">{roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)!*2} players` : `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)}v${teamSizesForMap(m.id,roomConfig.mode).at(-1)}`}</span>}
+                                {roomConfig.mode !== "survival" && <span className="rounded px-1.5 py-0.5 font-semibold text-amber-200 bg-amber-400/15">{isFreeForAllMode(roomConfig.mode) ? `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)!*2} players` : `Up to ${teamSizesForMap(m.id,roomConfig.mode).at(-1)}v${teamSizesForMap(m.id,roomConfig.mode).at(-1)}`}</span>}
                               </div>
                             </div>
                           </div>
@@ -623,9 +623,9 @@ export function Play() {
                 {/* Team size */}
                 <Section
                   icon={<Users className="w-4 h-4 text-rose-400" />}
-                  title={roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? "Player Slots" : roomConfig.mode === "survival" ? "Squad Size" : "Team Size"}
+                  title={isFreeForAllMode(roomConfig.mode) ? "Player Slots" : roomConfig.mode === "survival" ? "Squad Size" : "Team Size"}
                   hint={
-                    roomConfig.mode === "ffa" || roomConfig.mode === "gungame"
+                    isFreeForAllMode(roomConfig.mode)
                       ? "Total combatants in the match (no teams)"
                       : roomConfig.mode === "survival"
                       ? "" //Play solo or as a duo; duo waves spawn 1.75× as many enemies
@@ -646,7 +646,7 @@ export function Play() {
                       {teamSizesForMap(roomConfig.mapId,roomConfig.mode).map((ts) => {
                         const selected = roomConfig.teamSize === ts;
                         const total = ts * 2;
-                        const label = roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `${total} players` : `${ts}v${ts}`;
+                        const label = isFreeForAllMode(roomConfig.mode) ? `${total} players` : `${ts}v${ts}`;
                         return (
                           <button
                             key={ts}
@@ -659,7 +659,7 @@ export function Play() {
                           >
                             <div className={`text-2xl font-black ${selected ? "text-rose-200" : "text-white"}`}>{label}</div>
                             <div className="text-[10px] uppercase tracking-wider text-white/40 mt-1">
-                              {ts === recommendedTeamSize(roomConfig.mapId,roomConfig.mode) ? "Recommended" : roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? "Free-for-all" : `${total} total slots`}
+                              {ts === recommendedTeamSize(roomConfig.mapId,roomConfig.mode) ? "Recommended" : isFreeForAllMode(roomConfig.mode) ? "Free-for-all" : `${total} total slots`}
                             </div>
                           </button>
                         );
@@ -740,8 +740,8 @@ export function Play() {
                     {roomConfig.mode === "killconfirmed" && <SummaryRow label="Tag Lifetime" value={roomConfig.tagLifetimeMs === KC_TAG_LIFETIME_INFINITE_MS ? "Infinite" : `${roomConfig.tagLifetimeMs / 1000}s`} />}
                     {roomConfig.mode === "killconfirmed" && <SummaryRow label="Denial Scoring" value={roomConfig.denialScoreEnabled ? "+1 Point" : "Off"} />}
                     <SummaryRow
-                      label={roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? "Slots" : roomConfig.mode === "survival" ? "Squad" : "Teams"}
-                      value={roomConfig.mode === "survival" ? `${roomConfig.survivalPlayers} player${roomConfig.survivalPlayers === 2 ? "s" : ""}` : roomConfig.mode === "ffa" || roomConfig.mode === "gungame" ? `${cap} players` : `${roomConfig.teamSize}v${roomConfig.teamSize}`}
+                      label={isFreeForAllMode(roomConfig.mode) ? "Slots" : roomConfig.mode === "survival" ? "Squad" : "Teams"}
+                      value={roomConfig.mode === "survival" ? `${roomConfig.survivalPlayers} player${roomConfig.survivalPlayers === 2 ? "s" : ""}` : isFreeForAllMode(roomConfig.mode) ? `${cap} players` : `${roomConfig.teamSize}v${roomConfig.teamSize}`}
                     />
                     {roomConfig.mode === "survival" && <SummaryRow label="Survival Tier" value={SURVIVAL_TIER_INFO[roomConfig.survivalTier].label} accent={SURVIVAL_TIER_INFO[roomConfig.survivalTier].color} />}
                     <SummaryRow label="Map" value={contentLabel("map", roomConfig.mapId)} accent={MAP_LIST.find((m) => m.id === roomConfig.mapId)?.accentColor} />

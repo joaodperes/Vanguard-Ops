@@ -178,10 +178,28 @@ describe("Most Wanted registration", () => {
     const hud = readFileSync(new URL("../src/components/game/Hud.tsx", import.meta.url), "utf8");
     expect(hud).toContain('data-testid="bounty-banner"');
     expect(hud).toContain("{hud.bountyIsSelf ? \"You\" : hud.bountyTargetName}");
-    expect(hud).toContain("Break line of sight to survive");
-    // The old copy put that instruction in the NAME slot, which read as
-    // "break line of sight = 3 points".
-    expect(hud).not.toContain("hud.bountyIsSelf ? \"Break line of sight\"");
+    // No instructional copy in the banner at all.
+    expect(hud).not.toContain("Break line of sight");
+  });
+
+  test("the HUD scores in bounty points, not kills", () => {
+    const hud = readFileSync(new URL("../src/components/game/Hud.tsx", import.meta.url), "utf8");
+    expect(hud).toContain('{Math.round(hud.bountyScore ?? 0)}');
+    expect(hud).toContain('mode === "bounty" ? (');
+    // The old readout showed the kill counter under a PTS-shaped header.
+    expect(hud).not.toMatch(/mode === "bounty"[\s\S]{0,600}?\{hud\.kills\}/);
+  });
+
+  test("nobody is friendly on the radar in a free-for-all", () => {
+    const radar = readFileSync(new URL("../src/lib/radar.ts", import.meta.url), "utf8");
+    expect(radar).toContain("if (isFreeForAllMode(mode as GameMode)) return false;");
+    expect(radar).not.toContain('mode !== "ffa" && mode !== "gungame" && observerTeam');
+  });
+
+  test("the room is described as player slots, never team sizes", () => {
+    const play = readFileSync(new URL("../src/components/screens/Play.tsx", import.meta.url), "utf8");
+    expect(play).not.toContain('roomConfig.mode === "ffa" || roomConfig.mode === "gungame"');
+    expect(play).toContain("isFreeForAllMode(roomConfig.mode)");
   });
 
   test("the engine hangs a body marker over the marked operative", () => {

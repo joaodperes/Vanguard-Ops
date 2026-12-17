@@ -462,7 +462,21 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                 <span className={`font-bold tabular-nums ${isTouch ? "text-xs" : "text-sm"} ${clockEnding ? "text-rose-300" : "text-white"}`}>{mode === "searchdestroy" ? <><span className="mr-1 text-white/45 text-[9px]">{searchDestroyClockLabel}</span>{searchDestroyClockText}</> : clockText}</span>
                 {hud.ctfOvertime && <span className="text-amber-300 text-[9px] font-black">OT</span>}
               </div>
-              {mode === "ffa" ? (
+              {mode === "bounty" ? (
+                <>
+                  {/* Most Wanted scores in bounty points, NOT kills: the number
+                      the player watches has to be the number that wins. */}
+                  <div className={`bg-black/65 backdrop-blur rounded-lg border border-rose-400/30 flex items-center ${isTouch ? "gap-1 px-2 py-1" : "gap-1.5 px-3 py-1.5"}`}>
+                    <span className="text-rose-200/80 text-[10px] font-bold">PTS</span>
+                    <span className={`text-white font-black tabular-nums ${isTouch ? "text-xs" : "text-sm"}`}>{Math.round(hud.bountyScore ?? 0)}</span>
+                    {hud.scoreLimit !== undefined && hud.scoreLimit > 0 && <span className="text-rose-300/70 text-[10px]">/{hud.scoreLimit}</span>}
+                  </div>
+                  <div className={`bg-black/65 backdrop-blur rounded-lg border border-white/10 flex items-center ${isTouch ? "gap-1 px-2 py-1" : "gap-1.5 px-3 py-1.5"}`}>
+                    <Trophy className="w-3 h-3 text-amber-300" />
+                    <span className={`text-amber-200 font-black tabular-nums ${isTouch ? "text-xs" : "text-sm"}`}>#{ranking.rank}<span className="text-white/40 font-normal">/{ranking.players}</span></span>
+                  </div>
+                </>
+              ) : mode === "ffa" ? (
                 <>
                   <div className={`bg-black/65 backdrop-blur rounded-lg border border-white/10 flex items-center ${isTouch ? "gap-1 px-2 py-1" : "gap-1.5 px-3 py-1.5"}`}>
                     <span className="text-white/60 text-[10px] font-bold">K</span>
@@ -732,11 +746,6 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
               +{Math.round(hud.bountyValue ?? 0)} PTS
             </span>
           </span>
-          {hud.bountyIsSelf && (
-            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-rose-200/70">
-              Break line of sight to survive
-            </span>
-          )}
           {!hud.bountyIsSelf && hud.bountyScore !== undefined && (
             <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-white/40">
               Your bounty: {hud.bountyScore} pts
