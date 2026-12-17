@@ -152,5 +152,24 @@
     ],
     "teamBased": true,
     "accentColor": "#22c55e"
+  },
+  "bounty": {
+    "id": "bounty",
+    "label": "Most Wanted",
+    "description": "Team elimination with a public mark. One operative is the Most Wanted: their bounty grows the longer they stay alive, and dropping them pays it to your team.",
+    "icon": "Crosshair",
+    "defaultScoreLimit": 40,
+    "scoreOptions": [
+      25,
+      40,
+      60
+    ],
+    "defaultTimeLimit": 8,
+    "timeOptions": [
+      8,
+      10
+    ],
+    "teamBased": true,
+    "accentColor": "#f43f5e"
   }
 }

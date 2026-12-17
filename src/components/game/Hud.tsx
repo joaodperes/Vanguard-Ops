@@ -709,6 +709,31 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
       </div>
       )}
 
+      {/* Most Wanted: the mark is public information, so it lives on the HUD
+          rather than in the scoreboard. Carrying it is a warning, not a badge. */}
+      {mode === "bounty" && (hud.bountyTargetName || hud.bountyIsSelf) && (
+        <div
+          className={`absolute left-1/2 top-[16%] z-30 -translate-x-1/2 rounded-lg border px-4 py-1.5 text-center shadow-xl ${
+            hud.bountyIsSelf ? "border-rose-400/70 bg-rose-950/85" : "border-amber-300/50 bg-black/80"
+          }`}
+          data-testid="bounty-banner"
+          role="status"
+          aria-live="polite"
+        >
+          <span className={`block text-[9px] font-black uppercase tracking-[0.25em] ${hud.bountyIsSelf ? "text-rose-200" : "text-amber-300/80"}`}>
+            {hud.bountyIsSelf ? "You are the Most Wanted" : "Most Wanted"}
+          </span>
+          <span className="flex items-baseline justify-center gap-2">
+            <span className={`text-sm font-bold tracking-wide ${hud.bountyIsSelf ? "text-white" : "text-white/90"}`}>
+              {hud.bountyIsSelf ? "Break line of sight" : hud.bountyTargetName}
+            </span>
+            <span className={`tabular-nums text-sm font-black ${hud.bountyIsSelf ? "text-rose-300" : "text-amber-300"}`}>
+              {Math.round(hud.bountyValue ?? 0)} pts
+            </span>
+          </span>
+        </div>
+      )}
+
       {mode==="frontier"&&hud.weaponPickupPrompt&&<div className="absolute bottom-[22%] left-1/2 z-30 -translate-x-1/2 rounded-lg border border-cyan-300/50 bg-black/80 px-4 py-2 text-center text-xs font-black tracking-wider text-cyan-100 shadow-xl" role="status" aria-live="polite">{hud.weaponPickupPrompt}</div>}
 
       {/* bottom right: ammo + weapon + slot indicator (desktop only — mobile
@@ -1033,13 +1058,13 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
           (Red / Blue) so friendlies and enemies are visually grouped. In all
           other modes (ffa / gungame / survival) it remains a single flat table. */}
       {(showScoreboard||hud.controllerScoreboard) && hud.alive !== undefined && (hud.pointerLocked || !!hud.matchEnding) && (
-        (mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier") ? (
+        (mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier" || mode === "bounty") ? (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] max-w-[94vw]">
             <div className="bg-black/80 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden">
               {/* header bar */}
               <div className="px-4 py-2.5 bg-white/5 border-b border-white/10 flex items-center gap-2">
                 <Users className="w-4 h-4 text-white/70" />
-                <span className="text-white font-bold tracking-wider uppercase text-sm">{mode === "ctf" ? "Capture the Flag · Captures" : mode === "killconfirmed" ? "Kill Confirmed · Points" : mode === "searchdestroy" ? "Search & Destroy · Eliminations" : mode === "hardpoint" ? "Hardpoint · Objective Time" : mode === "frontier" ? "Frontier · Eliminations" : "Team Deathmatch · Kills"}</span>
+                <span className="text-white font-bold tracking-wider uppercase text-sm">{mode === "ctf" ? "Capture the Flag · Captures" : mode === "killconfirmed" ? "Kill Confirmed · Points" : mode === "searchdestroy" ? "Search & Destroy · Eliminations" : mode === "hardpoint" ? "Hardpoint · Objective Time" : mode === "bounty" ? "Most Wanted · Bounty" : mode === "frontier" ? "Frontier · Eliminations" : "Team Deathmatch · Kills"}</span>
                 <span className="ml-auto text-white/40 text-xs">Hold TAB</span>
               </div>
               <div className="px-4 py-2 border-b border-white/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/65">

@@ -21,6 +21,7 @@ import { clusterShots, clusterDamage, clusterLifetime, CLUSTER_ID, CLUSTER_MAX_D
 import { RIOT_SHIELD_ID, RIOT_SHIELD_HP, RIOT_SHIELD_RECHARGE_MS, rayRiotShield, damageRiotShield, shieldBlocksFire, hitRiotShield, tickRiotShield, accelerateRiotShield, riotBashProfile, RIOT_BASH_KNOCKBACK } from "./riot-shield";
 import { usesWonderCharges } from "./game-data";
 import { resolveMatchLoadout } from "./match-loadout";
+import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";
 import { cosmeticShopOwnership } from "./cosmetics";
 import { parseWeaponSetups } from "./weapon-setups";
 import { wonderModuleEffects, validWonderModule, validWonderFinish, validWonderKillEffect } from "./wonder-expansion";
@@ -237,6 +238,8 @@ interface Room {
   damageContributions: Map<string, Map<string, Contribution>>; // victimId -> allies recently damaging victim
   scores: Map<string, number>;         // playerId -> kills
   teamScores: { red: number; blue: number };
+  /** Most Wanted: the marked operative and when the mark started. */
+  bounty?: BountyState;
   flags: CtfFlags;
   overtime: boolean;
   orbitalCharge:number;
@@ -906,6 +909,7 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
   room.elapsedSeconds = 0;
   // Reset scores/teamScores in case the lobby had any stale state.
   room.teamScores = { red: 0, blue: 0 };
+  room.bounty = room.mode === "bounty" ? createBountyState() : undefined;
   room.flags = createCtfFlags(room.map);
   room.overtime = false;
   room.orbitalCharge=0;room.orbitalHolders.clear();
@@ -1053,7 +1057,7 @@ function snapshot(room: Room): S2C {
     for (const [id, ms] of room.hardpointPlayerObjectiveMs) scores[id] = Math.floor(ms / 1000);
   }
   const base: S2C = {
-    t: "snapshot", serverNow:Date.now(), players, scores, teamScores: room.teamScores,
+    t: "snapshot", serverNow:Date.now(), players, scores, teamScores: room.teamScores, bounty: room.mode === "bounty" && room.bounty ? { ...room.bounty, value: bountyValue(room.bounty, Date.now()) } : undefined,
     timeLeft: Math.max(0, Math.ceil(room.timeLeft)),
     elapsedSeconds: Math.floor(room.elapsedSeconds ?? 0),
     clusterVolleys: [...room.clusterVolleys.values()].map(({done,dealt,...v})=>v),
@@ -2396,7 +2400,17 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
       }
       attacker.kills += 1;
       // Kill Confirmed awards score only when the dropped tag is collected.
-      if (room.mode !== "killconfirmed" && room.mode !== "ctf") room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + 1);
+      if (room.mode === "bounty") {
+        // Most Wanted pays the marked player's current value, and one point for
+        // everybody else. The mark is re-placed from the scoreboard afterwards.
+        const bountyNow = Date.now();
+        const award = bountyAward(room.bounty ?? createBountyState(), victim.id, bountyNow);
+        room.bounty = award.state;
+        room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + award.points);
+        room.teamScores[attacker.team as "red" | "blue"] += award.points;
+      } else if (room.mode !== "killconfirmed" && room.mode !== "ctf") {
+        room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + 1);
+      }
       if (room.mode === "tdm" || room.mode === "frontier") {
         room.teamScores[attacker.team as "red" | "blue"] += 1;
       }
@@ -3148,6 +3162,21 @@ function tickRoom(room:Room){
 }
 function tickRoomSimulation(room: Room) {
   if (room.ended) return;
+  // Most Wanted: keep the mark on somebody who is actually alive and in the
+  // match. A disconnected or dead target would otherwise leave the mode with
+  // nothing to hunt until the next kill.
+  if (room.mode === "bounty") {
+    const now = Date.now();
+    const candidates: { id: string; score: number; alive: boolean }[] = [];
+    for (const p of room.players.values()) {
+      candidates.push({ id: p.id, score: room.scores.get(p.id) ?? 0, alive: !!p.alive });
+    }
+    for (const b of room.bots.values()) {
+      if (!room.bots.get(b.id)) continue;
+      candidates.push({ id: b.id, score: room.scores.get(b.id) ?? 0, alive: !!b.alive });
+    }
+    room.bounty = bountyReconcile(room.bounty ?? createBountyState(), candidates, now);
+  }
   room.routeBudget??=new BotRouteBudget();
   room.routeBudget.beginTick(denseBotMap(room)?1:2);
   if(room.mode==="survival"){

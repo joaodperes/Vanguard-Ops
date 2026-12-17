@@ -165,6 +165,7 @@ import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPE
   forestLadderOffset, forestTreeHatch, type ForestGiant,
   FOREST_LADDER_Z_HALF, forestLogCoverId, forestTreeCanopyCenters } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
+import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
 import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import {
@@ -342,6 +343,12 @@ export interface HudState {
    *  prove the server accepted the shot. `rejected` means no shotFx echoed back
    *  in time: the server dropped the shot, so no splash was ever resolved. */
   gungameLauncherReport?: GungameLauncherReport;
+  /** Most Wanted: the marked operative and what dropping them is worth. */
+  bountyTargetId?: string;
+  bountyTargetName?: string;
+  bountyValue?: number;
+  /** The local player is the mark. */
+  bountyIsSelf?: boolean;
   specialActionLabel?: string;
   specialMode?: boolean;
   specialAmmo?: number;
@@ -1353,6 +1360,8 @@ export class FPSEngine {
   private assists = 0;
   private offlineAssistDamage = new Map<string, {damage:number; at:number}>();
   private teamScores = { red: 0, blue: 0 };
+  /** Most Wanted: the offline mirror of the server's mark. */
+  private bountyState: BountyState = createBountyState();
   // Kill Confirmed collectibles and per-player objectives (separate from kills).
   private kcTags = new Map<string, { tag: KillConfirmedTag; mesh: THREE.Group }>();
   private kcNextTagId = 0;
@@ -2753,6 +2762,7 @@ export class FPSEngine {
     if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")attacker.score=attacker.kills;
     if(this.opts.mode==="killconfirmed")this.dropLocalKillConfirmedTag(victim.id,victim.team,victim.pos);
     if(this.opts.mode==="tdm")this.teamScores[attacker.team as "red"|"blue"]+=1;
+    if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.team as "red"|"blue",victim.id);
     const entry:KillFeedEntry={killer:attacker.name,victim:victim.name,weapon:weaponId,
       headshot:false,killerTeam:attacker.team,victimTeam:victim.team};
     this.killFeed.unshift(entry);if(this.killFeed.length>6)this.killFeed.pop();
@@ -7198,6 +7208,7 @@ export class FPSEngine {
             owner.kills += 1;
             if (this.opts.mode !== "ctf" && this.opts.mode !== "killconfirmed") owner.score = owner.kills;
             if (this.opts.mode === "tdm") this.teamScores[owner.team as "red" | "blue"] += 1;
+            if (this.opts.mode === "bounty") this.awardLocalBounty(owner.team as "red" | "blue", this.selfId);
             if (this.opts.mode === "gungame") {
               if (this.advanceCombatantGungameTier(owner)) this.finalizeMatchLocal();
             } else this.checkWin();
@@ -9002,6 +9013,8 @@ export class FPSEngine {
           }
         }
         this.teamScores = msg.teamScores;
+        // Most Wanted mark arrives with every snapshot; the banner reads it.
+        if (msg.bounty) this.bountyState = { targetId: msg.bounty.targetId, sinceAt: msg.bounty.sinceAt };
         // The server now owns objective scoring in Hardpoint: its snapshot
         // `scores` carry time-on-point seconds for everyone, so mirror them onto
         // the local combatants and keep the standings honest.
@@ -12201,6 +12214,19 @@ export class FPSEngine {
     if (miss < 2.6) this.sound.playBulletWhiz(miss);
   }
 
+  /** Offline Most Wanted: bank the kill and keep the mark on a live operative. */
+  private awardLocalBounty(team: "red" | "blue", victimId: string) {
+    const now = Date.now();
+    const award = bountyAward(this.bountyState, victimId, now);
+    this.bountyState = award.state;
+    this.teamScores[team] += award.points;
+    const candidates: { id: string; score: number; alive: boolean }[] = [
+      { id: this.selfId, score: this.kills, alive: this.alive },
+    ];
+    for (const c of this.combatants.values()) candidates.push({ id: c.id, score: c.kills, alive: c.alive });
+    this.bountyState = bountyReconcile(this.bountyState, candidates, now);
+  }
+
   private applyDamageLocal(victim: Combatant, damage: number, head: boolean, sourceWeaponId = this.weaponId, directLethal=false) {
     if (!victim.alive || (victim.spawnProtectedUntil ?? 0) > Date.now()) return;
     // Remember the player's meaningful non-lethal contributions so a
@@ -12264,6 +12290,7 @@ export class FPSEngine {
       this.releaseOrbitalBotWeapon(victim);
       if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(victim.id, [...victim.pos] as Vec3);
       if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf") victim.score = victim.kills;
+      if (this.opts.mode === "bounty") this.awardLocalBounty(this.opts.team as "red" | "blue", victim.id);
       this.kills += 1;
       this.headshots += head ? 1 : 0;
       if(this.opts.mode==="survival"){
@@ -13565,6 +13592,7 @@ export class FPSEngine {
       if (this.preMatchCountdown <= 0) {
         this.preMatchCountdown = 0;
         this.matchStartedAt = performance.now();
+        this.bountyState = createBountyState();
         if (!this.opts.online) {
           this.selfSpawnProtectedUntil = Date.now() + 2500;
           for (const c of this.combatants.values()) if (c.alive && this.opts.mode !== "survival") c.spawnProtectedUntil = Date.now() + 2500;
@@ -16452,6 +16480,11 @@ export class FPSEngine {
       specialActionId:this.currentSpecialActionAttachment()??undefined,
       specialAttachmentName:this.specialAttachmentNames().join(" · ")||undefined,
       gungameAttachmentNames:this.opts.mode==="gungame"?this.gungameAttachmentNamesFor(this.weaponId):undefined,
+      bountyTargetId:this.opts.mode==="bounty"?this.bountyState.targetId??undefined:undefined,
+      bountyTargetName:this.opts.mode==="bounty"&&this.bountyState.targetId
+        ?(this.bountyState.targetId===this.selfId?this.opts.playerName:this.combatants.get(this.bountyState.targetId)?.name):undefined,
+      bountyValue:this.opts.mode==="bounty"?bountyValue(this.bountyState,now):undefined,
+      bountyIsSelf:this.opts.mode==="bounty"&&this.bountyState.targetId===this.selfId,
       gungameLauncherReport:(()=>{
         const watch=this.launcherShotWatch;
         if(this.opts.mode!=="gungame"||!watch)return undefined;
