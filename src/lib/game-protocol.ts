@@ -1410,19 +1410,18 @@ export function canonicalMapId(id: MapId | string): MapId {
 }
 /** The rotation players choose from: one entry per arena. */
 export const MAP_LIST: MapDef[] = Object.values(MAPS)
-  .filter(map => !(map.id in MAP_EDITION_ALIASES));
+  .filter(map => !(map.id in MAP_EDITION_ALIASES) && map.id !== "dustwater");
 export const CTF_MAP_IDS: readonly MapId[] = MAP_LIST.filter(m=>supportsMapMode(m,"ctf")).map(m=>m.id).sort((a,b)=>{
   const priority=["forest_warfare","orbital_nexus","floodgate","compound","skybridge","whiteout_depot"];
   const rank=(id:string)=>{const i=priority.indexOf(id);return i<0?priority.length:i;};
   return rank(a)-rank(b);
 });
-const SEARCH_DESTROY_MAPS = new Set<string>(["dustwater", "compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold", "forest_warfare"]);
-const HARDPOINT_MAPS = new Set<string>(["dustwater", "whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
-const FRONTIER_MAPS = new Set<string>(["dustwater", "whiteout_depot", "emberhold", "compound", "shipyard", "skybridge"]);
+const SEARCH_DESTROY_MAPS = new Set<string>(["compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold", "forest_warfare"]);
+const HARDPOINT_MAPS = new Set<string>(["whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
 
 export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean => {
   const map = MAPS[id];
-  if (!map) return false;
+  if (!map || id === "dustwater" || mode === "frontier") return false;
   if (mode === "searchdestroy") {
     if (!SEARCH_DESTROY_MAPS.has(id)) return false;
     const pools = map.modeSpawns?.searchdestroy ?? map.spawns;
@@ -1433,11 +1432,6 @@ export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean =
     const pools = map.modeSpawns?.hardpoint ?? map.spawns;
     return pools.red.length >= 3 && pools.blue.length >= 3;
   }
-  if (mode === "frontier") {
-    if (!FRONTIER_MAPS.has(id)) return false;
-    const pools = map.modeSpawns?.frontier ?? map.spawns;
-    return pools.red.length >= 3 && pools.blue.length >= 3;
-  }
   return supportsMapMode(map,mode);
 };
 
@@ -1445,7 +1439,7 @@ export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean =
  * for the selected map must not send the old map's team size to the server. */
 export function resolveRoomSelection(mode: GameMode, mapId: MapId, teamSize: TeamSize): { mapId: MapId; teamSize: TeamSize } {
   const effectiveMapId: MapId = mapAllowedForMode(mode, mapId)
-    ? mapId : mode === "ctf" ? "forest_warfare" : mode === "hardpoint" ? "whiteout_depot" : mode === "searchdestroy" || mode === "frontier" ? "dustwater" : "compound";
+    ? mapId : mode === "ctf" ? "forest_warfare" : mode === "hardpoint" ? "whiteout_depot" : "compound";
   return {
     mapId: effectiveMapId,
     // Direct/invalid room selections reset to the effective map recommendation.
@@ -1461,7 +1455,7 @@ export function mapForMode(map:MapDef,mode?:GameMode):MapDef {
 }
 
 export function getMap(id: MapId | string | undefined, mode?: GameMode): MapDef {
-  const map = id && id in MAPS ? MAPS[id as MapId] : MAPS.compound;
+  const map = id && id in MAPS && id !== "dustwater" ? MAPS[id as MapId] : MAPS.compound;
   return mapForMode(map,mode);
 }
 

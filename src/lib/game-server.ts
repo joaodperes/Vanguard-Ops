@@ -755,7 +755,7 @@ function createLobbyRoom(
   const id = genId("match");
   const mode = cfg.mode;
   if(mode==="frontier")loadout=frontierSafeLoadout(loadout);
-  const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":mode==="searchdestroy"||mode==="hardpoint"||mode==="frontier"?"dustwater":"compound",mode));
+  const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":"compound",mode));
   const teamSize = cfg.teamSize;
   const capacity = roomCapacity(mode, teamSize, cfg.survivalPlayers === 2 ? 2 : 1);
   const config = DEFAULT_CONFIG(mode, mode === "survival" ? 0 : Math.max(0, capacity - 1));
@@ -6199,6 +6199,10 @@ async function handle(socket: any, msg: C2S) {
       const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const cfg = msg.config;
+      if(cfg.mode==="frontier"||cfg.mapId==="dustwater"){
+        socket.emit("message",{t:"roomError",message:"Frontier mode and Dustwater are temporarily disabled."} as S2C);
+        break;
+      }
       if(cfg.operationId!==undefined&&!operationConfigValid(cfg)){
         socket.emit("message",{t:"roomError",message:"Invalid Operations mission or map selection."} as S2C);break;
       }

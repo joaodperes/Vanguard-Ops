@@ -14,19 +14,18 @@ import { WEAPONS, ATTACHMENTS, ELITE_QUESTS, DAILY_CHALLENGE_POOL, WEEKLY_CHALLE
 import weaponsJson from "../src/data/catalogs/weapons.json";
 
 describe("content expansion invariants", () => {
-  test("expanded S&D, Hardpoint, Frontier, CTF, and Dustwater/Emberhold mode coverage", () => {
+  test("active S&D and Hardpoint coverage excludes temporarily disabled content", () => {
     const allMaps = Object.values(MAPS);
     const sdMaps = allMaps.filter((m) => mapAllowedForMode("searchdestroy", m.id)).map((m) => m.id);
     const hpMaps = allMaps.filter((m) => mapAllowedForMode("hardpoint", m.id)).map((m) => m.id);
-    const frMaps = allMaps.filter((m) => mapAllowedForMode("frontier", m.id)).map((m) => m.id);
 
-    expect(sdMaps.length).toBeGreaterThanOrEqual(7);
-    expect(hpMaps.length).toBeGreaterThanOrEqual(7);
-    expect(frMaps.length).toBeGreaterThanOrEqual(6);
+    expect(sdMaps.length).toBeGreaterThanOrEqual(6);
+    expect(hpMaps.length).toBeGreaterThanOrEqual(6);
+    expect(allMaps.filter((m) => mapAllowedForMode("frontier", m.id))).toHaveLength(0);
     expect(Object.keys(CTF_LAYOUTS)).toContain("orbital_nexus");
     expect(Object.keys(CTF_LAYOUTS)).toContain("floodgate");
-    expect(mapAllowedForMode("tdm", "dustwater")).toBe(true);
-    expect(mapAllowedForMode("hardpoint", "dustwater")).toBe(true);
+    expect(mapAllowedForMode("tdm", "dustwater")).toBe(false);
+    expect(mapAllowedForMode("hardpoint", "dustwater")).toBe(false);
     expect(mapAllowedForMode("tdm", "emberhold")).toBe(true);
     expect(mapAllowedForMode("searchdestroy", "emberhold")).toBe(true);
     expect(mapAllowedForMode("hardpoint", "emberhold")).toBe(true);
@@ -116,7 +115,7 @@ describe("content expansion invariants", () => {
     }
 
     expect(ELITE_QUESTS.length).toBeGreaterThanOrEqual(14);
-    for (const mapId of ["compound", "shipyard", "dustwater", "terminal"] as const) {
+    for (const mapId of ["compound", "shipyard", "forest_warfare", "terminal"] as const) {
       expect(DAILY_CHALLENGE_POOL.some((c) => c.mapId === mapId)).toBe(true);
       expect(WEEKLY_CHALLENGE_POOL.some((c) => c.mapId === mapId)).toBe(true);
     }

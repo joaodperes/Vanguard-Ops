@@ -101,11 +101,11 @@ describe("Map accessibility and art-direction regressions",()=>{
     const stairs=boxes.filter(c=>c.kind==="stair");
     const skirts=boxes.filter(c=>c.kind==="cover"&&c.material==="reinforced");
     expect(stairs.length).toBe(Math.ceil((tilted!.h??3)/.42));
-    expect(skirts.length).toBe(stairs.length*2);
+    expect(skirts.length).toBe(stairs.length*2+1);
     const ramp=[...stairs].sort((a,b)=>a.pos[0]-b.pos[0]);
     for(let i=1;i<ramp.length;i++)
       expect(ramp[i-1].pos[0]+ramp[i-1].size[0]+ramp[i].size[0]-ramp[i].pos[0]).toBeGreaterThanOrEqual(.03);
-    expect(skirts.every(c=>c.size[2]===.12)).toBe(true);
+    expect(skirts.filter(c=>c.size[2]===.12)).toHaveLength(stairs.length*2);
     expect(boxes.every(c=>c.material==="reinforced")).toBe(true);
   });
 
@@ -167,8 +167,8 @@ describe("Map accessibility and art-direction regressions",()=>{
   });
 
   test("Forest Warfare has more floating-tree hubs and separated, connected decking",()=>{
-    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(8);
-    expect(FOREST_PATHWAY_LIP).toBeGreaterThanOrEqual(.06);
+    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(12);
+    expect(FOREST_PATHWAY_LIP).toBeLessThanOrEqual(.02);
     for(const hub of FOREST_CANOPY_TREES){
       const touching=FOREST_CANOPY_BRIDGES.filter(b=>
         Math.abs(b.pos[0]-hub.x)<b.size[0]+hub.deckRadius&&
