@@ -1,6 +1,34 @@
 import { MOVEMENT } from "./movement-rules";
 import type { Vec3 } from "./game-protocol";
 
+/** Shared vertical-route guard: while a bot rides a ladder upward, the route
+ *  it is riding to (the landing) wins over any fresh probe. A mid-climb probe
+ *  cannot leave the column — no lattice edges exist in the air — so it returns
+ *  null (or a hijack like a distant stair tread), and either result would drop
+ *  the landing and strand the bot mid-ascent. */
+export function botKeepClimbRoute(
+  fresh: Vec3 | null,
+  previous: Vec3 | null | undefined,
+  climbing: boolean | undefined,
+  feetY: number,
+): Vec3 | null {
+  if (climbing && previous && previous[1] > feetY + 0.4) return previous;
+  return fresh;
+}
+
+/** True while a bot is riding a ladder with real vertical intent: horizontal
+ *  input is ignored the way a player's climb input is, so the route's sideways
+ *  pull cannot walk the bot off the rungs mid-ascent. The 0.6 band leaves the
+ *  top-out shuffle free once the bot is within a step of the landing, which is
+ *  exactly when it must walk sideways onto the deck. */
+export function botRidingLadder(
+  climbing: boolean | undefined,
+  route: Vec3 | null | undefined,
+  feetY: number,
+): boolean {
+  return !!climbing && !!route && Math.abs(route[1] - feetY) > 0.6;
+}
+
 /** Inputs to the shared bot pursuit-speed calculation (world units/second). */
 export interface BotPursuitSpeedInput {
   moveSpeed: number;

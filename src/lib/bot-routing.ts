@@ -278,12 +278,25 @@ export function botLadderPortals(
       if (Math.abs(ground - feet) <= 2.5 && footClear) {
         const climbCost = Math.abs(feet - ground) + footDistance;
         if (!atFoot) out.push({ point: [foot[0], ground, foot[2]], climb: false, cost: climbCost });
-        // Standing at the foot (or close enough to grab): the landing above and
-        // the floor below become reachable in one climb.
-        if (atFoot && column.crest > feet + 0.5) {
+        // The landing above is offered from anywhere the bot can walk to the
+        // foot, not only when it already stands on the column. The router
+        // returns its FIRST hop, so gating the landing on atFoot handed back
+        // the foot (Y=ground) as the waypoint and the climb motor never saw a
+        // vertical goal — bots held the bottom rung forever instead of
+        // climbing. Cost keeps the walk to the foot so flat routes never
+        // prefer a climb.
+        if (column.crest > feet + 0.5) {
           const landing = botLadderLanding(cover, column.x, column.z, column.bottom + 0.2);
-          if (landing) out.push({ point: landing, climb: true, cost: Math.abs(landing[1] - feet) * 1.35 });
+          // The route asks half a metre ABOVE the deck: the climb motor stops
+          // pulling 0.4 below its goal, so a landing at deck height strands the
+          // bot under the hatch. Overshooting keeps +1 intent alive until the
+          // motor caps at the crest — the walkable deck height — where the
+          // horizontal top-out shuffle takes over.
+          if (landing) out.push({ point: [landing[0], landing[1] + 0.5, landing[2]], climb: true,
+            cost: climbCost + Math.abs(landing[1] - feet) * 1.35 });
         }
+        // Descending still requires standing on the column: a bot two steps
+        // away must walk onto the rungs first, never drop mid-air.
         if (atFoot && feet > ground + 0.5 && column.crest > ground + 0.5) {
           out.push({ point: [foot[0], ground, foot[2]], climb: true, cost: (feet - ground) * 1.35 });
         }

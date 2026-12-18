@@ -4,7 +4,7 @@ import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from
 import { canRequestRespawn, resolveRespawnPromptState, resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { accumulateDamageContribution, isAssistContributionEligible } from "./combat-assists";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
-import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent } from "./bot-movement-rules";
+import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent, botKeepClimbRoute, botRidingLadder } from "./bot-movement-rules";
 import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
 import { frontierLoadoutForPreset } from "./frontier-loadouts";
 import { FRONTIER_LOADOUTS } from "./frontier-loadouts";
@@ -15555,12 +15555,13 @@ export class FPSEngine {
           (Math.abs(tgt.pos[1] - c.pos[1]) > 1.3 || this.opts.mapId==="bunker" ||
           this.botMoveBlocked(c.pos,[c.pos[0]+mvx*6,c.pos[1],c.pos[2]+mvz*6],c.pos[1]) ||
           floodgateRouteNeedsDetour(c.pos,tgt.pos,floodAge,this.map.cover))) {
-        if(now>=(ai.nextRouteAt??0)&&this.botRouteBudget.take()){
-          ai.routeWaypoint=botNextWaypoint(c.pos,botMapRouteGoal(this.map.id,c.pos,coordinated?.goal??tgt.pos),this.map.cover,this.map.size,3,floodgatePathHazards(this.map,this.floodgateBreachAt!==null),
+      if(now>=(ai.nextRouteAt??0)&&this.botRouteBudget.take()){
+        ai.routeWaypoint=botKeepClimbRoute(botNextWaypoint(c.pos,botMapRouteGoal(this.map.id,c.pos,coordinated?.goal??tgt.pos),this.map.cover,this.map.size,3,floodgatePathHazards(this.map,this.floodgateBreachAt!==null),
             this.map.regions,this.coverIndex()??undefined,this.isCityMap()?280:1000,floodAge) ??
-            botHighGroundWaypoint(c.pos,tgt.pos,this.map.cover);
-          ai.nextRouteAt=now+850+botRouteJitter(c.id);
-        }
+            botHighGroundWaypoint(c.pos,tgt.pos,this.map.cover),
+            ai.routeWaypoint,ai.climbingLadder,c.pos[1]);
+        ai.nextRouteAt=now+850+botRouteJitter(c.id);
+      }
         const waypoint=ai.routeWaypoint;
         if(waypoint){const wx=waypoint[0]-c.pos[0],wz=waypoint[2]-c.pos[2],len=Math.hypot(wx,wz);
           if(len>.25){mvx=wx/len*speed*dt;mvz=wz/len*speed*dt;}else ai.nextRouteAt=0;
@@ -15569,6 +15570,8 @@ export class FPSEngine {
       // Stuck detection only cares about bots that *meant* to move: recording
       // the movement intent here keeps deliberate hold-position postures
       // (e.g. a low-skill bot trading shots at ideal range) out of recovery.
+      // Riding a ladder: horizontal intent is ignored (see the wander branch).
+      if(botRidingLadder(ai.climbingLadder,ai.routeWaypoint,c.pos[1])){mvx=0;mvz=0;}
       ai.moveIntent = Math.hypot(mvx, mvz) > 1e-4;
       // Substep the movement so bots can't tunnel through thin walls at high
       // speed. Each substep is at most 0.15 units (Task 16-a — tightened from
@@ -15791,10 +15794,11 @@ export class FPSEngine {
         if((patrolBlocked || (patrolGoal&&d>5) ||
             floorMismatch || this.opts.mapId==="bunker" ||
             floodgateRouteNeedsDetour(c.pos,patrolPoint,floodAge,this.map.cover)) &&
-            (!patrolGoal||d>4.5)){
+            (!patrolGoal||d>4.5||floorMismatch)){
           if(now>=(ai.nextRouteAt??0)&&this.botRouteBudget.take()){
-            ai.routeWaypoint=botNextWaypoint(c.pos,navPoint,this.map.cover,this.map.size,3,
-              floodgatePathHazards(this.map,this.floodgateBreachAt!==null),this.map.regions,this.coverIndex()??undefined,this.isCityMap()?280:1000,floodAge);
+            ai.routeWaypoint=botKeepClimbRoute(botNextWaypoint(c.pos,navPoint,this.map.cover,this.map.size,3,
+              floodgatePathHazards(this.map,this.floodgateBreachAt!==null),this.map.regions,this.coverIndex()??undefined,this.isCityMap()?280:1000,floodAge),
+              ai.routeWaypoint,ai.climbingLadder,c.pos[1]);
             ai.nextRouteAt=now+(this.isCityMap()?1500:850)+botRouteJitter(c.id);
           }
           const waypoint=ai.routeWaypoint;
@@ -15802,6 +15806,10 @@ export class FPSEngine {
             if(wd>.25){fx=wx/wd;fz=wz/wd;}else ai.nextRouteAt=0;
           }
         }
+        // Riding a ladder: horizontal intent is ignored (a player's climb
+        // input is vertical-only), so the route's sideways pull cannot walk
+        // the bot off the rungs mid-ascent.
+        if(botRidingLadder(ai.climbingLadder,ai.routeWaypoint,c.pos[1])){fx=0;fz=0;}
         const hasDir = fx*fx+fz*fz > 0.0025;
         if(hasDir){
           const probeFrom: Vec3 = [c.pos[0], c.pos[1], c.pos[2]];

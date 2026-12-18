@@ -139,6 +139,39 @@ describe("the router can actually plan the climb", () => {
       expect(`${id} leg=${leg ? "planned" : "none"}`).toBe(`${id} leg=planned`);
     }
   });
+
+  test("from a ladder foot the first hop is the climb, not the foot", () => {
+    // Regression ("bots don't climb ladders"): the path is start→foot→landing
+    // and the router returns only its FIRST hop, so without an explicit
+    // landing offer from the approach the waypoint was the foot (Y=ground),
+    // the climb motor saw no vertical goal, and bots held the bottom rung
+    // forever. The first hop must carry the climb.
+    for (const id of mapIds) {
+      for (const goal of goals(id).filter(g => g.via === "ladder")) {
+        const leg = botNextWaypoint(goal.entry, goal.roof, map(id).cover, map(id).size);
+        // Must be a real climb: well above the entry and at least the motor's
+        // 0.4 pull-band above the deck, so the ascent can cap at the crest.
+        const verdict = leg && leg[1] > goal.entry[1] + 1 && leg[1] >= goal.roof[1] + 0.4
+          ? "climb" : "foot";
+        expect(`${id} firstHop=${verdict}`).toBe(`${id} firstHop=climb`);
+      }
+    }
+  });
+
+  test("the climb route asks above the deck so the motor can top out", () => {
+    // The climb motor stops pulling 0.4 below its goal, so a landing at deck
+    // height strands the bot under the hatch (forest) — the route must ask
+    // ~0.5 above the deck, which caps the ascent at the crest where the
+    // horizontal top-out shuffle takes over.
+    for (const id of mapIds) {
+      for (const goal of goals(id).filter(g => g.via === "ladder")) {
+        const climb = botLadderPortals(map(id).cover, goal.entry)
+          .find(p => p.climb && p.point[1] > goal.entry[1] + 1);
+        const topsOut = !!climb && climb.point[1] - goal.roof[1] >= 0.4;
+        expect(`${id} topsOut=${topsOut}`).toBe(`${id} topsOut=true`);
+      }
+    }
+  });
 });
 
 describe("maps that had no verticality were given real access", () => {
@@ -169,6 +202,20 @@ describe("wiring", () => {
     expect(engine).toContain("surfaceHighGroundGoals(this.map))");
     // The city-only gate on climbing is gone.
     expect(engine).not.toContain('const safeToClimb=city&&ai.wantsHighGround');
+  });
+
+  test("ladder routing guards are wired in both bot brains", () => {
+    for (const rel of ["fps-engine.ts", "game-server.ts"]) {
+      const src = source(rel);
+      // Standing at the foot of a ladder goal, the A* gate must open even
+      // though the entry is within 4.5 of the roof in XZ — otherwise the
+      // router never offers the climb.
+      expect(src).toContain("(!patrolGoal||d>4.5||floorMismatch)");
+      // Mid-climb probes must not drop the landing, and horizontal intent
+      // must yield while the bot rides the rungs.
+      expect(src).toContain("botKeepClimbRoute(");
+      expect(src).toContain("botRidingLadder(");
+    }
   });
 
   test("the authoritative server merges the same perches", () => {

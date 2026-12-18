@@ -23,6 +23,7 @@ import {
 } from "../src/lib/bot-difficulty";
 import {
   botFaceTravelYaw, botTurnToward, botStuckIntent,
+  botKeepClimbRoute, botRidingLadder,
 } from "../src/lib/bot-movement-rules";
 import { chooseCityHighGroundGoal, type HighGroundGoal } from "../src/lib/city-high-ground";
 import { chooseBotPatrolPoint } from "../src/lib/bot-patrol";
@@ -253,5 +254,37 @@ describe("patrol roam anchors", () => {
     // result must still be a spawn point, never the supplied anchor.
     const point = pick(seq(0.9, 0), [[0, 0, 100]], "emberhold");
     expect(ffa).toContainEqual(point);
+  });
+});
+
+describe("vertical route guards", () => {
+  // Ladder regression ("bots don't climb ladders"): a mid-climb probe cannot
+  // leave the column, so it returns null or a hijack (a distant stair tread).
+  // Either would drop the landing and strand the bot mid-ascent.
+  const landing: [number, number, number] = [-58.7, 14.5, 2];
+
+  test("a bot riding up keeps its landing over any fresh probe", () => {
+    const stair: [number, number, number] = [-94, 4.1, 22.5];
+    expect(botKeepClimbRoute(stair, landing, true, 5)).toEqual(landing);
+    expect(botKeepClimbRoute(null, landing, true, 13.9)).toEqual(landing);
+    // Released once the bot has arrived at the landing height (top-out band).
+    expect(botKeepClimbRoute(null, landing, true, 14.2)).toBeNull();
+    // Not riding: the fresh probe always wins, null included.
+    expect(botKeepClimbRoute(stair, landing, false, 5)).toEqual(stair);
+    expect(botKeepClimbRoute(null, landing, false, 5)).toBeNull();
+  });
+
+  test("horizontal intent yields only while genuinely riding the rungs", () => {
+    // Mid-ascent and mid-descent: vertical-only, like a player's climb input.
+    expect(botRidingLadder(true, landing, 5)).toBe(true);
+    expect(botRidingLadder(true, [0, 0, 0], 10)).toBe(true);
+    // Top-out band: within a step of the landing the shuffle onto the deck
+    // must be free, or the bot hangs under the hatch forever.
+    expect(botRidingLadder(true, landing, 14)).toBe(false);
+    // Off the ladder or without a vertical goal: normal walking.
+    expect(botRidingLadder(false, landing, 5)).toBe(false);
+    expect(botRidingLadder(true, null, 5)).toBe(false);
+    // Brushing a ladder base on a flat patrol is not a ride.
+    expect(botRidingLadder(true, [10, 0.2, 10], 0)).toBe(false);
   });
 });

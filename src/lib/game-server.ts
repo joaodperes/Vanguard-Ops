@@ -3,7 +3,7 @@ import { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
 import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
-import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent } from "./bot-movement-rules";
+import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent, botKeepClimbRoute, botRidingLadder } from "./bot-movement-rules";
 import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
 import { operationById, nextOperation, createOperationState, tickOperation, damageOperationEscort, operationSite, operationEncounter, operationConfigValid, operationAwarenessMultiplier, type OperationState } from "./operations";
 import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, SURVIVAL_ROLE_INFO, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
@@ -4821,9 +4821,10 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       floodgateRouteNeedsDetour(bot.pos,target.pos,floodAge,room.map.cover))) {
       if(now>=(ai.nextRouteAt??0)&&room.routeBudget?.take()){
         const index=roomCoverIndex(room);
-        ai.routeWaypoint=botNextWaypoint(bot.pos,botMapRouteGoal(room.map.id,bot.pos,coordinated?.goal??target.pos),room.map.cover,room.map.size,3,
+        ai.routeWaypoint=botKeepClimbRoute(botNextWaypoint(bot.pos,botMapRouteGoal(room.map.id,bot.pos,coordinated?.goal??target.pos),room.map.cover,room.map.size,3,
           floodgatePathHazards(room.map,room.floodgateBreachAt!==null),room.map.regions,index,denseBotMap(room)?280:1000,floodAge) ??
-          botHighGroundWaypoint(bot.pos,target.pos,room.map.cover);
+          botHighGroundWaypoint(bot.pos,target.pos,room.map.cover),
+          ai.routeWaypoint,ai.climbingLadder,bot.pos[1]);
         ai.nextRouteAt=now+850+botRouteJitter(bot.id);
       }
       const waypoint=ai.routeWaypoint;
@@ -4857,6 +4858,8 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     // Stuck detection only cares about bots that *meant* to move: recording
     // the movement intent here keeps deliberate hold-position postures
     // (e.g. a low-skill bot trading shots at ideal range) out of recovery.
+    // Riding a ladder: horizontal intent is ignored (see the wander branch).
+    if(botRidingLadder(ai.climbingLadder,ai.routeWaypoint,bot.pos[1])){mvx=0;mvz=0;}
     ai.moveIntent = Math.hypot(mvx, mvz) > 1e-4;
     // Substepped movement with wall collision (ported from the offline engine).
     // Without this, online bots teleport through walls/cover to reach the player.
@@ -5107,11 +5110,12 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       if((patrolBlocked||(patrolGoal&&d>5)||
           floorMismatch||room.map.id==="bunker" ||
           floodgateRouteNeedsDetour(bot.pos,patrolPoint,floodAge,room.map.cover)) &&
-          (!patrolGoal||d>4.5)){
+          (!patrolGoal||d>4.5||floorMismatch)){
         if(now>=(ai.nextRouteAt??0)&&room.routeBudget?.take()){
           const index=roomCoverIndex(room);
-          ai.routeWaypoint=botNextWaypoint(bot.pos,navPoint,room.map.cover,room.map.size,3,
-            floodgatePathHazards(room.map,room.floodgateBreachAt!==null),room.map.regions,index,denseBotMap(room)?280:1000,floodAge);
+          ai.routeWaypoint=botKeepClimbRoute(botNextWaypoint(bot.pos,navPoint,room.map.cover,room.map.size,3,
+            floodgatePathHazards(room.map,room.floodgateBreachAt!==null),room.map.regions,index,denseBotMap(room)?280:1000,floodAge),
+            ai.routeWaypoint,ai.climbingLadder,bot.pos[1]);
           ai.nextRouteAt=now+(denseBotMap(room)?1500:850)+botRouteJitter(bot.id);
         }
         const waypoint=ai.routeWaypoint;
@@ -5119,6 +5123,10 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
           if(wd>.25){fx=wx/wd;fz=wz/wd;}else ai.nextRouteAt=0;
         }
       }
+      // Riding a ladder: horizontal intent is ignored (a player's climb
+      // input is vertical-only), so the route's sideways pull cannot walk
+      // the bot off the rungs mid-ascent.
+      if(botRidingLadder(ai.climbingLadder,ai.routeWaypoint,bot.pos[1])){fx=0;fz=0;}
       const hasDir = fx*fx+fz*fz > 0.0025;
       if(hasDir){
         const probeFrom: Vec3 = [bot.pos[0], bot.pos[1], bot.pos[2]];

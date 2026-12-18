@@ -119,17 +119,21 @@ describe("bot ladder climbing", () => {
       const step = botLadderClimb(cover, pos, DT, Math.abs(dy) > 0.4 ? Math.sign(dy) : 0);
       if (step.climbing) climbed = true;
       pos = [pos[0], step.climbing ? step.feet : botGroundHeight(cover, pos[0], pos[2], pos[1]), pos[2]];
-      // Step off once the deck is level with the feet (the motor's horizontal
-      // move happens at the same time as the climb).
-      if (Math.abs(dy) < 0.35) {
-        pos = [target[0], target[1], target[2]];
+      // Top-out: the route asks half a metre above the deck so the climb
+      // motor keeps pulling (+1 intent) until it caps at the crest; the
+      // horizontal move then walks onto the landing at its real surface
+      // height, exactly like the engine's wander branch does once the bot
+      // is within a step of the landing.
+      if (target[1] - pos[1] <= 0.55) {
+        pos = [target[0], botGroundHeight(cover, target[0], target[2], target[1]), target[2]];
         break;
       }
       if (Math.abs(dx) + Math.abs(dz) > 4) break;
     }
     expect(climbed).toBe(true);
+    const deck = botGroundHeight(cover, target[0], target[2], target[1]);
     expect(pos[1]).toBeGreaterThan(12);
-    expect(Math.abs(pos[1] - target[1])).toBeLessThan(0.5);
+    expect(Math.abs(pos[1] - deck)).toBeLessThan(0.1);
   });
 
   test("rungs out of arm's reach are not grabbed", () => {
