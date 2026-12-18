@@ -44,6 +44,7 @@ export interface RoomConfig {
   gungameMultiplier: number;
   survivalPlayers: 1 | 2;
   survivalTier: SurvivalTier;
+  bountyRules?: import("./bounty-rules").BountyScoring;
 }
 
 // When joining/creating a room, the engine needs to know how to connect:

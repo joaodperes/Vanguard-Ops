@@ -153,20 +153,24 @@
     "teamBased": true,
     "accentColor": "#22c55e"
   },
-  "frontier": {
-    "id": "frontier",
-    "label": "Frontier",
-    "description": "A fast western gunfight. Rifles, revolvers and shotguns only—with enhanced sprinting, jumping and evasive movement.",
-    "icon": "Swords",
-    "defaultScoreLimit": 75,
+  "bounty": {
+    "id": "bounty",
+    "label": "Most Wanted",
+    "description": "Free-for-all with a public mark. Kills pay 1, kills made while YOU are the Most Wanted pay an accelerating bonus, and dropping the mark banks its bounty.",
+    "icon": "Crosshair",
+    "defaultScoreLimit": 100,
     "scoreOptions": [
-      75
+      50,
+      75,
+      100,
+      150
     ],
-    "defaultTimeLimit": 10,
+    "defaultTimeLimit": 8,
     "timeOptions": [
+      8,
       10
     ],
-    "teamBased": true,
-    "accentColor": "#d6a15e"
+    "teamBased": false,
+    "accentColor": "#f43f5e"
   }
 }

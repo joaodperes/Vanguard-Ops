@@ -150,13 +150,13 @@ describe("Forest Warfare materials",()=>{
     expect(FOREST_BASE_TREES.length).toBeGreaterThanOrEqual(2);
   });
 
-  test("the proxy render gate draws exactly stairs, decks and bridges above the canopy floor",()=>{
-    // Tree decks (pos y = CTF_TREE_TOP-.24 = 11.76) are extruded discs drawn by
-    // buildForestWarfare and never proxy-rendered; only elevated platforms above
-    // the canopy floor, stairs and bridges go through the shared cover loop.
+  test("the proxy render gate never overdraws custom tree decks",()=>{
+    // Every tree deck is an extruded, hatched disc from buildForestWarfare.
+    // Drawing its sliced collision boxes on top caused constant texture flicker
+    // and made clear ladder hatches appear plugged.
     const deck={kind:"platform",pos:[0,11.76,0],size:[1,.24,1]} as CoverBox;
     expect(forestCoverRenderedByProxy(deck)).toBe(false);
-    expect(forestCoverRenderedByProxy({...deck,pos:[0,12.5,0]})).toBe(true);
+    expect(forestCoverRenderedByProxy({...deck,pos:[0,12.5,0]})).toBe(false);
     expect(forestCoverRenderedByProxy({...deck,pos:[0,.5,0]})).toBe(false);
     expect(forestCoverRenderedByProxy({kind:"stair",pos:[0,.2,0],size:[1,.08,1]} as CoverBox)).toBe(true);
     expect(forestCoverRenderedByProxy({kind:"stair",ladder:true,pos:[0,.2,0],size:[1,.07,.16]} as CoverBox)).toBe(false);

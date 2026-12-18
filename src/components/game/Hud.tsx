@@ -6,7 +6,7 @@ import { formatMatchClock } from "@/lib/match-clock";
 import { operationById, OPERATION_DEADLINE_SECONDS } from "@/lib/operations";
 import { SURVIVAL_UPGRADES, survivalUpgradeValueText, type SurvivalUpgradeId } from "@/lib/survival-upgrades";
 import { scoreboardRules } from "@/lib/scoreboard-rules";
-import type { GameMode } from "@/lib/game-protocol";
+import { isFreeForAllMode, type GameMode } from "@/lib/game-protocol";
 import { Minimap } from "./Minimap";
 import { weaponById, WEAPONS, ATTACHMENTS } from "@/lib/game-data";
 import { displayMapLabel } from "@/lib/display-labels";
@@ -177,7 +177,13 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
   // mark every teammate as an "ally" (Shield icon) since all players on your
   // team are friendlies.
   const selfTeam = hud.playerTeam ?? hud.scoreboard.find(r => r.isSelf)?.team;
-  const ranking = killRank(hud.scoreboard, hud.kills);
+  // Rank by whatever the mode scores: Most Wanted banks bounty points, so a
+  // kill-based rank told the player they were first while the board said third.
+  const ranking = killRank(
+    hud.scoreboard,
+    mode === "bounty" ? hud.bountyScore ?? 0 : hud.kills,
+    mode === "bounty" ? "score" : "kills",
+  );
   const teamScores = teamScorePerspective(hud.teamScores, selfTeam);
   const flagLine = hud.ctfFlags ? ctfFlagLine(hud.ctfFlags, selfTeam, !!hud.ctfCarrying) : null;
   const clockEnding = !hud.unlimitedTime && !hud.ctfOvertime && hud.timeLeft > 0 && hud.timeLeft <= 30;
@@ -462,7 +468,21 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                 <span className={`font-bold tabular-nums ${isTouch ? "text-xs" : "text-sm"} ${clockEnding ? "text-rose-300" : "text-white"}`}>{mode === "searchdestroy" ? <><span className="mr-1 text-white/45 text-[9px]">{searchDestroyClockLabel}</span>{searchDestroyClockText}</> : clockText}</span>
                 {hud.ctfOvertime && <span className="text-amber-300 text-[9px] font-black">OT</span>}
               </div>
-              {mode === "ffa" ? (
+              {mode === "bounty" ? (
+                <>
+                  {/* Most Wanted scores in bounty points, NOT kills: the number
+                      the player watches has to be the number that wins. */}
+                  <div className={`bg-black/65 backdrop-blur rounded-lg border border-rose-400/30 flex items-center ${isTouch ? "gap-1 px-2 py-1" : "gap-1.5 px-3 py-1.5"}`}>
+                    <span className="text-rose-200/80 text-[10px] font-bold">PTS</span>
+                    <span className={`text-white font-black tabular-nums ${isTouch ? "text-xs" : "text-sm"}`}>{Math.round(hud.bountyScore ?? 0)}</span>
+                    {hud.scoreLimit !== undefined && hud.scoreLimit > 0 && <span className="text-rose-300/70 text-[10px]">/{hud.scoreLimit}</span>}
+                  </div>
+                  <div className={`bg-black/65 backdrop-blur rounded-lg border border-white/10 flex items-center ${isTouch ? "gap-1 px-2 py-1" : "gap-1.5 px-3 py-1.5"}`}>
+                    <Trophy className="w-3 h-3 text-amber-300" />
+                    <span className={`text-amber-200 font-black tabular-nums ${isTouch ? "text-xs" : "text-sm"}`}>#{ranking.rank}<span className="text-white/40 font-normal">/{ranking.players}</span></span>
+                  </div>
+                </>
+              ) : mode === "ffa" ? (
                 <>
                   <div className={`bg-black/65 backdrop-blur rounded-lg border border-white/10 flex items-center ${isTouch ? "gap-1 px-2 py-1" : "gap-1.5 px-3 py-1.5"}`}>
                     <span className="text-white/60 text-[10px] font-bold">K</span>
@@ -707,6 +727,42 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
           )}
         </div>
       </div>
+      )}
+
+      {/* Most Wanted: the mark is public information. The banner names the
+          operative and what dropping them pays — the mark's own copy is a
+          warning, never a substituted name. */}
+      {mode === "bounty" && hud.bountyTargetId && (
+        <div
+          className={`absolute left-1/2 top-[16%] z-30 -translate-x-1/2 rounded-lg border px-4 py-1.5 text-center shadow-xl ${
+            hud.bountyIsSelf ? "border-rose-400/70 bg-rose-950/85" : "border-amber-300/50 bg-black/80"
+          }`}
+          data-testid="bounty-banner"
+          role="status"
+          aria-live="polite"
+        >
+          <span className={`block text-[9px] font-black uppercase tracking-[0.25em] ${hud.bountyIsSelf ? "text-rose-200" : "text-amber-300/80"}`}>
+            Most Wanted
+          </span>
+          <span className="flex items-baseline justify-center gap-2">
+            <span className={`text-sm font-bold tracking-wide ${hud.bountyIsSelf ? "text-white" : "text-white/90"}`}>
+              {hud.bountyIsSelf ? "You" : hud.bountyTargetName}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 tabular-nums text-[11px] font-black ${hud.bountyIsSelf ? "bg-rose-400/25 text-rose-200" : "bg-amber-400/20 text-amber-300"}`}>
+              +{Math.round(hud.bountyValue ?? 0)} PTS
+            </span>
+          </span>
+          {hud.bountyIsSelf && hud.bountyKillValue !== undefined && (
+            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-rose-200/80">
+              Your kills pay +{hud.bountyKillValue}
+            </span>
+          )}
+          {!hud.bountyIsSelf && hud.bountyScore !== undefined && (
+            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-white/40">
+              Your bounty: {hud.bountyScore} pts
+            </span>
+          )}
+        </div>
       )}
 
       {mode==="frontier"&&hud.weaponPickupPrompt&&<div className="absolute bottom-[22%] left-1/2 z-30 -translate-x-1/2 rounded-lg border border-cyan-300/50 bg-black/80 px-4 py-2 text-center text-xs font-black tracking-wider text-cyan-100 shadow-xl" role="status" aria-live="polite">{hud.weaponPickupPrompt}</div>}
@@ -1070,7 +1126,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                       <th className="text-left px-4 py-1.5 font-medium">Player</th>
                       <th className="text-center px-2 py-1.5 font-medium w-14">K</th>
                       <th className="text-center px-2 py-1.5 font-medium w-14">D</th>
-                      <th className="text-center px-4 py-1.5 font-medium w-16">Score</th>
+                      <th className="text-center px-4 py-1.5 font-medium w-16">{mode === "bounty" ? "PTS" : "Score"}</th>
                       {mode==="survival" && !hud.operation && <th className="text-left px-3 py-1.5 font-medium">Active upgrades</th>}
                     </tr>
                   </thead>
@@ -1078,7 +1134,9 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                     {hud.scoreboard.filter(r=>mode!=="survival"||!r.isBot).sort((a, b) => b.score - a.score).map((r) => (
                       <tr key={r.id} className={`border-t border-white/5 ${r.isSelf ? "bg-emerald-500/10" : ""}`}>
                         <td className="px-4 py-1.5">
-                          <span className={`inline-block w-2 h-2 rounded-full mr-2 ${teamDot(r.team)}`} />
+                          <span className={`inline-block w-2 h-2 rounded-full mr-2 ${
+                            isFreeForAllMode(mode) ? (r.isSelf ? "bg-emerald-400" : "bg-rose-400/70") : teamDot(r.team)
+                          }`} />
                           <span className={r.isSelf ? "text-emerald-300 font-semibold" : "text-white/90"}>{r.name}</span>
                           {r.isBot && <span className="ml-1.5 text-white/30 text-xs">BOT</span>}
                         </td>

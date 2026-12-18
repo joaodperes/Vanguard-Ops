@@ -7,7 +7,7 @@
  * the normal cover renderer.
  */
 import type { CoverBox } from "./game-protocol";
-import { cityBandstandBoxes, cityBuildingBoxes, cityInteriorFixtures,
+import { cityBandstandBoxes, cityBuildingBoxes, cityChurchTowerBoxes, cityInteriorFixtures,
   propColliders, type MapProp } from "./map-visuals";
 
 /** Stable at authored/map-physics precision, including rotated fixtures. */
@@ -54,6 +54,7 @@ export function hiddenCityColliderKeys(
       // cityBuildingBoxes appends furniture + partition AABBs after the
       // architectural walls, roofs and real staircase treads.
       if (fixtureCount) hide(cityBuildingBoxes(prop).slice(-fixtureCount));
+      if (prop.use === "church") hide(cityChurchTowerBoxes(prop));
     } else if (prop.kind === "bandstand") {
       // The four decorative columns coincide exactly with pillar colliders.
       hide(cityBandstandBoxes(prop).slice(-4));

@@ -76,9 +76,9 @@ export function traceCoverPenetration(
     const material=hit.box.material??"concrete";
     const settings=materialRule(hit.box,phasebreaker);
     const depth=hit.exit-entry;
-    if(hit.entry < -EPS || !settings || crossings.length>=(phasebreaker?PHASEBREAKER_MAX_SURFACES:MAX_PENETRATED_SURFACES) ||
+    if(!settings || crossings.length>=(phasebreaker?PHASEBREAKER_MAX_SURFACES:MAX_PENETRATED_SURFACES) ||
        hit.exit>maxDistance+EPS || power+EPS<depth*settings.resistance)
-      return {blockedAt:entry,blockedBox:hit.box,crossings};
+      return {blockedAt:hit.entry < -EPS ? Math.max(0, hit.exit) : entry,blockedBox:hit.box,crossings};
     const cost=depth*settings.resistance;
     power-=cost;
     crossings.push({entry,exit:hit.exit,material,coverId:hit.box.ballisticId,

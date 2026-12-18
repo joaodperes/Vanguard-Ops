@@ -15,6 +15,7 @@ import {
   botLadderClimb,
   botLadderCrest,
   botLadderLanding,
+  ladderHorizontalCling,
 } from "../src/lib/bot-physics";
 
 const box = (kind: CoverBox["kind"], pos: [number, number, number], size: [number, number, number]): CoverBox =>
@@ -35,6 +36,13 @@ const craneLadder = (): CoverBox[] => [...rungColumn(6), deckAt(2, 6)];
 const DT = 1 / 60;
 
 describe("bot ladder climbing", () => {
+  test("the player clings horizontally below the crest, then may step onto the landing",()=>{
+    const crest=12;
+    expect(ladderHorizontalCling(crest-2,crest)).toBe(true);
+    expect(ladderHorizontalCling(crest-.81,crest)).toBe(true);
+    expect(ladderHorizontalCling(crest-.8,crest)).toBe(false);
+    expect(ladderHorizontalCling(crest-.3,crest)).toBe(false);
+  });
   test("rungs never support a bot", () => {
     const cover = craneLadder();
     expect(botGroundHeight(cover, 0, 0, 3)).toBe(0);

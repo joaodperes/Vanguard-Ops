@@ -477,31 +477,6 @@
     "eliteGoal": 15
   },
   {
-    "id": "ch_frontier_kills_10",
-    "metric": "frontier_kills",
-    "goal": 10,
-    "rewardXp": 400,
-    "rewardCredits": 130,
-    "title": "Frontier Skirmisher",
-    "description": "Get 10 kills in Frontier",
-    "icon": "Crosshair",
-    "focus": "operations",
-    "eliteGoal": 30
-  },
-  {
-    "id": "ch_map_dustwater_secondary_10",
-    "metric": "kills_with_secondary",
-    "goal": 10,
-    "rewardXp": 450,
-    "rewardCredits": 150,
-    "title": "Sidearm Showdown",
-    "description": "Get 10 kills with secondary weapons on Dustwater",
-    "icon": "Crosshair",
-    "focus": "operations",
-    "mapId": "dustwater",
-    "eliteGoal": 25
-  },
-  {
     "id": "ch_map_compound_12",
     "metric": "kills",
     "goal": 12,
@@ -525,19 +500,6 @@
     "icon": "Shield",
     "focus": "operations",
     "mapId": "shipyard",
-    "eliteGoal": 26
-  },
-  {
-    "id": "ch_map_dustwater_12",
-    "metric": "kills",
-    "goal": 12,
-    "rewardXp": 450,
-    "rewardCredits": 150,
-    "title": "Canyon Skirmish",
-    "description": "Get 12 kills on Dustwater",
-    "icon": "Shield",
-    "focus": "operations",
-    "mapId": "dustwater",
     "eliteGoal": 26
   },
   {

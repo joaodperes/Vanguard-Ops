@@ -1,5 +1,6 @@
 import {describe,expect,test} from "bun:test";
 import {MAPS} from "../src/lib/game-protocol";
+import {propColliders} from "../src/lib/map-visuals";
 import {
   FOREST_CANOPY_COVER,FOREST_TREE_DECKS,FOREST_TREE_STAIRS,FOREST_TREE_LADDERS,
   FOREST_BASE_TREES,FOREST_CANOPY_TREES,FOREST_TREE_TRUNKS,FOREST_CANOPY_DECKS,
@@ -18,6 +19,13 @@ function rectanglesTouch(a:{pos:number[];size:number[]},b:{pos:number[];size:num
 describe("Forest Warfare and Breakwater route-design PoCs",()=>{
   test("container flicker regression: no intersecting rib overlays",()=>{
     expect(containerSideStripes(12,4.4,3.2)).toEqual([]);
+  });
+  test("tilted Breakwater container high end is capped against side entry",()=>{
+    const prop=MAPS.shipyard.props?.find(p=>p.kind==="container"&&p.tilt);
+    expect(prop).toBeDefined();
+    const cap=propColliders([prop!],[]).find(c=>c.kind==="cover"&&Math.abs(c.pos[0]-(prop!.x+(prop!.w??8)/2-.12))<.01&&Math.abs(c.pos[2]-prop!.z)<.01);
+    expect(cap).toBeDefined();
+    expect(cap!.size[0]).toBeCloseTo(.12);
   });
   test("thin stair treads are scoped to Forest Warfare and Breakwater",()=>{
     expect(FOREST_TREE_STAIRS.length).toBeGreaterThan(80);
@@ -143,25 +151,21 @@ describe("Search & Destroy objective locations",()=>{
     expect(insideSearchDestroySite(floorSite,at(floorSite.pos[0],canopySite.pos[1],floorSite.pos[2]))).toBe(false);
 
     // Expanded S&D, Hardpoint, Frontier, CTF, and mode-parity maps all have clear, walkable objective sites & spawns.
-    for(const mapId of ["dustwater","compound","skybridge","bunker","shipyard","whiteout_depot","emberhold"] as const){
+    for(const mapId of ["compound","skybridge","bunker","shipyard","whiteout_depot","emberhold"] as const){
       expect(mapAllowedForMode("searchdestroy",mapId)).toBe(true);
       const sites=searchDestroySitesForMap(mapId,MAPS[mapId].size);
       expect(sites.length).toBe(2);
       expect(Math.hypot(sites[0].pos[0]-sites[1].pos[0],sites[0].pos[2]-sites[1].pos[2])).toBeGreaterThanOrEqual(45);
       for(const site of sites)expect(covered(site,MAPS[mapId])).toBeLessThanOrEqual(25);
     }
-    for(const mapId of ["dustwater","whiteout_depot","floodgate","compound","skybridge","shipyard","emberhold"] as const){
+    for(const mapId of ["whiteout_depot","floodgate","compound","skybridge","shipyard","emberhold"] as const){
       expect(mapAllowedForMode("hardpoint",mapId)).toBe(true);
       const zones=hardpointZonesForMap(mapId);
       expect(zones.length).toBe(5);
       for(const zone of zones)expect(covered(zone,MAPS[mapId])).toBeLessThanOrEqual(25);
     }
-    for(const mapId of ["dustwater","whiteout_depot","emberhold","compound","shipyard","skybridge"] as const)
-      expect(mapAllowedForMode("frontier",mapId)).toBe(true);
 
-    // Dustwater & Afterlight City mode parity, Emberhold team separation, CTF layouts, and acoustics.
-    expect(mapAllowedForMode("ffa","dustwater")).toBe(true);
-    expect(mapAllowedForMode("tdm","dustwater")).toBe(true);
+    // Afterlight City mode parity, Emberhold team separation, CTF layouts, and acoustics.
     expect(mapAllowedForMode("ffa","terminal")).toBe(true);
     expect(mapAllowedForMode("tdm","arena_neon")).toBe(true);
     expect(mapAllowedForMode("tdm","emberhold")).toBe(true);

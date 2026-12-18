@@ -84,7 +84,10 @@ export function closestCoverHit(cover: CoverBox[], origin: Vec3, dir: Vec3, rang
   for (const box of cover) {
     if (box.kind === "accent") continue;
     const d = rayBox(origin, dir, box.pos, box.size);
-    if (d !== null && d >= 0 && d < range && (!found || d < found.distance)) found = { box, distance: d };
+    if (d !== null && d >= 0 && d < range) {
+      const dist = d > 1e-4 ? d : 0.2;
+      if (!found || dist < found.distance) found = { box, distance: dist };
+    }
   }
   return found;
 }

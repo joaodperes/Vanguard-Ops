@@ -29,7 +29,7 @@ Each map owns its five surface recipes in `src/data/map-themes/<id>.json`:
 }
 ```
 
-Available original procedural patterns: `concrete`, `metal`, `grate`, `planks`, `rust`, `moss`, `brick`, `stone`, `pavers`, `snow`, `asphalt`, `grass`. The `tileSize` parameter is **world metres per 128px tile**, not the physical size of a cover mesh. `roughness` is 0–1. Material creation is browser-only in `src/lib/map-materials.ts`; shared JSON recipes are verified through the canonical `src/lib/map-theme-contract.ts` by `src/lib/content-validation.ts`. Default materials are provided for future map templates without a surface entry.
+Available original procedural patterns: `concrete`, `metal`, `grate`, `planks`, `rust`, `moss`, `brick`, `stone`, `pavers`, `snow`, `asphalt`, `grass`, `ice_panel`, `hydro_concrete`, `orbital_panel`. The three biome-specific motifs add frosted enamel joints and ice cracks, aggregate dam blocks with mineral/tide marks, and spacecraft inset plates with vents/fasteners/service markings. They are authored in `map-materials.ts` and remain ordinary shared `MeshStandardMaterial` recipes. The `tileSize` parameter is **world metres per 128px tile**, not the physical size of a cover mesh. `roughness` is 0–1. Material creation is browser-only in `src/lib/map-materials.ts`; shared JSON recipes are verified through the canonical `src/lib/map-theme-contract.ts` by `src/lib/content-validation.ts`. Default materials are provided for future map templates without a surface entry.
 
 `src/lib/fps-engine.ts` allocates just one set of five shared CanvasTexture materials per match and applies world-space UVs to floor tiles, walls, stairs, cover and platforms. All other physics/hitboxes are unaffected. Materials, including the city park's separate grass texture, are disposed at game teardown. The map architecture, walkable bounds, theme props and authoritative geometry are unchanged.
 
@@ -68,6 +68,9 @@ Performance: all of this is static. Cover proxies merge per material and 64 m ce
 | Ridgefall | Worn steel and concrete | Enclosed steelworks, assembly hall and gantries | Heavy machinery, maintenance bays, industrial lighting |
 | Afterlight City | Purple-blue worn asphalt | Mauve brick and painted masonry | Colourful shopfronts, lit windows, park grass and bandstand |
 | Afterlight City (Day) | Sunlit pale stone pavers | Warm cream brick | Same city geometry, brighter daylight and teal trim |
+| Whiteout Depot | Packed snow | Frosted blue enamel bulkheads with ice-panel seams | Signal amber, rail furniture and drifted freight |
+| Floodgate | Wet aggregate concrete | Tide-marked dam blocks and teal-painted plant steel | Warning ochre, spillway hardware and submerged teal |
+| Orbital Nexus | Dark station deck | Inset spacecraft plates, vents and cyan service marks | Cyan reactor glow, violet depth and gold safety strips |
 
 Keep **player silhouettes and navigation readability** as the priority. Lighter floors and mid-tone walls must differentiate from player models. Use lighting accents to identify cover/perches but not obscure opponents. Avoid repeating oversized wall panels across whole maps; break them with accessible architecture and props, without restoring hallways.
 

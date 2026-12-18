@@ -490,46 +490,6 @@
         "material": "reinforced"
       },
       {
-        "id": "turbine--72",
-        "x": -72,
-        "z": -8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine--24",
-        "x": -24,
-        "z": 8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine-24",
-        "x": 24,
-        "z": 8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine-72",
-        "x": 72,
-        "z": -8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
         "id": "junction-cover--100--40",
         "x": -100,
         "z": -40,
@@ -1946,15 +1906,15 @@
     "biome": "hydroelectric",
     "label": "Teal turbine works, rust-red machinery and amber spillway lighting",
     "palette": {
-      "floor": "#405b64",
-      "wall": "#71818a",
-      "cover": "#4c8895",
-      "accent": "#f2b44f",
-      "platform": "#2f7784",
-      "stair": "#d6a65c",
-      "sky": "#33566a",
-      "fog": "#668b9d",
-      "grid": "#385868"
+      "floor": "#345b5b",
+      "wall": "#536f68",
+      "cover": "#426d70",
+      "accent": "#f4a642",
+      "platform": "#2e777e",
+      "stair": "#d09d55",
+      "sky": "#2d566a",
+      "fog": "#6e9ca0",
+      "grid": "#3c7276"
     },
     "ambient": 1.75,
     "vegetation": 0,
@@ -1965,14 +1925,14 @@
         "roughness": 0.86
       },
       "wall": {
-        "pattern": "stone",
+        "pattern": "hydro_concrete",
         "tileSize": 4,
-        "roughness": 0.9
+        "roughness": 0.93
       },
       "cover": {
-        "pattern": "metal",
+        "pattern": "hydro_concrete",
         "tileSize": 3,
-        "roughness": 0.7
+        "roughness": 0.88
       },
       "stair": {
         "pattern": "grate",
@@ -1982,7 +1942,7 @@
       "platform": {
         "pattern": "grate",
         "tileSize": 3,
-        "roughness": 0.75
+        "roughness": 0.68
       }
     },
     "props": [

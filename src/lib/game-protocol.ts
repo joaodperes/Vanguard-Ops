@@ -17,8 +17,16 @@ import type { MapVisualTheme } from "./map-visuals";
 import { FOREST_SPAWNS, FOREST_WARFARE_COVER, FOREST_REGIONS, FOREST_HALF_EXTENT } from "./forest-warfare";
 import type { CtfFlags } from "./ctf-rules";
 
+import { BOUNTY_DEFAULT_SCORE_LIMIT, type BountyScoring } from "./bounty-rules";
+
 export type Vec3 = [number, number, number];
-export type GameMode = "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
+/** Modes where every other operative is hostile and team-mate rules do not
+ *  apply. Most Wanted is a free-for-all: the mark can be anyone, including the
+ *  player hunting it, so nothing team-shaped may gate hostility for it. */
+export const isFreeForAllMode = (mode: GameMode): boolean =>
+  mode === "ffa" || mode === "gungame" || mode === "bounty";
+
+export type GameMode = "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier" | "bounty";
 export type MapId = "compound" | "skybridge" | "bunker" | "shipyard" | "terminal" | "arena_neon" | "forest_warfare" | "orbital_nexus" | "floodgate" | "whiteout_depot" | "emberhold" | "dustwater";
 
 // Player capsule, used by movement, hitboxes and spawn legality. Declared before
@@ -171,6 +179,7 @@ export interface CreateRoomConfig {
   operationId?: string;
   survivalTier?: SurvivalTier; // default / hard / elite / nightmare
   timeOfDay?: TimeOfDay;
+  bountyRules?: BountyScoring;
 }
 
 // ---- Combat constants -------------------------------------------------------
@@ -1410,19 +1419,22 @@ export function canonicalMapId(id: MapId | string): MapId {
 }
 /** The rotation players choose from: one entry per arena. */
 export const MAP_LIST: MapDef[] = Object.values(MAPS)
-  .filter(map => !(map.id in MAP_EDITION_ALIASES));
+  .filter(map => !(map.id in MAP_EDITION_ALIASES) && map.id !== "dustwater");
 export const CTF_MAP_IDS: readonly MapId[] = MAP_LIST.filter(m=>supportsMapMode(m,"ctf")).map(m=>m.id).sort((a,b)=>{
   const priority=["forest_warfare","orbital_nexus","floodgate","compound","skybridge","whiteout_depot"];
   const rank=(id:string)=>{const i=priority.indexOf(id);return i<0?priority.length:i;};
   return rank(a)-rank(b);
 });
-const SEARCH_DESTROY_MAPS = new Set<string>(["dustwater", "compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold", "forest_warfare"]);
-const HARDPOINT_MAPS = new Set<string>(["dustwater", "whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
-const FRONTIER_MAPS = new Set<string>(["dustwater", "whiteout_depot", "emberhold", "compound", "shipyard", "skybridge"]);
+const SEARCH_DESTROY_MAPS = new Set<string>(["compound", "skybridge", "bunker", "shipyard", "whiteout_depot", "emberhold", "forest_warfare"]);
+const HARDPOINT_MAPS = new Set<string>(["whiteout_depot", "floodgate", "compound", "skybridge", "shipyard", "emberhold"]);
 
 export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean => {
   const map = MAPS[id];
-  if (!map) return false;
+  if (!map || id === "dustwater" || mode === "frontier") return false;
+  // Most Wanted is a pure elimination ruleset: it asks nothing of a map beyond
+  // two spawn pools, so it cannot be orphaned by a layout pass the way a
+  // geometry-specific mode can.
+  if (mode === "bounty") return true;
   if (mode === "searchdestroy") {
     if (!SEARCH_DESTROY_MAPS.has(id)) return false;
     const pools = map.modeSpawns?.searchdestroy ?? map.spawns;
@@ -1433,11 +1445,6 @@ export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean =
     const pools = map.modeSpawns?.hardpoint ?? map.spawns;
     return pools.red.length >= 3 && pools.blue.length >= 3;
   }
-  if (mode === "frontier") {
-    if (!FRONTIER_MAPS.has(id)) return false;
-    const pools = map.modeSpawns?.frontier ?? map.spawns;
-    return pools.red.length >= 3 && pools.blue.length >= 3;
-  }
   return supportsMapMode(map,mode);
 };
 
@@ -1445,7 +1452,7 @@ export const mapAllowedForMode = (mode: GameMode, id: MapId | string): boolean =
  * for the selected map must not send the old map's team size to the server. */
 export function resolveRoomSelection(mode: GameMode, mapId: MapId, teamSize: TeamSize): { mapId: MapId; teamSize: TeamSize } {
   const effectiveMapId: MapId = mapAllowedForMode(mode, mapId)
-    ? mapId : mode === "ctf" ? "forest_warfare" : mode === "hardpoint" ? "whiteout_depot" : mode === "searchdestroy" || mode === "frontier" ? "dustwater" : "compound";
+    ? mapId : mode === "ctf" ? "forest_warfare" : mode === "hardpoint" ? "whiteout_depot" : "compound";
   return {
     mapId: effectiveMapId,
     // Direct/invalid room selections reset to the effective map recommendation.
@@ -1461,7 +1468,7 @@ export function mapForMode(map:MapDef,mode?:GameMode):MapDef {
 }
 
 export function getMap(id: MapId | string | undefined, mode?: GameMode): MapDef {
-  const map = id && id in MAPS ? MAPS[id as MapId] : MAPS.compound;
+  const map = id && id in MAPS && id !== "dustwater" ? MAPS[id as MapId] : MAPS.compound;
   return mapForMode(map,mode);
 }
 
@@ -1726,7 +1733,7 @@ export type S2C =
   | { t: "deployedCoverRemoved"; id: string }
   | { t: "equipmentMineRemoved"; mineId: string }
   | { t: "joined"; matchId: string; selfId: string; mode: GameMode; team: string; config: MatchConfig; mapId: MapId; players: SnapshotPlayer[] }
-  | { t: "snapshot"; operation?: OperationState; survivalObjective?: SurvivalObjective; harbingerDrones?: {id:string;ownerId:string;ownerTeam:string;pos:Vec3;expiresAt:number;hp:number;moduleId:string}[]; mechDrops?: {id:string;ownerId:string;pos:Vec3;landAt:number;expiresAt:number;moduleId:string;landed:boolean;enteredBy?:string}[]; phantomDecoys?: {id:string;ownerId:string;pos:Vec3;yaw:number;createdAt:number;expiresAt:number;count:number}[]; survivalPaused?: boolean; survivalUpgradePendingCount?: number; survivalUpgradeSecondsLeft?: number; deployedCovers?: import("./deployable-cover").DeployedCover[]; clusterVolleys?: ClusterVolley[]; poisoned?: { id: string; expiresAt: number }[]; burning?: { id: string; expiresAt: number }[]; wonderFields?: { id: string; ownerId: string; ownerTeam: string; weaponId: string; kind: "flame" | "sludge"; pos: Vec3; radius: number; expiresAt: number }[]; stormMines?: { id: string; pos: Vec3; expiresAt: number; ownerId?: string; ownerTeam?: string }[]; serverNow?: number; environmentTime?: number; environmentWalls?: Record<string, number>; materialCoverDestroyed?: string[]; materialCoverHp?: Record<string, number>; floodgateRulesVersion?: number; floodgateBreachAt?: number|null; turrets?: { id: string; ownerId: string; pos: Vec3; yaw: number; expiresAt: number }[]; gravityWells?: { id: string; ownerId: string; ownerTeam: string; pos: Vec3; radius: number; activatesAt: number; expiresAt: number }[]; scavengerDrops?: { id: string; pos: Vec3; expiresAt: number }[]; players: SnapshotPlayer[]; scores: Record<string, number>; teamScores: { red: number; blue: number }; timeLeft: number; elapsedSeconds?: number; wave?: number; enemiesLeft?: number; reinforcements?: number; prepLeft?: number; survivalPlayerRanks?: Record<string, SurvivalUpgradeRanks>; preMatchCountdown?: number; gungameWeapons?: string[]; gungameAttachments?: GunGameAttachmentKits; tags?: KillConfirmedTag[]; tagStats?: Record<string, { confirmations: number; denials: number }>; ctfFlags?: CtfFlags; ctfOvertime?: boolean; ctfBases?: {red:Vec3;blue:Vec3}; ctfRulesVersion?: number; orbitalCharge?: number; orbitalHolders?: string[]; orbitalRulesVersion?: number; hardpoint?: import("./game-mode-rules").HardpointState; searchDestroy?: import("./game-mode-rules").SearchDestroyState; droppedWeapons?: {id:string;ownerId:string;weaponId:string;slot:"primary"|"secondary";skinId:string;attachments:Record<string,string|null>;ammoRemaining:number;pos:Vec3;expiresAt:number;loadout?:LoadoutWire}[]; frontierAmmoRemaining?: Record<string,number> }
+  | { t: "snapshot"; operation?: OperationState; survivalObjective?: SurvivalObjective; harbingerDrones?: {id:string;ownerId:string;ownerTeam:string;pos:Vec3;expiresAt:number;hp:number;moduleId:string}[]; mechDrops?: {id:string;ownerId:string;pos:Vec3;landAt:number;expiresAt:number;moduleId:string;landed:boolean;enteredBy?:string}[]; phantomDecoys?: {id:string;ownerId:string;pos:Vec3;yaw:number;createdAt:number;expiresAt:number;count:number}[]; survivalPaused?: boolean; survivalUpgradePendingCount?: number; survivalUpgradeSecondsLeft?: number; deployedCovers?: import("./deployable-cover").DeployedCover[]; clusterVolleys?: ClusterVolley[]; poisoned?: { id: string; expiresAt: number }[]; burning?: { id: string; expiresAt: number }[]; wonderFields?: { id: string; ownerId: string; ownerTeam: string; weaponId: string; kind: "flame" | "sludge"; pos: Vec3; radius: number; expiresAt: number }[]; stormMines?: { id: string; pos: Vec3; expiresAt: number; ownerId?: string; ownerTeam?: string }[]; serverNow?: number; environmentTime?: number; environmentWalls?: Record<string, number>; materialCoverDestroyed?: string[]; materialCoverHp?: Record<string, number>; floodgateRulesVersion?: number; floodgateBreachAt?: number|null; turrets?: { id: string; ownerId: string; pos: Vec3; yaw: number; expiresAt: number }[]; gravityWells?: { id: string; ownerId: string; ownerTeam: string; pos: Vec3; radius: number; activatesAt: number; expiresAt: number }[]; scavengerDrops?: { id: string; pos: Vec3; expiresAt: number }[]; players: SnapshotPlayer[]; scores: Record<string, number>; teamScores: { red: number; blue: number }; timeLeft: number; elapsedSeconds?: number; wave?: number; enemiesLeft?: number; reinforcements?: number; prepLeft?: number; survivalPlayerRanks?: Record<string, SurvivalUpgradeRanks>; preMatchCountdown?: number; gungameWeapons?: string[]; gungameAttachments?: GunGameAttachmentKits; tags?: KillConfirmedTag[]; tagStats?: Record<string, { confirmations: number; denials: number }>; ctfFlags?: CtfFlags; ctfOvertime?: boolean; ctfBases?: {red:Vec3;blue:Vec3}; ctfRulesVersion?: number; orbitalCharge?: number; orbitalHolders?: string[]; orbitalRulesVersion?: number; hardpoint?: import("./game-mode-rules").HardpointState; searchDestroy?: import("./game-mode-rules").SearchDestroyState; droppedWeapons?: {id:string;ownerId:string;weaponId:string;slot:"primary"|"secondary";skinId:string;attachments:Record<string,string|null>;ammoRemaining:number;pos:Vec3;expiresAt:number;loadout?:LoadoutWire}[]; frontierAmmoRemaining?: Record<string,number>; bounty?: import("./bounty-rules").BountyState & { value:number } }
   | { t: "hit"; attackerId: string; victimId: string; damage: number; headshot: boolean; killed: boolean; weaponId: string; wonderKillEffectId?:string; botDifficulty?: KillDifficulty; defendedFlag?: boolean }
   | { t: "shieldBashPush"; victimId: string; pos: Vec3 }
   | { t: "kill"; entry: KillFeedEntry; botDifficulty?: KillDifficulty }
@@ -1787,6 +1794,7 @@ export interface MatchConfig {
   tagLifetimeMs: number;   // Kill Confirmed tag lifetime in ms; -1 means infinite
   ctfFlagResetMs: number; // CTF dropped flag return timer
   denialScoreEnabled: boolean; // friendly tag recoveries earn a point when true
+  bountyRules?: BountyScoring; // Most Wanted: which kill pays what
   operationId?: string;
   survivalTier?: SurvivalTier;
   timeOfDay?: TimeOfDay;
@@ -1795,12 +1803,13 @@ export interface MatchConfig {
 export const DEFAULT_CONFIG = (mode: GameMode, botCount: number): MatchConfig => ({
   mode,
   botCount,
-  scoreLimit: mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 200 : mode === "frontier" ? 75 : mode === "ctf" ? 3 : mode === "ffa" ? 30 : mode === "tdm" ? 60 : mode === "killconfirmed" ? 40 : 0,
-  timeLimit: mode === "survival" || mode === "gungame" || mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 600 : mode === "frontier" ? 600 : mode === "ctf" || mode === "killconfirmed" ? 600 : 360,
+  scoreLimit: mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 200 : mode === "frontier" ? 40 : mode === "ctf" ? 3 : mode === "ffa" ? 30 : mode === "tdm" ? 60 : mode === "killconfirmed" ? 40 : mode === "bounty" ? BOUNTY_DEFAULT_SCORE_LIMIT : 0,
+  timeLimit: mode === "survival" || mode === "gungame" || mode === "searchdestroy" ? 0 : mode === "hardpoint" ? 600 : mode === "frontier" ? 600 : mode === "ctf" || mode === "killconfirmed" || mode === "bounty" ? 480 : 360,
   friendlyFire: false,
   tagLifetimeMs: KC_TAG_LIFETIME_MS,
   ctfFlagResetMs: 30000,
   denialScoreEnabled: false,
+  bountyRules: mode === "bounty" ? "standard" : undefined,
   searchDestroyRoundTimeSeconds: mode === "searchdestroy" ? 120 : undefined,
   searchDestroyRoundsToWin: mode === "searchdestroy" ? 6 : undefined,
   survivalTier: mode === "survival" ? "default" : undefined,

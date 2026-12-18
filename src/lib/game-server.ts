@@ -21,6 +21,7 @@ import { clusterShots, clusterDamage, clusterLifetime, CLUSTER_ID, CLUSTER_MAX_D
 import { RIOT_SHIELD_ID, RIOT_SHIELD_HP, RIOT_SHIELD_RECHARGE_MS, rayRiotShield, damageRiotShield, shieldBlocksFire, hitRiotShield, tickRiotShield, accelerateRiotShield, riotBashProfile, RIOT_BASH_KNOCKBACK } from "./riot-shield";
 import { usesWonderCharges } from "./game-data";
 import { resolveMatchLoadout } from "./match-loadout";
+import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";
 import { cosmeticShopOwnership } from "./cosmetics";
 import { parseWeaponSetups } from "./weapon-setups";
 import { wonderModuleEffects, validWonderModule, validWonderFinish, validWonderKillEffect } from "./wonder-expansion";
@@ -104,7 +105,7 @@ import type {
 import {
   getMap, rayBox, rayCapsule, PLAYER_RADIUS, PLAYER_HEIGHT, EYE_HEIGHT, MAX_HEALTH, RESPAWN_DELAY_MS, DEFAULT_CONFIG,
   SURVIVAL_RESPAWN_MS, survivalWaveBotCount, survivalWaveHealthMul, survivalWaveDamageMul,
-  roomCapacity, mapAllowedForMode, teamSizeAllowed, teamSizesForMap, KC_PICKUP_RADIUS, killConfirmedPickupPoints, GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, GUN_GAME_TYPE_PROGRESSION_FALLBACK,
+  roomCapacity, mapAllowedForMode, teamSizeAllowed, teamSizesForMap, KC_PICKUP_RADIUS, killConfirmedPickupPoints, GUN_GAME_PROGRESSION, GUN_GAME_TYPE_PROGRESSION, GUN_GAME_TYPE_PROGRESSION_FALLBACK, isFreeForAllMode,
 } from "./game-protocol";
 import {
   weaponById, computeEffectiveStats, compatibleAttachments, effectiveHeatConfig, heatVentDurationMs, damageAtRange, maxWeaponHitRange, projectileSplashRadius, WEAPONS, isPrimaryWeaponCategory, weaponSupportsCharm, type AttachmentSlot, type WeaponStats,
@@ -237,6 +238,8 @@ interface Room {
   damageContributions: Map<string, Map<string, Contribution>>; // victimId -> allies recently damaging victim
   scores: Map<string, number>;         // playerId -> kills
   teamScores: { red: number; blue: number };
+  /** Most Wanted: the marked operative and when the mark started. */
+  bounty?: BountyState;
   flags: CtfFlags;
   overtime: boolean;
   orbitalCharge:number;
@@ -396,7 +399,7 @@ function hearBotNoise(room:Room,bot:PlayerNet & {ai:BotAI},now:number):void {
     if(noise.at<=(ai.lastAlert?.at??0) || now-noise.at>1500)break;
     if(noise.sourceId===bot.id)continue;
     const source=room.players.get(noise.sourceId)??room.bots.get(noise.sourceId);
-    if(!source?.alive || (room.mode!=="ffa"&&room.mode!=="gungame"&&source.team===bot.team))continue;
+    if(!source?.alive || (!isFreeForAllMode(room.mode)&&source.team===bot.team))continue;
     if(Math.hypot(noise.pos[0]-bot.pos[0],noise.pos[2]-bot.pos[2])>105)continue;
     const occluded=!hasLineOfSight(room,
       [bot.pos[0],bot.pos[1]+PLAYER_HEIGHT/2,bot.pos[2]],
@@ -653,7 +656,7 @@ function teamCount(room: Room, team: string): number {
 
 // Is the given team at its per-team size limit?
 function teamIsFull(room: Room, team: string): boolean {
-  if (room.mode === "ffa" || room.mode === "gungame") return room.players.size + room.bots.size >= room.capacity;
+  if (isFreeForAllMode(room.mode)) return room.players.size + room.bots.size >= room.capacity;
   if (room.mode === "survival") return room.players.size >= room.capacity;
   return teamCount(room, team) >= room.teamSize;
 }
@@ -755,7 +758,7 @@ function createLobbyRoom(
   const id = genId("match");
   const mode = cfg.mode;
   if(mode==="frontier")loadout=frontierSafeLoadout(loadout);
-  const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":mode==="searchdestroy"||mode==="hardpoint"||mode==="frontier"?"dustwater":"compound",mode));
+  const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":"compound",mode));
   const teamSize = cfg.teamSize;
   const capacity = roomCapacity(mode, teamSize, cfg.survivalPlayers === 2 ? 2 : 1);
   const config = DEFAULT_CONFIG(mode, mode === "survival" ? 0 : Math.max(0, capacity - 1));
@@ -769,6 +772,7 @@ function createLobbyRoom(
   // the progression length as the score limit).
   if (!isSurvival && !isGungame) {
     if (typeof cfg.scoreLimit === "number" && cfg.scoreLimit >= 0) config.scoreLimit = cfg.scoreLimit;
+    if (cfg.bountyRules === "standard" || cfg.bountyRules === "mostWantedOnly") config.bountyRules = cfg.bountyRules;
     if (typeof cfg.timeLimit === "number" && cfg.timeLimit >= 0) config.timeLimit = cfg.timeLimit;
     if (mode === "killconfirmed" && isValidKillConfirmedTagLifetimeMs(cfg.tagLifetimeMs ?? config.tagLifetimeMs)) config.tagLifetimeMs = cfg.tagLifetimeMs ?? config.tagLifetimeMs;
     if (mode === "killconfirmed") config.denialScoreEnabled = cfg.denialScoreEnabled === true;
@@ -906,6 +910,7 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
   room.elapsedSeconds = 0;
   // Reset scores/teamScores in case the lobby had any stale state.
   room.teamScores = { red: 0, blue: 0 };
+  room.bounty = room.mode === "bounty" ? createBountyState() : undefined;
   room.flags = createCtfFlags(room.map);
   room.overtime = false;
   room.orbitalCharge=0;room.orbitalHolders.clear();
@@ -1053,7 +1058,7 @@ function snapshot(room: Room): S2C {
     for (const [id, ms] of room.hardpointPlayerObjectiveMs) scores[id] = Math.floor(ms / 1000);
   }
   const base: S2C = {
-    t: "snapshot", serverNow:Date.now(), players, scores, teamScores: room.teamScores,
+    t: "snapshot", serverNow:Date.now(), players, scores, teamScores: room.teamScores, bounty: room.mode === "bounty" && room.bounty ? { ...room.bounty, value: bountyValue(room.bounty, Date.now()) } : undefined,
     timeLeft: Math.max(0, Math.ceil(room.timeLeft)),
     elapsedSeconds: Math.floor(room.elapsedSeconds ?? 0),
     clusterVolleys: [...room.clusterVolleys.values()].map(({done,dealt,...v})=>v),
@@ -1209,7 +1214,7 @@ function losBlocked(room: Room, origin: Vec3, dir: Vec3, maxT: number, ignoreOpe
   for (const c of coverForRay(room,origin,dir,maxT)) {
     if(ignoreOperationCart&&c.environmentId==="operation-escort-cart")continue;
     const t = rayBox(origin, dir, c.pos, c.size);
-    if (t !== null && t < maxT) return true;
+    if (t !== null && t > 1e-4 && t < maxT) return true;
   }
   return false;
 }
@@ -1238,7 +1243,7 @@ function fireRay(room: Room, attackerId: string, origin: Vec3, dir: Vec3, weapon
   for (const p of allCombatantsWithEscort(room)) {
     if (p.id === attackerId) continue;
     if (!p.alive) continue;
-    if(p.id!==OPERATION_ESCORT_TARGET_ID&&room.config.friendlyFire===false&&p.team===attackerTeam&&room.mode!=="ffa"&&room.mode!=="gungame")continue;
+    if(p.id!==OPERATION_ESCORT_TARGET_ID&&room.config.friendlyFire===false&&p.team===attackerTeam&&!isFreeForAllMode(room.mode))continue;
     if(p.id===OPERATION_ESCORT_TARGET_ID){
       // Only hostile bots can damage the co-op escort objective. Human players
       // are always on the protected side, regardless of their local team flag.
@@ -1324,7 +1329,7 @@ function detonateEquipmentMine(room: Room, id: string, mine: { pos: Vec3; ownerI
   const origin: Vec3 = [mine.pos[0], mine.pos[1] + .2, mine.pos[2]];
   for (const victim of allCombatants(room)) {
     if (!victim.alive || victim.spawnProtectedUntil && victim.spawnProtectedUntil > Date.now()) continue;
-    if (victim.id !== mine.ownerId && room.mode !== "ffa" && room.mode !== "gungame" &&
+    if (victim.id !== mine.ownerId && !isFreeForAllMode(room.mode) &&
         victim.team === owner.team) continue;
     const contact = mineContactPoint(origin, victim.pos);
     const distance = blastDistance(origin, contact);
@@ -1366,7 +1371,7 @@ function firePenetratingRay(room: Room, attackerId: string, origin: Vec3, dir: V
   for (const target of allCombatantsWithEscort(room)) {
     if (!target.alive || target.id === attackerId) continue;
     if (target.id!==OPERATION_ESCORT_TARGET_ID&&room.config.friendlyFire === false && target.team === attacker?.team &&
-        room.mode !== "ffa" && room.mode !== "gungame") continue;
+        !isFreeForAllMode(room.mode)) continue;
     const cart=target.id===OPERATION_ESCORT_TARGET_ID;
     const panel=cart?null:rayRiotShield(origin,dir,target);
     const body=cart?null:rayCombatantHit(origin,dir,target.pos);
@@ -1460,7 +1465,7 @@ function applyArcChains(room: Room, attacker: PlayerNet, first: PlayerNet, baseD
   const visited = new Set([first.id]);
   for (let jump = 1; jump <= special.jumps && !room.ended; jump++) {
     const candidates: ArcCandidate[] = allCombatants(room)
-      .filter(c => c.id !== attacker.id && (room.mode === "ffa" || room.mode === "gungame" || c.team !== attacker.team))
+      .filter(c => c.id !== attacker.id && (isFreeForAllMode(room.mode) || c.team !== attacker.team))
       .map(c => ({ id: c.id, pos: c.pos, team: c.team, alive: c.alive, protected: !!c.spawnProtectedUntil && c.spawnProtectedUntil > Date.now() }));
     const next = nextArcTarget(from, candidates, visited, special.radius, true, (a, b) => canChainThroughCover(room, a, b));
     if (!next) break;
@@ -1760,7 +1765,7 @@ function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:numbe
     allCombatantsWithEscort(room).filter(c=>c.id!==attacker.id).map(c=>({
       id:c.id,pos:c.pos,alive:c.alive,
       protected:(c.spawnProtectedUntil??0)>now,
-      friendly:room.config.friendlyFire===false&&room.mode!=="ffa"&&room.mode!=="gungame"&&c.id!==OPERATION_ESCORT_TARGET_ID&&c.team===attacker.team,
+      friendly:room.config.friendlyFire===false&&!isFreeForAllMode(room.mode)&&c.id!==OPERATION_ESCORT_TARGET_ID&&c.team===attacker.team,
     })),
     (c,dist)=>{
       const eye:Vec3=[attacker.pos[0],attacker.pos[1]+1.1,attacker.pos[2]];
@@ -1791,7 +1796,7 @@ function applyMeleeStrike(room:Room,attacker:PlayerNet,weaponId:string,now:numbe
     const pulseIds=orbitalPulseTargets(attacker.pos,eligible.map(c=>({
       id:c.id,pos:c.pos,alive:c.alive,
       protected:(c.spawnProtectedUntil??0)>now,
-      friendly:room.config.friendlyFire===false&&room.mode!=="ffa"&&room.mode!=="gungame"&&c.team===attacker.team,
+      friendly:room.config.friendlyFire===false&&!isFreeForAllMode(room.mode)&&c.team===attacker.team,
     })),pos=>{
       const dist=Math.hypot(pos[0]-attacker.pos[0],pos[2]-attacker.pos[2]);
       if(dist<.001)return false;
@@ -1916,7 +1921,7 @@ function tickGravityWells(room: Room, now: number) {
       destroyTurretsNear(room, well.pos, well.radius);
       for (const target of allCombatants(room)) {
         if (!target.alive || target.id === well.ownerId ||
-            (room.mode !== "ffa" && room.mode !== "gungame" && target.team === well.ownerTeam)) continue;
+            (!isFreeForAllMode(room.mode) && target.team === well.ownerTeam)) continue;
         const dx = target.pos[0] - well.pos[0], dz = target.pos[2] - well.pos[2];
         const dy = target.pos[1] + PLAYER_HEIGHT / 2 - well.pos[1];
         const distance = Math.hypot(dx, dy, dz);
@@ -1928,7 +1933,7 @@ function tickGravityWells(room: Room, now: number) {
       continue;
     }
     for (const bot of room.bots.values()) {
-      if (!bot.alive || (room.mode !== "ffa" && room.mode !== "gungame" && bot.team === well.ownerTeam) ||
+      if (!bot.alive || (!isFreeForAllMode(room.mode) && bot.team === well.ownerTeam) ||
           (bot.spawnProtectedUntil && bot.spawnProtectedUntil > now)) continue;
       const pull=wonderModuleEffects("wonder_singularity",room.loadouts.get(well.ownerId)?.wonderModuleId).pullMul;
       const [dx, dz] = gravityPullOffset(well.pos, bot.pos, well.radius, pull / 20);
@@ -1947,7 +1952,7 @@ function tickWonderFields(room:Room,now:number){
   if(now<field.tickAt)continue;
   field.tickAt=now+500;
   for(const victim of allCombatants(room)){
-   if(!victim.alive||victim.id===field.ownerId||(room.mode!=="ffa"&&room.mode!=="gungame"&&!room.config.friendlyFire&&victim.team===field.ownerTeam))continue;
+   if(!victim.alive||victim.id===field.ownerId||(!isFreeForAllMode(room.mode)&&!room.config.friendlyFire&&victim.team===field.ownerTeam))continue;
    if(Math.hypot(victim.pos[0]-field.pos[0],victim.pos[2]-field.pos[2])>field.radius)continue;
    if(!hasLineOfSight(room,[field.pos[0],field.pos[1]+.35,field.pos[2]],[victim.pos[0],victim.pos[1]+.9,victim.pos[2]]))continue;
    applyDamage(room,field.ownerId,victim,field.kind==="flame"?7:5,false,field.weaponId);
@@ -1966,7 +1971,7 @@ function placeWonderField(room:Room,owner:PlayerNet,weaponId:string,kind:"flame"
  * Damage and targeting always resolve on the authoritative match server.
  */
 function stormCandidates(room:Room,ownerId:string,ownerTeam:string,now:number):StormVictim[]{
-  const allowFriendly=room.config.friendlyFire===true||room.mode==="ffa"||room.mode==="gungame";
+  const allowFriendly=room.config.friendlyFire===true||isFreeForAllMode(room.mode);
   return allCombatants(room).map(c=>({
     id:c.id,pos:c.pos,alive:c.alive,team:c.team,
     protected:!!c.spawnProtectedUntil&&c.spawnProtectedUntil>now,
@@ -1974,7 +1979,7 @@ function stormCandidates(room:Room,ownerId:string,ownerTeam:string,now:number):S
 }
 function serverStormChain(room:Room,ownerId:string,ownerTeam:string,first:PlayerNet,
   baseDamage:number,maxJumps:number,now:number,hitCounts?:Map<string,number>){
-  const allowFriendly=room.config.friendlyFire===true||room.mode==="ffa"||room.mode==="gungame";
+  const allowFriendly=room.config.friendlyFire===true||isFreeForAllMode(room.mode);
   const visited=new Set([first.id]);
   let from:Vec3=[first.pos[0],first.pos[1]+1.05,first.pos[2]];
   for(let jump=1;jump<=maxJumps&&!room.ended;jump++){
@@ -2010,7 +2015,7 @@ function serverPlaceStormMine(room:Room,ownerId:string,ownerTeam:string,pos:Vec3
   io.to(room.id).emit("message",{t:"stormMinePlaced",id:mine.id,pos,expiresAt:mine.expiresAt,ownerId:mine.ownerId,ownerTeam:mine.ownerTeam} as S2C);
 }
 function tickStormMines(room:Room,now:number){
-  const allowFriendly=room.config.friendlyFire===true||room.mode==="ffa"||room.mode==="gungame";
+  const allowFriendly=room.config.friendlyFire===true||isFreeForAllMode(room.mode);
   for(const [id,mine] of room.stormMines){
     if(now>=mine.expiresAt){
       room.stormMines.delete(id);
@@ -2096,7 +2101,7 @@ function tickSpecialEffects(room: Room, now: number) {
     }
     const origin: Vec3 = [mine.pos[0], mine.pos[1] + .2, mine.pos[2]];
     const enemies = allCombatants(room).filter(c => c.alive && c.id !== mine.ownerId &&
-      (room.mode === "ffa" || room.mode === "gungame" || c.team !== owner.team) &&
+      (isFreeForAllMode(room.mode) || c.team !== owner.team) &&
       !(c.spawnProtectedUntil && c.spawnProtectedUntil > now));
     const distance = (c: PlayerNet) => blastDistance(origin, mineContactPoint(origin, c.pos));
     const trigger = enemies.filter(c => distance(c) <= MINE_TRIGGER_RADIUS &&
@@ -2188,7 +2193,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
   const hitSource=room.players.get(attackerId)??room.bots.get(attackerId);
   const hurtBot=room.bots.get(victim.id);
   if(hurtBot?.ai && hitSource?.alive && hitSource.id!==victim.id &&
-      (room.mode==="ffa"||room.mode==="gungame"||hitSource.team!==victim.team)){
+      (isFreeForAllMode(room.mode)||hitSource.team!==victim.team)){
     hurtBot.ai.lastAlert=botRememberHit(hitSource.id,hitSource.pos,Date.now());
     hurtBot.ai.nextDecisionAt=0;
   }
@@ -2252,7 +2257,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
       const owner=room.players.get(poison.attackerId)??room.bots.get(poison.attackerId);
       for(const other of allCombatants(room)){
         if(!other.alive||other.id===victim.id||other.id===poison.attackerId||
-           (room.mode!=="ffa"&&room.mode!=="gungame"&&other.team===owner?.team))continue;
+           (!isFreeForAllMode(room.mode)&&other.team===owner?.team))continue;
         if(Math.hypot(other.pos[0]-victim.pos[0],other.pos[2]-victim.pos[2])<=3.5&&
           hasLineOfSight(room,[victim.pos[0],victim.pos[1]+1,victim.pos[2]],
           [other.pos[0],other.pos[1]+1,other.pos[2]]))room.poison.set(other.id,{
@@ -2266,7 +2271,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
         const owner=room.players.get(attackerId)??room.bots.get(attackerId);
         if(owner){
           const candidates=allCombatants(room).filter(e=>e.alive&&e.id!==victim.id&&e.id!==owner.id&&
-            (room.mode==="ffa"||room.mode==="gungame"||e.team!==owner.team)&&
+            (isFreeForAllMode(room.mode)||e.team!==owner.team)&&
             Math.hypot(e.pos[0]-victim.pos[0],e.pos[2]-victim.pos[2])<12&&
             hasLineOfSight(room,victim.pos,[e.pos[0],e.pos[1]+1,e.pos[2]]));
           if(candidates.length)room.smartTags.set(attackerId,[...tags.filter(t=>t.id!==victim.id),{id:candidates[0].id,expiresAt:Date.now()+SMART_TAG_MS}].slice(-SMART_MAX_TAGS));
@@ -2331,7 +2336,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
       }
       io.to(room.id).emit("message",{t:"orbitalReward",playerId:victim.id,active:false} as S2C);
     }
-    if(attacker && attacker.id!==victim.id && (room.mode==="ffa"||room.mode==="gungame"||attacker.team!==victim.team) && reactorObjective(room.map)){
+    if(attacker && attacker.id!==victim.id && (isFreeForAllMode(room.mode)||attacker.team!==victim.team) && reactorObjective(room.map)){
       // Either the attacker OR the defeated combatant can be in the central
       // charge zone; the server validates opponent ownership before counting.
       const charge=orbitalRecordKill(room.orbitalCharge,victim.pos,room.map,attacker.pos);
@@ -2396,7 +2401,17 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
       }
       attacker.kills += 1;
       // Kill Confirmed awards score only when the dropped tag is collected.
-      if (room.mode !== "killconfirmed" && room.mode !== "ctf") room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + 1);
+      if (room.mode === "bounty") {
+        // Most Wanted: an ordinary kill pays 1, a kill made while you carry the
+        // mark pays an accelerating bonus, and dropping the mark pays its full
+        // value. `mostWantedOnly` pays the mark's kills alone.
+        const bountyNow = Date.now();
+        const award = bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard");
+        room.bounty = award.state;
+        room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + award.points);
+      } else if (room.mode !== "killconfirmed" && room.mode !== "ctf") {
+        room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + 1);
+      }
       if (room.mode === "tdm" || room.mode === "frontier") {
         room.teamScores[attacker.team as "red" | "blue"] += 1;
       }
@@ -2505,7 +2520,9 @@ function applyQueuedLoadout(room: Room, p: PlayerNet) {
     room.frontierAmmoRemaining??=new Map();
     const atts=queued.secondaryWeaponId===p.weaponId?queued.secondaryAttachments:queued.attachments;
     const capacity=computeEffectiveStats(weaponById(p.weaponId),atts).magSize;
-    room.frontierAmmoRemaining.set(p.id,capacity+frontierReserveAmmo(capacity*3));
+    const baseTotal = capacity + frontierReserveAmmo(capacity * 3);
+    const existing = room.frontierAmmoRemaining.get(p.id) ?? 0;
+    room.frontierAmmoRemaining.set(p.id, Math.max(existing, baseTotal));
   }
   p.weaponSkinId = queued.weaponSkinId;
   p.playerSkinId = queued.playerSkinId;
@@ -2658,7 +2675,8 @@ function checkWin(room: Room) {
   if (room.mode === "survival") return; // endless — game over handled on reinforcement depletion
   if (room.mode === "gungame") return; // ONLY the final melee-tier kill ends Gun Game (applyDamage).
   if (room.config.scoreLimit <= 0) return; // zero disables score target
-  if (room.mode === "ffa") {
+  if (room.mode === "ffa" || room.mode === "bounty") {
+    // Both score per operative, not per team: first operative to the target wins.
     for (const [, k] of room.scores) if (k >= room.config.scoreLimit) return endMatch(room);
   } else {
     if (room.teamScores.red >= room.config.scoreLimit || room.teamScores.blue >= room.config.scoreLimit) return endMatch(room);
@@ -2754,7 +2772,7 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
     const playerKey = room.playerKeys.get(socketId);
     const meStanding = standings.find((s) => s.id === socketId);
     const placement = Math.max(1, standings.findIndex((s) => s.id === socketId) + 1);
-    const isFfaStyle = room.mode === "ffa" || room.mode === "gungame";
+    const isFfaStyle = isFreeForAllMode(room.mode);
     const playerWon = room.operation
       ? winnerTeam === "blue"
       : room.mode === "survival"
@@ -3146,6 +3164,21 @@ function tickRoom(room:Room){
 }
 function tickRoomSimulation(room: Room) {
   if (room.ended) return;
+  // Most Wanted: keep the mark on somebody who is actually alive and in the
+  // match. A disconnected or dead target would otherwise leave the mode with
+  // nothing to hunt until the next kill.
+  if (room.mode === "bounty") {
+    const now = Date.now();
+    const candidates: { id: string; score: number; alive: boolean }[] = [];
+    for (const p of room.players.values()) {
+      candidates.push({ id: p.id, score: room.scores.get(p.id) ?? 0, alive: !!p.alive });
+    }
+    for (const b of room.bots.values()) {
+      if (!room.bots.get(b.id)) continue;
+      candidates.push({ id: b.id, score: room.scores.get(b.id) ?? 0, alive: !!b.alive });
+    }
+    room.bounty = bountyReconcile(room.bounty ?? createBountyState(), candidates, now);
+  }
   room.routeBudget??=new BotRouteBudget();
   room.routeBudget.beginTick(denseBotMap(room)?1:2);
   if(room.mode==="survival"){
@@ -3491,7 +3524,7 @@ function nearestEnemy(room: Room, p: PlayerNet): PlayerNet | null {
     .sort((a,b)=>Number(a.isBot)-Number(b.isBot))??allCombatants(room)),...(escort?[escort]:[])];
   for (const e of candidates) {
     if (e.id === p.id || !e.alive || (room.mode === "survival" && (e.isBot || room.downed.has(e.id)))) continue;
-    if (e.id!==OPERATION_ESCORT_TARGET_ID&&e.team === p.team && room.mode !== "ffa" && room.mode !== "gungame") continue;
+    if (e.id!==OPERATION_ESCORT_TARGET_ID&&e.team === p.team && !isFreeForAllMode(room.mode)) continue;
     const d = Math.hypot(e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]);
     const priorityDistance=e.id===OPERATION_ESCORT_TARGET_ID?d*.78:d;
     if (priorityDistance >= bestD) continue;
@@ -3694,7 +3727,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           if(room.loadouts.get(p.id)?.wonderModuleId==="residual_beacon"){
             const origin:Vec3=[...anchor.pos] as Vec3;
             const ids=allCombatantsWithEscort(room).filter(e=>e.alive&&e.id!==p.id&&
-              (room.mode==="ffa"||room.mode==="gungame"||e.team!==p.team)&&
+              (isFreeForAllMode(room.mode)||e.team!==p.team)&&
               Math.hypot(e.pos[0]-origin[0],e.pos[2]-origin[2])<12&&
               hasLineOfSight(room,origin,[e.pos[0],e.pos[1]+1,e.pos[2]])).map(e=>e.id);
             io.to(p.id).emit("message",{t:"harbingerScan",ids,durationMs:2200} as S2C);
@@ -3730,13 +3763,13 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           room.wonderCharges.set(key,next);
         }
       }
-      const heatAtts = equippedLoadout?.secondaryWeaponId === p.weaponId
-        ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments;
-      const heat = effectiveHeatConfig(weapon,room.mode==="gungame"
-        ? {sight:null,barrel:null,grip:null,magazine:null}
-        : (heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null}));
+      const heatAtts = room.mode === "gungame"
+        ? room.gungameAttachments[weapon.id]
+        : (equippedLoadout?.secondaryWeaponId === p.weaponId
+          ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments);
+      const heat = effectiveHeatConfig(weapon, heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
       const heatIsConversion = heat!==null && weapon.special?.kind!=="heat";
-      const precisionChargeActive=room.mode!=="gungame"&&weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
+      const precisionChargeActive=weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
       const precisionHeldMs=precisionChargeActive?Math.max(0,now-(room.adsStartedAt.get(p.id)??now)):0;
       // Charge and heat are the same number: the held sight lifts this gauge and
       // the shot is worth whatever the gauge reads when it leaves.
@@ -3884,7 +3917,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       if(weapon.category!=="melee"&&!weapon.wonder){
         const maxDist=Math.min(maxWeaponHitRange(eff.range,eff),shotCoverStop??Infinity);
         const hits=[...room.harbingerDrones.values()].filter(d=>d.ownerId!==p.id&&
-          (room.mode==="ffa"||room.mode==="gungame"||d.ownerTeam!==p.team))
+          (isFreeForAllMode(room.mode)||d.ownerTeam!==p.team))
           .map(d=>({drone:d,t:harbingerRayHit(msg.origin,shotDir,d.pos,maxDist)}))
           .filter(h=>h.t!==null).sort((a,b)=>(a.t??0)-(b.t??0));
         if(hits.length){
@@ -3958,7 +3991,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const center:Vec3=[feet[0],feet[1]+.12,feet[2]];
         io.to(room.id).emit("message",{t:"wonderBeam",from:center,to:center,kind:"seismic"} as S2C);
         for(const target of allCombatantsWithEscort(room)){
-          if(target.id===p.id||!target.alive||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===p.team))continue;
+          if(target.id===p.id||!target.alive||(!room.config.friendlyFire&&!isFreeForAllMode(room.mode)&&target.team===p.team))continue;
           if(!seismicPulseHit(feet,target.pos,radius))continue;
           if(!hasLineOfSight(room,[feet[0],feet[1]+1,feet[2]],[target.pos[0],target.pos[1]+1,target.pos[2]]))continue;
           applyDamage(room,p.id,target,eff.damage,false,weapon.id);
@@ -3977,7 +4010,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const end:Vec3=[msg.origin[0]+shotDir[0]*range,msg.origin[1]+shotDir[1]*range,msg.origin[2]+shotDir[2]*range];
         io.to(room.id).emit("message",{t:"wonderBeam",from:msg.origin,to:end,kind:"cryo"} as S2C);
         for(const target of allCombatantsWithEscort(room)){
-          if(target.id===p.id||!target.alive||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===p.team))continue;
+          if(target.id===p.id||!target.alive||(!room.config.friendlyFire&&!isFreeForAllMode(room.mode)&&target.team===p.team))continue;
           const point:Vec3=[target.pos[0],target.pos[1]+1,target.pos[2]];
           if(!wonderConeHit(msg.origin,shotDir,point,range,cosine)||!hasLineOfSight(room,msg.origin,point))continue;
           applyDamage(room,p.id,target,eff.damage,false,weapon.id);
@@ -4001,7 +4034,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           const d:Vec3=[toVec[0]/distance,toVec[1]/distance,toVec[2]/distance];
           io.to(room.id).emit("message",{t:"wonderBeam",from:segment.from,to:segment.to,kind:"ripper"} as S2C);
           for(const target of allCombatantsWithEscort(room)){
-            if(!target.alive||target.id===p.id||hitIds.has(target.id)||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===p.team))continue;
+            if(!target.alive||target.id===p.id||hitIds.has(target.id)||(!room.config.friendlyFire&&!isFreeForAllMode(room.mode)&&target.team===p.team))continue;
             const hit=rayCapsule(segment.from,d,[target.pos[0],target.pos[1]+1,target.pos[2]],PLAYER_RADIUS,PLAYER_HEIGHT);
             if(hit&&hit.t<=distance){hitIds.add(target.id);
               applyDamage(room,p.id,target,eff.damage*segment.damageScale,false,weapon.id);}
@@ -4025,7 +4058,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const victims=marks.map(t=>allCombatantsWithEscort(room).find(c=>c.id===t.id))
           .filter((c):c is PlayerNet=>!!c&&c.alive&&
             (!c.spawnProtectedUntil||c.spawnProtectedUntil<=now)&&
-            (room.config.friendlyFire||room.mode==="ffa"||room.mode==="gungame"||c.team!==p.team)&&
+            (room.config.friendlyFire||isFreeForAllMode(room.mode)||c.team!==p.team)&&
             Math.hypot(c.pos[0]-msg.origin[0],c.pos[2]-msg.origin[2])<=eff.range&&
             hasLineOfSight(room,msg.origin,[c.pos[0],c.pos[1]+1.05,c.pos[2]]))
           .slice(0,mod.targets||SMART_MAX_TAGS);
@@ -4049,7 +4082,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
       if(weapon.wonder?.kind==="flame"){
         const len=Math.hypot(...shotDir)||1,dir:Vec3=[shotDir[0]/len,shotDir[1]/len,shotDir[2]/len];
         for(const victim of allCombatantsWithEscort(room)){
-          if(victim.id===p.id||!victim.alive||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&victim.team===p.team))continue;
+          if(victim.id===p.id||!victim.alive||(!room.config.friendlyFire&&!isFreeForAllMode(room.mode)&&victim.team===p.team))continue;
           const target:Vec3=[victim.pos[0],victim.pos[1]+1,victim.pos[2]];
           if(wonderConeHit(msg.origin,dir,target,eff.range,Math.cos(70*Math.PI/180*mod.radiusMul))&&
               Math.abs(target[1]-msg.origin[1])<=2.3&&hasLineOfSight(room,msg.origin,target))
@@ -4064,7 +4097,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const point:Vec3=[impact[0],p.pos[1]+.12,impact[2]];
         placeWonderField(room,p,weapon.id,"sludge",point,weapon.wonder.radius,now,8500);
         for(const victim of allCombatantsWithEscort(room)){
-          if(victim.id===p.id||!victim.alive||(!room.config.friendlyFire&&room.mode!=="ffa"&&room.mode!=="gungame"&&victim.team===p.team))continue;
+          if(victim.id===p.id||!victim.alive||(!room.config.friendlyFire&&!isFreeForAllMode(room.mode)&&victim.team===p.team))continue;
           if(Math.hypot(victim.pos[0]-point[0],victim.pos[2]-point[2])<=weapon.wonder.radius&&
             hasLineOfSight(room,[point[0],point[1]+.5,point[2]],[victim.pos[0],victim.pos[1]+1,victim.pos[2]]))
               applyDamage(room,p.id,victim,eff.damage,false,weapon.id);
@@ -4133,7 +4166,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         // not keep flying to the distant back wall on a slight aim miss.
         if (weapon.wonder?.kind === "singularity") {
           const candidates = allCombatantsWithEscort(room).filter(e => e.id !== p.id && e.alive &&
-            (room.mode === "ffa" || room.mode === "gungame" || e.team !== p.team))
+            (isFreeForAllMode(room.mode) || e.team !== p.team))
             .map(e => [e.pos[0], e.pos[1] + PLAYER_HEIGHT / 2, e.pos[2]] as Vec3);
           const targetT = gravityTargetDistance(msg.origin, dir, candidates, impactT);
           if (targetT !== null) impactT = Math.min(impactT, targetT);
@@ -4267,7 +4300,7 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
               if(progress.pulse){
                 const until=now+CDP_FLASH_MS;
                 for(const target of allCombatants(room)){
-                  if(!target.alive||target.id===p.id||room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===p.team)continue;
+                  if(!target.alive||target.id===p.id||!isFreeForAllMode(room.mode)&&target.team===p.team)continue;
                   const distance=Math.hypot(target.pos[0]-hit.victim.pos[0],target.pos[1]-hit.victim.pos[1],target.pos[2]-hit.victim.pos[2]);
                   if(distance>CDP_PULSE_RADIUS||!hasLineOfSight(room,[hit.victim.pos[0],hit.victim.pos[1]+1.1,hit.victim.pos[2]],[target.pos[0],target.pos[1]+1.1,target.pos[2]]))continue;
                   const visualMs=CDP_FLASH_MS;
@@ -4506,7 +4539,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
 
   // Bots can disable hostile drones when no nearby opponent is available.
   const scout=[...room.harbingerDrones.values()].filter(d=>d.ownerId!==bot.id&&
-    (room.mode==="ffa"||room.mode==="gungame"||d.ownerTeam!==bot.team)&&
+    (isFreeForAllMode(room.mode)||d.ownerTeam!==bot.team)&&
     Math.hypot(bot.pos[0]-d.pos[0],bot.pos[2]-d.pos[2])<22&&
     hasLineOfSight(room,[bot.pos[0],bot.pos[1]+1.4,bot.pos[2]],d.pos))
     .sort((a,b)=>Math.hypot(bot.pos[0]-a.pos[0],bot.pos[2]-a.pos[2])-
@@ -4536,12 +4569,12 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     const alertSource=alert?room.players.get(alert.sourceId)??room.bots.get(alert.sourceId):null;
     const audioInvestigation=!enemy?botAlertInvestigation(alert,bot.pos,now,ai.difficulty,
       ai.archetype,!!alertSource?.alive &&
-      (room.mode==="ffa"||room.mode==="gungame"||alertSource.team!==bot.team)):null;
+      (isFreeForAllMode(room.mode)||alertSource.team!==bot.team)):null;
     if(alert&&!audioInvestigation&&!enemy)ai.lastAlert=null;
     if(enemy)ai.lastAlert=null;
     const investigation=!enemy ? botInvestigation(remembered,bot.pos,now,
       ai.difficulty,ai.archetype,!!rememberedEnemy?.alive &&
-      (room.mode==="ffa"||room.mode==="gungame"||rememberedEnemy.team!==bot.team),
+      (isFreeForAllMode(room.mode)||rememberedEnemy.team!==bot.team),
       bot.id) : null;
     if(remembered&&!investigation&&!enemy)ai.lastSighting=null;
     // In Kill Confirmed, bots pursue nearby tags (enemy confirms or friendly
@@ -4734,7 +4767,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       perkBaseSpeedMultiplier:botMovementPerkMultiplier(perk),
       weaponMoveSpeedMultiplier:ctfCarrierWeaponSpeed(eff.moveSpeed,botCarryingFlag),
       orbitalMultiplier:orbitalReaperEquipped(room.map,bot.weaponId)&&!botCarryingFlag?ORBITAL_REAPER_SPEED_MULTIPLIER:1,
-      environmentMultiplier:sludgeMovementFactor(bot.pos,bot.team,now,[...room.wonderFields.values()],room.mode==="ffa"||room.mode==="gungame") * floodgateWaterEffect(bot.pos[0],bot.pos[1],bot.pos[2],floodAge,room.map.cover).speedMultiplier * ((room.cryoSlowUntil.get(bot.id)??0)>now?CRYO_SLOW_FACTOR:1),
+      environmentMultiplier:sludgeMovementFactor(bot.pos,bot.team,now,[...room.wonderFields.values()],isFreeForAllMode(room.mode)) * floodgateWaterEffect(bot.pos[0],bot.pos[1],bot.pos[2],floodAge,room.map.cover).speedMultiplier * ((room.cryoSlowUntil.get(bot.id)??0)>now?CRYO_SLOW_FACTOR:1),
     });
     const ideal = weapon.category==="melee" ? Math.max(.7,weapon.stats.range-.15) : stance.idealDistance;
     // Melee bots must close to the actual weapon's reach, not stop 3m short.
@@ -4890,7 +4923,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
               protected:!!c.spawnProtectedUntil&&c.spawnProtectedUntil>now,
             }));
             const selected=selectSmartTargets(origin,dir,candidates,bot.team,
-              room.mode==="ffa"||room.mode==="gungame"||room.config.friendlyFire===true,
+              isFreeForAllMode(room.mode)||room.config.friendlyFire===true,
               wonder.stats.range,point=>hasLineOfSight(room,origin,[...point] as Vec3));
             room.smartTags.set(bot.id,selected.map(c=>({id:c.id,expiresAt:now+SMART_TAG_MS})));
           }
@@ -5309,7 +5342,7 @@ function tickFlashBreacher(room:Room,p:PlayerNet,now:number){
 function applyLmgSuppression(room:Room,shooter:PlayerNet,origin:Vec3,dir:Vec3,range:number,now:number){
   const end:Vec3=[origin[0]+dir[0]*range,origin[1]+dir[1]*range,origin[2]+dir[2]*range];
   for(const target of allCombatants(room)){
-    if(target.id===shooter.id||!target.alive||room.mode!=="ffa"&&room.mode!=="gungame"&&target.team===shooter.team)continue;
+    if(target.id===shooter.id||!target.alive||!isFreeForAllMode(room.mode)&&target.team===shooter.team)continue;
     const point=[target.pos[0],target.pos[1]+1.05,target.pos[2]] as Vec3;
     const seg=[end[0]-origin[0],end[1]-origin[1],end[2]-origin[2]],len2=seg[0]*seg[0]+seg[1]*seg[1]+seg[2]*seg[2];
     const t=len2?Math.max(0,Math.min(1,((point[0]-origin[0])*seg[0]+(point[1]-origin[1])*seg[1]+(point[2]-origin[2])*seg[2])/len2)):0;
@@ -5585,7 +5618,7 @@ async function handle(socket: any, msg: C2S) {
          const dx=next[0]-p.pos[0],dz=next[2]-p.pos[2],dist=Math.hypot(dx,dz),maxStep=elapsed*.006*CRYO_SLOW_FACTOR+.1;
          if(dist>maxStep)next=[p.pos[0]+dx*maxStep/dist,next[1],p.pos[2]+dz*maxStep/dist];
        }
-       const factor=sludgeMovementFactor(p.pos,p.team,moveNow,[...room.wonderFields.values()],room.mode==="ffa"||room.mode==="gungame");
+       const factor=sludgeMovementFactor(p.pos,p.team,moveNow,[...room.wonderFields.values()],isFreeForAllMode(room.mode));
        if(factor<1){
         const elapsed=Math.min(250,Math.max(16,moveNow-(room.lastMotionAt.get(socket.id)??moveNow-50)));
         const maxTravel=elapsed*.0035+.15;
@@ -5660,7 +5693,7 @@ async function handle(socket: any, msg: C2S) {
             .map(x=>({id:x.id,pos:x.pos,alive:x.alive,team:x.team,
               protected:!!x.spawnProtectedUntil&&x.spawnProtectedUntil>moveNow}));
           for(const target of selectSmartTargets(origin,dir,options,p.team,
-            room.mode==="ffa"||room.mode==="gungame"||room.config.friendlyFire===true,
+            isFreeForAllMode(room.mode)||room.config.friendlyFire===true,
             weaponById(p.weaponId).stats.range,
             point=>hasLineOfSight(room,origin,[...point] as Vec3))){
             const existing=prev.findIndex(t=>t.id===target.id);
@@ -5951,7 +5984,9 @@ async function handle(socket: any, msg: C2S) {
       if (usesWonderCharges(weaponById(player.weaponId)) || isThrowingKnife(player.weaponId)) return; // Never manually reload knives or Wonders.
       if(player.weaponId==="crossbow_reclaimer"&&magazine==="mag_bolt_heavy")
         return; // heavy bolts are never replenished by standard reload
-      const reloadAtts = loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments;
+      const reloadAtts = room.mode === "gungame"
+        ? room.gungameAttachments[player.weaponId]
+        : (loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments);
       const special = weaponById(player.weaponId).special;
       const heatConfig = effectiveHeatConfig(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
       // Heat cannons and heat CONVERSIONS both vent with R; the conversion
@@ -6195,6 +6230,10 @@ async function handle(socket: any, msg: C2S) {
       const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const cfg = msg.config;
+      if(cfg.mode==="frontier"||cfg.mapId==="dustwater"){
+        socket.emit("message",{t:"roomError",message:"Frontier mode and Dustwater are temporarily disabled."} as S2C);
+        break;
+      }
       if(cfg.operationId!==undefined&&!operationConfigValid(cfg)){
         socket.emit("message",{t:"roomError",message:"Invalid Operations mission or map selection."} as S2C);break;
       }

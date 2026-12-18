@@ -9,8 +9,8 @@ import {
 } from "../src/lib/castle-wall-dressing";
 import {
   FOREST_BASE_TREES,FOREST_CANOPY_COVER,FOREST_CANOPY_TREES,FOREST_TREE_DECKS,
-  FOREST_TREE_LADDERS,FOREST_TREE_PARAPETS,FOREST_TREE_TRUNKS,FOREST_CANOPY_BRIDGES,forestLadderOffset,
-  FOREST_PATHWAY_HALF,
+  FOREST_TREE_LADDERS,FOREST_TREE_PARAPETS,FOREST_TREE_TRUNKS,FOREST_CANOPY_BRIDGES,FOREST_CANOPY_DECKS,forestCoverRenderedByProxy,forestLadderOffset,
+  FOREST_PATHWAY_HALF,FOREST_PATHWAY_STEP,
 } from "../src/lib/forest-warfare";
 import {botGroundHeight,botMoveBlocked} from "../src/lib/bot-physics";
 
@@ -77,7 +77,8 @@ describe("Climbable ladders (Breakwater crane and Forest Warfare)",()=>{
       Math.abs(c.pos[0]-12.145)<.01&&Math.abs(c.pos[2]-crane.z)<.01)!;
     expect(ladderLanding).toBeDefined();
     expect(top(ladderLanding)).toBeCloseTo(ladder.h!,5);
-    expect(Math.abs(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x)).toBeLessThanOrEqual(.1);
+    expect(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x).toBeGreaterThanOrEqual(.35);
+    expect(ladderLanding.pos[0]+ladderLanding.size[0]-ladder.x).toBeLessThanOrEqual(.45);
     // Every plate of the lookout touches the next one, from the deck the squads
     // fight over out to the ladder: no plate is reachable only by jumping.
     const walkway=MAPS.shipyard.cover
@@ -151,6 +152,12 @@ describe("Breakwater freight containers",()=>{
 });
 
 describe("Forest Warfare giants",()=>{
+  test("custom hatched decks are not overdrawn by collision proxies",()=>{
+    expect(FOREST_CANOPY_DECKS.length).toBeGreaterThan(300);
+    expect(FOREST_CANOPY_DECKS.every(deck=>!forestCoverRenderedByProxy(deck))).toBe(true);
+    expect(FOREST_CANOPY_BRIDGES.filter(b=>b.ballisticId?.startsWith("forest:path:")).every(
+      bridge=>forestCoverRenderedByProxy(bridge))).toBe(true);
+  });
   test("home tree trunks are solid and ladders are climb volumes through deck hatches",()=>{
     expect(FOREST_TREE_TRUNKS.length).toBe(FOREST_BASE_TREES.length+FOREST_CANOPY_TREES.length);
     for(const tree of FOREST_BASE_TREES){
@@ -190,7 +197,8 @@ describe("Forest Warfare giants",()=>{
     // Round 22: the canopy is a hub network, not a single flat ring. Each hub
     // stands at its own height and is joined to at least one other hub by a
     // pathway whose decking actually reaches its rim.
-    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(4);
+    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(12);
+    expect(FOREST_CANOPY_TREES.filter(t=>Math.abs(t.x)>=80).length).toBeGreaterThanOrEqual(4);
     const tops=FOREST_CANOPY_TREES.map(t=>t.top);
     expect(new Set(tops).size).toBe(tops.length);          // all different
     expect(Math.max(...tops)-Math.min(...tops)).toBeGreaterThan(3);
@@ -205,11 +213,8 @@ describe("Forest Warfare giants",()=>{
         deck.some(d=>touchesXZ(b,d,.06)));
       expect(touchingPathways.length,`hub ${tree.x},${tree.z} has no pathway`).toBeGreaterThanOrEqual(1);
     }
-    // Pathways join the home deck rims rather than running over them. The deck
-    // is sliced with 5 cm of outward padding and a pathway slice reaches 1.5 cm
-    // past its neighbour, so the seam can overlap by a slice lip — but the
-    // pathway's top face sits FOREST_PATHWAY_LIP below the deck, so the two
-    // never present coplanar surfaces to z-fight.
+    // Pathways join the home deck rims with only a tiny 1.5 cm reveal; the
+    // visible and collision surfaces should not form a wide gap or overlap.
     for(const slab of FOREST_CANOPY_BRIDGES)
       for(const deck of FOREST_TREE_DECKS){
         const ox=slab.size[0]+deck.size[0]-Math.abs(slab.pos[0]-deck.pos[0]);
@@ -231,7 +236,7 @@ describe("Forest Warfare giants",()=>{
     // the network can be walked from ground to ground without a jump.
     for(const a of FOREST_CANOPY_BRIDGES) for(const b of FOREST_CANOPY_BRIDGES){
       if(a===b||!touchesXZ(a,b,.02))continue;
-      expect(Math.abs(top(a)-top(b))).toBeLessThanOrEqual(.42);
+      expect(Math.abs(top(a)-top(b))).toBeLessThanOrEqual(FOREST_PATHWAY_STEP+1e-6);
     }
     // ...and the whole thing is one connected graph, decks included.
     const platforms=FOREST_CANOPY_COVER,seen=new Set<number>([0]),queue=[0];

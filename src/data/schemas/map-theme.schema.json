@@ -309,7 +309,10 @@
                 "pavers",
                 "snow",
                 "asphalt",
-                "grass"
+                "grass",
+                "ice_panel",
+                "hydro_concrete",
+                "orbital_panel"
               ]
             },
             "tileSize": {
@@ -358,7 +361,10 @@
                 "pavers",
                 "snow",
                 "asphalt",
-                "grass"
+                "grass",
+                "ice_panel",
+                "hydro_concrete",
+                "orbital_panel"
               ]
             },
             "tileSize": {
@@ -407,7 +413,10 @@
                 "pavers",
                 "snow",
                 "asphalt",
-                "grass"
+                "grass",
+                "ice_panel",
+                "hydro_concrete",
+                "orbital_panel"
               ]
             },
             "tileSize": {
@@ -456,7 +465,10 @@
                 "pavers",
                 "snow",
                 "asphalt",
-                "grass"
+                "grass",
+                "ice_panel",
+                "hydro_concrete",
+                "orbital_panel"
               ]
             },
             "tileSize": {
@@ -505,7 +517,10 @@
                 "pavers",
                 "snow",
                 "asphalt",
-                "grass"
+                "grass",
+                "ice_panel",
+                "hydro_concrete",
+                "orbital_panel"
               ]
             },
             "tileSize": {

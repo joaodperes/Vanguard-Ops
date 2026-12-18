@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { weaponFireIntervalMs, weaponShotReady, isStealthBarrel } from "../src/lib/weapon-fire-rules";
+import { traceCoverPenetration } from "../src/lib/cover-penetration";
+import { closestCoverHit } from "../src/lib/dynamic-environment";
+import { MATCH_MODES } from "../src/lib/game-data";
+import { DEFAULT_CONFIG } from "../src/lib/game-protocol";
+import type { CoverBox } from "../src/lib/game-protocol";
 
 describe("shared weapon firing cadence", () => {
   test("subsonic and suppressor barrels use stealth shot feedback",()=>{
@@ -30,5 +35,35 @@ describe("shared weapon firing cadence", () => {
   test("falls back to the normal cooldown for invalid negative tolerance", () => {
     expect(weaponShotReady(199, 0, 200, -1)).toBe(false);
     expect(weaponShotReady(200, 0, 200, -1)).toBe(true);
+  });
+
+  test("cover penetration does not collapse blockedAt to 0 when origin is inside cover", () => {
+    const boxes: CoverBox[] = [{
+      pos: [0, 1.6, 0],
+      size: [0.5, 0.5, 0.5],
+      kind: "wall",
+      material: "concrete",
+    }];
+    // Origin inside box at [0, 1.6, 0], aiming along +Z
+    const trace = traceCoverPenetration(boxes, [0, 1.6, 0], [0, 0, 1], 10, 0);
+    expect(trace.blockedAt).toBeGreaterThan(0);
+  });
+
+  test("closestCoverHit does not return distance 0 when origin is inside cover", () => {
+    const boxes: CoverBox[] = [{
+      pos: [0, 1.6, 0],
+      size: [0.5, 0.5, 0.5],
+      kind: "wall",
+      material: "concrete",
+    }];
+    const rayBox = (origin: [number, number, number], dir: [number, number, number], center: [number, number, number], half: [number, number, number]) => 0;
+    const hit = closestCoverHit(boxes, [0, 1.6, 0], [0, 0, 1], 10, rayBox);
+    expect(hit).not.toBeNull();
+    expect(hit!.distance).toBeGreaterThan(0);
+  });
+
+  test("Frontier is temporarily absent from the published mode catalog", () => {
+    expect(MATCH_MODES.frontier).toBeUndefined();
+    expect(MATCH_MODES.tdm.defaultScoreLimit).toBe(60);
   });
 });

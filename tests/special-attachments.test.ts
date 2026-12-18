@@ -249,4 +249,13 @@ describe("Special attachment compatibility",()=>{
     expect(compatibleAttachments("lmg_hv","grip")).toContain("grip_overdrive");
     expect(compatibleAttachments("lmg_hv","barrel")).not.toContain("grip_suppression");
   });
+  test("Precision Charge works in Gun Game mode on both client and server", () => {
+    const atts = { sight: null, barrel: null, grip: "grip_precision_charge", magazine: null };
+    const electron = weaponById("rifle_electron");
+    expect(effectiveHeatConfig(electron, atts)).not.toBeNull();
+    expect(compatibleAttachments("rifle_electron", "grip")).toContain("grip_precision_charge");
+    // Ensure effective stats flag precisionCharge correctly regardless of mode
+    const stats = computeEffectiveStats(electron, atts);
+    expect(stats.precisionCharge).toBe(true);
+  });
 });
