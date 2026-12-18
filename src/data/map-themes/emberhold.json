@@ -1,0 +1,508 @@
+{
+  "biome": "volcanic_castle",
+  "label": "Medieval castle ward with smithy, stables, granary, kitchens, barracks and infirmary",
+  "palette": {
+    "floor": "#332c2c",
+    "wall": "#4e4546",
+    "cover": "#797069",
+    "accent": "#ef924a",
+    "platform": "#6c6768",
+    "stair": "#8c8176",
+    "sky": "#342c3c",
+    "fog": "#463b42",
+    "grid": "#575052"
+  },
+  "ambient": 1.2,
+  "vegetation": 0,
+  "props": [
+    {
+      "kind": "lamp",
+      "x": -10,
+      "z": 48,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": 10,
+      "z": 48,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": -33,
+      "z": -47,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": -19,
+      "z": -47,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": -80,
+      "z": 11,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": 80,
+      "z": -19,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": -8,
+      "z": 66,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": 8,
+      "z": 66,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": -39,
+      "z": -25,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": 39,
+      "z": 25,
+      "y": 5,
+      "h": 3.1,
+      "color": "#ff943f"
+    },
+    {
+      "kind": "lamp",
+      "x": -45,
+      "z": -31.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": -31.5,
+      "z": -28.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": -34.5,
+      "z": 1.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": -42,
+      "z": 30,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": -19.5,
+      "z": 33,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": 7.5,
+      "z": 33,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": 31.5,
+      "z": 30,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": 45,
+      "z": 22.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ff9b51"
+    },
+    {
+      "kind": "lamp",
+      "x": 43.5,
+      "z": 1.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ffb36b"
+    },
+    {
+      "kind": "lamp",
+      "x": 28.5,
+      "z": -27,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ffb36b"
+    },
+    {
+      "kind": "lamp",
+      "x": 4.5,
+      "z": -28.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ffb36b"
+    },
+    {
+      "kind": "lamp",
+      "x": -13.5,
+      "z": -28.5,
+      "y": 0.5,
+      "h": 1.8,
+      "color": "#ffb36b"
+    },
+    {
+      "kind": "sarcophagus",
+      "x": -30,
+      "z": -12,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 0
+    },
+    {
+      "kind": "sarcophagus",
+      "x": -19.5,
+      "z": -3,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 1
+    },
+    {
+      "kind": "sarcophagus",
+      "x": 31.5,
+      "z": -3,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 0
+    },
+    {
+      "kind": "sarcophagus",
+      "x": 27,
+      "z": 6,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 1
+    },
+    {
+      "kind": "sarcophagus",
+      "x": -28.5,
+      "z": 25.5,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 0
+    },
+    {
+      "kind": "sarcophagus",
+      "x": 3,
+      "z": 24,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 1
+    },
+    {
+      "kind": "sarcophagus",
+      "x": 34.5,
+      "z": 25.5,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 0
+    },
+    {
+      "kind": "sarcophagus",
+      "x": -10.5,
+      "z": 13,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 1
+    },
+    {
+      "kind": "sarcophagus",
+      "x": -7.5,
+      "z": -30,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 0
+    },
+    {
+      "kind": "sarcophagus",
+      "x": 25.5,
+      "z": -31.5,
+      "y": 0.5,
+      "w": 2.2,
+      "d": 3.1,
+      "h": 0.95,
+      "turns": 1
+    },
+    {
+      "kind": "castle_building",
+      "x": -30,
+      "z": 0,
+      "y": 5,
+      "w": 14,
+      "d": 12,
+      "h": 5.5,
+      "turns": 1,
+      "castleUse": "smithy"
+    },
+    {
+      "kind": "castle_building",
+      "x": 30,
+      "z": 0,
+      "y": 5,
+      "w": 14,
+      "d": 12,
+      "h": 5.5,
+      "turns": 3,
+      "castleUse": "granary"
+    },
+    {
+      "kind": "castle_building",
+      "x": -35,
+      "z": -24,
+      "y": 5,
+      "w": 11,
+      "d": 9,
+      "h": 5,
+      "castleUse": "stables"
+    },
+    {
+      "kind": "castle_building",
+      "x": 34,
+      "z": -27,
+      "y": 5,
+      "w": 10,
+      "d": 7.5,
+      "h": 5.8,
+      "castleUse": "barracks"
+    },
+    {
+      "kind": "castle_building",
+      "x": -34,
+      "z": 26,
+      "y": 5,
+      "w": 9,
+      "d": 7,
+      "h": 4.8,
+      "turns": 2,
+      "castleUse": "kitchens"
+    },
+    {
+      "kind": "castle_building",
+      "x": 33,
+      "z": 27,
+      "y": 5,
+      "w": 11,
+      "d": 8,
+      "h": 5.2,
+      "turns": 2,
+      "castleUse": "infirmary"
+    },
+    {
+      "kind": "castle_well",
+      "x": 0,
+      "z": -23,
+      "y": 5,
+      "w": 4.5,
+      "d": 4.5,
+      "h": 3.6
+    },
+    {
+      "kind": "castle_stall",
+      "x": -20,
+      "z": -26,
+      "y": 5,
+      "w": 5,
+      "d": 4,
+      "h": 3.5,
+      "color": "#8d5c3e"
+    },
+    {
+      "kind": "castle_stall",
+      "x": -5,
+      "z": -27,
+      "y": 5,
+      "w": 5,
+      "d": 4,
+      "h": 3.5,
+      "color": "#8d5c3e"
+    },
+    {
+      "kind": "castle_stall",
+      "x": 18,
+      "z": 30,
+      "y": 5,
+      "w": 5,
+      "d": 4,
+      "h": 3.5,
+      "color": "#944e46"
+    },
+    {
+      "kind": "castle_target",
+      "x": -14,
+      "z": -29,
+      "y": 5,
+      "w": 2,
+      "d": 1.2,
+      "h": 2.8
+    },
+    {
+      "kind": "castle_target",
+      "x": -14,
+      "z": -21,
+      "y": 5,
+      "w": 2,
+      "d": 1.2,
+      "h": 2.8
+    },
+    {
+      "kind": "castle_cart",
+      "x": -41,
+      "z": 12,
+      "y": 5,
+      "w": 4.3,
+      "d": 2.6,
+      "h": 1.55,
+      "turns": 1
+    },
+    {
+      "kind": "castle_cart",
+      "x": 41,
+      "z": -12,
+      "y": 5,
+      "w": 4.3,
+      "d": 2.6,
+      "h": 1.55,
+      "turns": 3
+    },
+    {
+      "kind": "castle_barrel",
+      "x": -24,
+      "z": 11,
+      "y": 5,
+      "w": 2.1,
+      "d": 2.1,
+      "h": 1.6
+    },
+    {
+      "kind": "castle_barrel",
+      "x": 24,
+      "z": -13,
+      "y": 5,
+      "w": 2.1,
+      "d": 2.1,
+      "h": 1.6
+    },
+    {
+      "kind": "castle_barrel",
+      "x": 16,
+      "z": 20,
+      "y": 5,
+      "w": 2.1,
+      "d": 2.1,
+      "h": 1.6
+    },
+    {
+      "kind": "castle_brazier",
+      "x": -48,
+      "z": 0,
+      "y": 5,
+      "w": 1.5,
+      "d": 1.5,
+      "h": 2.2
+    },
+    {
+      "kind": "castle_brazier",
+      "x": 48,
+      "z": 0,
+      "y": 5,
+      "w": 1.5,
+      "d": 1.5,
+      "h": 2.2
+    }
+  ],
+  "surfaces": {
+    "floor": {
+      "pattern": "pavers",
+      "tileSize": 7,
+      "roughness": 0.99
+    },
+    "wall": {
+      "pattern": "stone",
+      "tileSize": 7,
+      "roughness": 0.98
+    },
+    "cover": {
+      "pattern": "brick",
+      "tileSize": 7,
+      "roughness": 0.94
+    },
+    "platform": {
+      "pattern": "pavers",
+      "tileSize": 6,
+      "roughness": 0.94
+    },
+    "stair": {
+      "pattern": "stone",
+      "tileSize": 4,
+      "roughness": 0.97
+    }
+  }
+}

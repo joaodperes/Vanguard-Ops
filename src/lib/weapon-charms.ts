@@ -14,20 +14,28 @@ import { WEAPON_VISUALS, firstPersonSupportGrip } from "./weapon-models";
 export function weaponCharmMountPoint(weaponId:string,view:"firstPerson"|"thirdPerson"):[number,number,number]{
   const p=WEAPON_VISUALS[weaponId];
   const width=p?.receiver[0]??.13;
-  const edge=Math.max(.09,width/2+.025);
-  if(view==="thirdPerson")return [edge,.025,-.22];
+  // Sit the mounting ring ON the receiver's side wall. Small platforms (P-9,
+  // Ghost-18, Mamba) are only .08-.09 wide, so the previous .09 minimum edge
+  // pushed the ring 2-3cm into empty air — the visible "floating charm".
+  const edge=width/2+.008;
+  if(view==="thirdPerson"){
+    const length=p?.receiver[2]??.35;
+    return [edge,.02,-.12-length*.18];
+  }
   const length=p?.receiver[2]??.35;
   const hand=firstPersonSupportGrip(weaponId);
   const rear=-.12+length*.35;
   const front=-.12-length*.42;
   const z=Math.abs(front-hand[2])>Math.abs(rear-hand[2])?front:rear;
   const y=.04;
-  // A charm hangs roughly 0.13 units below its mount. The 0.19m buffer
-  // includes pendant size and hand thickness at idle and sway extremes.
+  // A charm hangs roughly 0.13 units below its mount. Keep a 0.17m buffer from
+  // the support hand (pendant + glove + sway) without detaching from the body.
   const dz=z-hand[2],dy=(y-.13)-hand[1];
-  const lateral=Math.sqrt(Math.max(0,.19**2-dz**2-dy**2));
+  const lateral=Math.sqrt(Math.max(0,.17**2-dz**2-dy**2));
   const x=Math.min(-edge,hand[0]-lateral);
-  return [x,y,z];
+  // Never float further than 3cm off the receiver wall.
+  const anchored=Math.max(-edge-.03,Math.min(-edge,x));
+  return [anchored,y,z];
 }
 
 /** Model dimensions relative to the previous release: first person 1.22,

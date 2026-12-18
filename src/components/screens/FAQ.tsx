@@ -53,10 +53,26 @@ export function FAQ() {
                 <li><strong className="text-cyan-300">Kill Confirmed:</strong> Red vs Blue. Defeated players drop a dogtag. Recover an enemy tag to score for your team; pick up friendly tags to deny enemy points. Tags expire after the room-selected tag lifetime (default 25 seconds). By default, friendly recoveries only deny an enemy point; hosts can enable +1 Denial Scoring so each recovered friendly tag also gives their team a point. The first team to the room score target (or the highest score at the time limit) wins.</li>
                 <li><strong className="text-emerald-300">Survival (PvE):</strong> Solo or duo with limited reinforcements. Clear 30 waves on Standard for a large XP/credits reward and unlock Hard (endless, mutators change every 5 waves). Clear Hard wave 20 for Elite (mutators every wave and a boss every 10 waves), then Elite wave 20 for Nightmare (mutators stack instead of rotate).</li>
                 <li><strong className="text-purple-300">Gun Game:</strong> Advance through a rotating 30-weapon list, finishing with Rocket Launcher and Melee. Weapons use base stats without Armory attachments; your chosen passive perk remains active. Free-for-all format — no teams.</li>
+                <li><strong className="text-amber-300">Search &amp; Destroy:</strong> Red vs Blue, with one team attacking and the other defending. Attackers carry a bomb and can plant at either site; defenders win by eliminating attackers before a plant, or by defusing the planted bomb. The bomb detonates after 40 seconds and wins the round for attackers even if they have been eliminated. Match limits configure the round timer and rounds required to win.</li>
               </ul>
             </FaqItem>
             <FaqItem q="How do accounts and progression work?">
               <p>You can <strong>Register</strong> for an account (email + password) to persist your level, unlocks, and loadouts across devices. Or <strong>Continue as Guest</strong> — your progress stays in this browser only. Your player level increases as you earn XP from matches. Higher levels unlock new weapons, attachments, and ranks (visible in your profile card).</p>
+            </FaqItem>
+          </Accordion>
+        </FaqSection>
+
+        {/* Search & Destroy */}
+        <FaqSection icon={<Target className="w-5 h-5 text-amber-400" />} title="Search & Destroy">
+          <Accordion type="single" collapsible className="space-y-2">
+            <FaqItem q="How do Search & Destroy rounds work?">
+              <p>One team attacks and carries the bomb; the other defends. Attackers can plant at Site A or B. Defenders can win by eliminating the attackers before the bomb is planted, or by defusing it after a plant. Once planted, the bomb has a 40-second fuse. If it detonates, attackers win the round even if every attacker has been eliminated. If the bomb is not planted before the round timer expires, defenders win. Teams switch roles halfway through the match.</p>
+            </FaqItem>
+            <FaqItem q="How do I plant, pick up, defuse or drop the bomb?">
+              <p>Hold <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-xs font-mono">E</kbd> to plant the bomb at a marked site, pick up a dropped bomb, or defuse a planted bomb when close enough. Planting and defusing take several seconds; stay in position and keep holding E until the progress bar completes. The bomb carrier can press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-xs font-mono">B</kbd> to drop it. The attacker-side scoreboard shows a bomb icon next to the carrier.</p>
+            </FaqItem>
+            <FaqItem q="What does the Search & Destroy HUD show?">
+              <p>The objective HUD shows your role, the current round, how many players remain alive on each team, the round timer, and the planted-bomb countdown. Hold Tab to view the scoreboard. After a round ends, a Round Won or Round Lost banner appears.</p>
             </FaqItem>
           </Accordion>
         </FaqSection>
@@ -153,10 +169,10 @@ export function FAQ() {
         <FaqSection icon={<Users className="w-5 h-5 text-amber-400" />} title="Rooms & Multiplayer">
           <Accordion type="single" collapsible className="space-y-2">
             <FaqItem q="How do I create a room?">
-              <p>Go to <strong>Play → Create a Room</strong>. Choose your game mode (FFA/TDM/Kill Confirmed/Survival/Gun Game), team size (3v3/5v5/7v7), map, bot difficulty, whether to fill empty slots with bots, and an optional room name and password. Click <strong>Create Room</strong> — you&rsquo;ll enter a lobby state where you can wait for friends to join before starting.</p>
+              <p>Go to <strong>Play → Create a Room</strong>. Choose your game mode (FFA/TDM/Kill Confirmed/Survival/Gun Game), team size, map, bot difficulty, whether to fill empty slots with bots, and an optional room name and password. Click <strong>Create Room</strong> — you&rsquo;ll enter a lobby state where you can wait for friends to join before starting.</p>
             </FaqItem>
             <FaqItem q="How do teams work?">
-              <p>In <strong>TDM and Kill Confirmed</strong>, players pick Red or Blue team when joining (or auto-assign). Teams are balanced — each team has a size limit based on the room&rsquo;s team size setting (3v3, 5v5, or 7v7). If &ldquo;fill with bots&rdquo; is on, bots fill empty slots on both teams. When a human joins a full team, a bot is removed to make room (team size is respected).</p>
+              <p>In <strong>TDM and Kill Confirmed</strong>, players pick Red or Blue team when joining (or auto-assign). Teams are balanced — each team has a size limit from the room&rsquo;s team size setting. The sizes on offer follow the arena you picked: a tight vault map starts at 3v3, the largest arenas run up to 24v24. If &ldquo;fill with bots&rdquo; is on, bots fill empty slots on both teams. When a human joins a full team, a bot is removed to make room (team size is respected).</p>
               <p className="mt-2">In <strong>FFA</strong>, there are no teams — everyone is an enemy. The team size selector becomes &ldquo;player slots&rdquo; (e.g., 5v5 = 10 total players).</p>
               <p className="mt-2">In <strong>Survival</strong>, all humans are on the same side against the bot waves.</p>
             </FaqItem>

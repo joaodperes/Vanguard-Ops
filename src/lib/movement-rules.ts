@@ -36,6 +36,17 @@ export const SPRINT_STAMINA = {
 
 /** Keep the old catalog ID so existing unlocks and equipped loadouts retain
  * their grip even though Sprint ADS has been replaced by Quick-Ready. */
+
+/** Bayonet sprint charge: constrained steering and post-charge recovery.
+ * Steering is deliberately very narrow (±8°): the charge is a committed,
+ * straight-line commitment, and the same limit is enforced by the server. */
+export const BAYONET_CHARGE_TURN_LIMIT = Math.PI * 2 / 45;
+export const BAYONET_CHARGE_COOLDOWN_MS = 6000;
+export function clampBayonetChargeYaw(startYaw:number,currentYaw:number,maxRadians=BAYONET_CHARGE_TURN_LIMIT):number {
+  const delta=Math.atan2(Math.sin(currentYaw-startYaw),Math.cos(currentYaw-startYaw));
+  return startYaw+Math.max(-maxRadians,Math.min(maxRadians,delta));
+}
+
 export const QUICK_READY_GRIP_ID = "grip_runner_ads";
 export const SPRINT_RECOVERY_STANDARD_MS = 300;
 export const SPRINT_RECOVERY_QUICK_MS = 95;

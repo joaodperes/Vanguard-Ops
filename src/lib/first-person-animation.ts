@@ -5,8 +5,11 @@ import { bastionReloadFrame, bastionLoaderContact } from "./bastion-revolver-rig
  * Timelines use elapsed time from an action's own start (never the weapon's
  * catalog reload time: recoverable bolts and active venting override it).
  */
-export type ReloadMotion = "magazine" | "shell" | "cylinder" | "cylinder_speedloader" | "side_bolt" | "bolt" | "vent";
-export type DeployMotion = "throw" | "place" | "aim";
+export type ReloadMotion = "magazine" | "shell" | "cylinder" | "cylinder_speedloader" | "side_bolt" | "bolt_action" | "bolt" | "vent";
+/** "inject" is the self-applied stim: the piece comes up to the operator's
+ *  thigh and is pressed in, so the prop never leaves the hand and nothing is
+ *  cast forward. */
+export type DeployMotion = "throw" | "place" | "aim" | "inject";
 
 /** Cosmetic viewmodel swap only. Weapon readiness and Gun Game progression
  * are controlled elsewhere and MUST NOT depend on this visual timeline. */
@@ -292,6 +295,8 @@ export function sampleRiotShieldSwapMotion(progress: number): {
 export function reloadMotionFor(weaponId: string, category: string, special?: string): ReloadMotion {
   if (special === "heat") return "vent";
   if (weaponId === "sniper_heavy") return "side_bolt";
+  // The bolt cycle is driven by the shot timeline; a magazine reload must use its own full-duration track.
+  if (weaponId === "sniper_scout") return "magazine";
   if (special === "bolt") return "bolt";
   if (category === "shotgun") return "shell";
   if (weaponId === "pistol_magnum") return "cylinder";
@@ -299,14 +304,19 @@ export function reloadMotionFor(weaponId: string, category: string, special?: st
   return "magazine";
 }
 export function equipmentMotionFor(id: string): DeployMotion {
-  return id === "mine" || id === "cover" ? "place" : id === "taser" ? "aim" : "throw";
+  if (id === "mine" || id === "cover") return "place";
+  if (id === "taser") return "aim";
+  // The Field Stim is an auto-injector: it is pressed into the operator, never
+  // thrown, so it gets its own motion instead of the grenade cast.
+  if (id === "stim") return "inject";
+  return "throw";
 }
 /** Timeline point when the equipment intent is sent/applied. */
 export function deployReleaseFraction(kind: DeployMotion): number {
-  return kind === "place" ? .72 : kind === "aim" ? .48 : .46;
+  return kind === "place" ? .72 : kind === "aim" ? .48 : kind === "inject" ? .58 : .46;
 }
 export function deployDurationMs(kind: DeployMotion): number {
-  return kind === "place" ? 850 : kind === "aim" ? 590 : 670;
+  return kind === "place" ? 850 : kind === "aim" ? 590 : kind === "inject" ? 940 : 670;
 }
 export function sampleReloadMotion(progress:number,kind:ReloadMotion,
   shellContacts?:{pocket:readonly [number,number,number];port:readonly [number,number,number]},
@@ -337,6 +347,21 @@ export function sampleReloadMotion(progress:number,kind:ReloadMotion,
     const back: [number,number,number] = [-.21,-.035,.10];
     const hand=p<.22?mix(home,port,ease(p/.22)):p<.5?mix(port,back,ease((p-.22)/.28)):p<.78?mix(back,port,ease((p-.5)/.28)):mix(port,home,ease((p-.78)/.22));
     return {...empty,dip:-.07*weight,pitch:.08*weight,roll:-.18*weight,hand,prop:hand,handRoll:.35*weight,propVisible:p>.28&&p<.7};
+  }
+  if (kind === "bolt_action") {
+    // Cycle the Hunting Rifle's bolt: lift, pull back to extract/eject the
+    // spent casing, push forward and lock down before the next shot.
+    const port:[number,number,number]=[-.16,-.035,-.18];
+    const back:[number,number,number]=[-.21,-.035,.10];
+    const hand=p<.16?mix(home,port,ease(p/.16))
+      :p<.43?mix(port,back,ease((p-.16)/.27))
+      :p<.72?mix(back,port,ease((p-.43)/.29))
+      :mix(port,home,ease((p-.72)/.28));
+    const casing:[number,number,number]=[-.27,.035,-.08];
+    const eject=ease((p-.25)/.22);
+    return {...empty,dip:-.055*weight,pitch:.07*weight,roll:-.12*weight,
+      hand,prop:[casing[0]-.18*eject,casing[1]+.10*eject,casing[2]+.16*eject],
+      handRoll:.3*weight,propVisible:p>.25&&p<.49};
   }
   if (kind === "bolt") {
     // The offhand slides an arrow horizontally ALONG the crossbow's upper
@@ -414,6 +439,24 @@ export function sampleDeployMotion(progress: number, kind: DeployMotion): Action
   const cast: [number,number,number] = [-.10,.18,-.68];
   const floor: [number,number,number] = [.05,-.58,-.63];
   let hand: [number,number,number];
+  if (kind === "inject") {
+    // Off hand carries the injector from its rest position up to the outer
+    // thigh, presses for a beat at the dose, then returns. The weapon dips a
+    // little so the arm can cross the body, but the barrel never swings away
+    // like a throw.
+    const thigh: [number,number,number] = [.16,-.46,-.30];
+    const press: [number,number,number] = [.21,-.52,-.26];
+    hand = p < .34 ? mix(ready, thigh, ease(p/.34))
+      : p < release ? mix(thigh, press, ease((p-.34)/(release-.34)))
+      : p < .74 ? press
+      : mix(press, ready, ease((p-.74)/.26));
+    const injectWeight = Math.sin(Math.PI * Math.min(1, p/.86));
+    return { ...empty,
+      dip: -.10 * injectWeight, pitch: .13 * injectWeight, roll: -.07 * injectWeight,
+      hand, prop: hand, handRoll: .10 * injectWeight,
+      // The injector stays in the hand for the whole action.
+      propVisible: true, released: p >= release };
+  }
   if (kind === "place") {
     hand = p < .18 ? mix(ready,centre,ease(p/.18)) : p < release ? mix(centre,floor,ease((p-.18)/(release-.18)))
       : mix(floor,ready,ease((p-release)/(1-release)));

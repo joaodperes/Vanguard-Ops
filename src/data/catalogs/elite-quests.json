@@ -53,5 +53,104 @@
     "description": "Reach level 25",
     "icon": "TrendingUp",
     "category": "elite"
+  },
+  {
+    "id": "elite_level_35",
+    "metric": "level",
+    "goal": 35,
+    "rewardXp": 12000,
+    "rewardCredits": 2400,
+    "title": "Command Vanguard",
+    "description": "Reach level 35",
+    "icon": "TrendingUp",
+    "category": "elite"
+  },
+  {
+    "id": "elite_level_40",
+    "metric": "level",
+    "goal": 40,
+    "rewardXp": 15000,
+    "rewardCredits": 3200,
+    "title": "Apex Operative",
+    "description": "Reach level 40 — top equipment tier",
+    "icon": "Award",
+    "category": "elite"
+  },
+  {
+    "id": "elite_kills_2500",
+    "metric": "kills",
+    "goal": 2500,
+    "rewardXp": 8500,
+    "rewardCredits": 1800,
+    "title": "Phantom Reaper",
+    "description": "Get 2500 kills — lifetime",
+    "icon": "Crosshair",
+    "category": "elite"
+  },
+  {
+    "id": "elite_kills_5000",
+    "metric": "kills",
+    "goal": 5000,
+    "rewardXp": 14000,
+    "rewardCredits": 3000,
+    "title": "Apex Predator",
+    "description": "Get 5000 kills — lifetime",
+    "icon": "Skull",
+    "category": "elite"
+  },
+  {
+    "id": "elite_hs_1500",
+    "metric": "headshots",
+    "goal": 1500,
+    "rewardXp": 12000,
+    "rewardCredits": 2500,
+    "title": "Deadeye Sovereign",
+    "description": "Land 1500 headshots — lifetime",
+    "icon": "Target",
+    "category": "elite"
+  },
+  {
+    "id": "elite_wins_150",
+    "metric": "wins",
+    "goal": 150,
+    "rewardXp": 11000,
+    "rewardCredits": 2200,
+    "title": "Grand Strategist",
+    "description": "Win 150 matches — lifetime",
+    "icon": "Trophy",
+    "category": "elite"
+  },
+  {
+    "id": "elite_matches_100",
+    "metric": "matches",
+    "goal": 100,
+    "rewardXp": 6500,
+    "rewardCredits": 1300,
+    "title": "Iron Campaigner",
+    "description": "Complete 100 matches — lifetime",
+    "icon": "Flag",
+    "category": "elite"
+  },
+  {
+    "id": "elite_matches_300",
+    "metric": "matches",
+    "goal": 300,
+    "rewardXp": 12500,
+    "rewardCredits": 2600,
+    "title": "Eternal Vanguard",
+    "description": "Complete 300 matches — lifetime",
+    "icon": "Shield",
+    "category": "elite"
+  },
+  {
+    "id": "elite_ctf_caps_50",
+    "metric": "ctf_captures",
+    "goal": 50,
+    "rewardXp": 9000,
+    "rewardCredits": 1800,
+    "title": "Banner Runner",
+    "description": "Capture 50 flags in CTF — lifetime",
+    "icon": "Flag",
+    "category": "elite"
   }
 ]

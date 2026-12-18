@@ -30,15 +30,15 @@ interface ChallengesResponse {
 export function QuestPanel() {
   const playerKey = useGame((s) => s.playerKey);
   const [data, setData] = useState<ChallengesResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const requestKey = `${playerKey}:${retryCount}`;
+  const loading = loadedKey !== requestKey;
   const retry = useCallback(() => setRetryCount((n) => n + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
     fetch(`/api/challenges?playerKey=${encodeURIComponent(playerKey)}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not retrieve your quests.");
@@ -48,14 +48,15 @@ export function QuestPanel() {
         if (controller.signal.aborted) return;
         if (!Array.isArray(result.challenges) || !Array.isArray(result.weekly))
           throw new Error("Quest data is unavailable.");
+        setError(null);
         setData({ challenges: result.challenges, weekly: result.weekly });
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load quests.");
       })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(requestKey); });
     return () => controller.abort();
-  }, [playerKey, retryCount]);
+  }, [playerKey, requestKey]);
 
   return (
     <div>

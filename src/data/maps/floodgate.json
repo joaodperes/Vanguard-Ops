@@ -4,7 +4,7 @@
   "blueprint": {
     "name": "Floodgate",
     "shortName": "FLD",
-    "description": "16v16 CTF across a stormbound hydroelectric dam. Push through the covered turbine hall, weave through the maintenance yard, or risk the spillway pressure purge.",
+    "description": "20v20 CTF across a stormbound hydroelectric dam. Push through the covered turbine hall, weave through the maintenance yard, or risk the spillway pressure purge.",
     "pace": "tactical",
     "regions": [
       {
@@ -486,46 +486,6 @@
         "w": 3,
         "d": 12,
         "h": 10,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine--72",
-        "x": -72,
-        "z": -8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine--24",
-        "x": -24,
-        "z": 8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine-24",
-        "x": 24,
-        "z": 8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
-        "kind": "cover",
-        "material": "reinforced"
-      },
-      {
-        "id": "turbine-72",
-        "x": 72,
-        "z": -8,
-        "w": 14,
-        "d": 24,
-        "h": 6.5,
         "kind": "cover",
         "material": "reinforced"
       },
@@ -1639,6 +1599,46 @@
           164,
           0,
           46
+        ],
+        [
+          -35,
+          0,
+          -5
+        ],
+        [
+          -69,
+          0,
+          91
+        ],
+        [
+          -75,
+          0,
+          -93
+        ],
+        [
+          -91,
+          0,
+          25
+        ],
+        [
+          31,
+          0,
+          -7
+        ],
+        [
+          69,
+          0,
+          89
+        ],
+        [
+          75,
+          0,
+          -97
+        ],
+        [
+          91,
+          0,
+          -33
         ]
       ],
       "red": [
@@ -1721,6 +1721,26 @@
           -164,
           0,
           46
+        ],
+        [
+          -35,
+          0,
+          -5
+        ],
+        [
+          -69,
+          0,
+          91
+        ],
+        [
+          -75,
+          0,
+          -93
+        ],
+        [
+          -91,
+          0,
+          25
         ]
       ],
       "blue": [
@@ -1803,6 +1823,26 @@
           164,
           0,
           46
+        ],
+        [
+          31,
+          0,
+          -7
+        ],
+        [
+          69,
+          0,
+          89
+        ],
+        [
+          75,
+          0,
+          -97
+        ],
+        [
+          91,
+          0,
+          -33
         ]
       ]
     },
@@ -1866,15 +1906,15 @@
     "biome": "hydroelectric",
     "label": "Teal turbine works, rust-red machinery and amber spillway lighting",
     "palette": {
-      "floor": "#405b64",
-      "wall": "#71818a",
-      "cover": "#4c8895",
-      "accent": "#f2b44f",
-      "platform": "#2f7784",
-      "stair": "#d6a65c",
-      "sky": "#33566a",
-      "fog": "#668b9d",
-      "grid": "#385868"
+      "floor": "#345b5b",
+      "wall": "#536f68",
+      "cover": "#426d70",
+      "accent": "#f4a642",
+      "platform": "#2e777e",
+      "stair": "#d09d55",
+      "sky": "#2d566a",
+      "fog": "#6e9ca0",
+      "grid": "#3c7276"
     },
     "ambient": 1.75,
     "vegetation": 0,
@@ -1885,14 +1925,14 @@
         "roughness": 0.86
       },
       "wall": {
-        "pattern": "stone",
+        "pattern": "hydro_concrete",
         "tileSize": 4,
-        "roughness": 0.9
+        "roughness": 0.93
       },
       "cover": {
-        "pattern": "metal",
+        "pattern": "hydro_concrete",
         "tileSize": 3,
-        "roughness": 0.7
+        "roughness": 0.88
       },
       "stair": {
         "pattern": "grate",
@@ -1902,7 +1942,7 @@
       "platform": {
         "pattern": "grate",
         "tileSize": 3,
-        "roughness": 0.75
+        "roughness": 0.68
       }
     },
     "props": [
@@ -2267,6 +2307,390 @@
         "w": 8,
         "d": 20,
         "h": 7
+      },
+      {
+        "kind": "turbine_housing",
+        "x": -72,
+        "z": -8,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 6.4
+      },
+      {
+        "kind": "turbine_housing",
+        "x": 72,
+        "z": -8,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 6.4
+      },
+      {
+        "kind": "penstock",
+        "x": -48,
+        "z": -22,
+        "w": 7,
+        "d": 2.4,
+        "h": 3.2,
+        "turns": 0
+      },
+      {
+        "kind": "penstock",
+        "x": 48,
+        "z": -22,
+        "w": 7,
+        "d": 2.4,
+        "h": 3.2,
+        "turns": 0
+      },
+      {
+        "kind": "draft_tube",
+        "x": -96,
+        "z": 16,
+        "w": 4.2,
+        "d": 4,
+        "h": 3.6
+      },
+      {
+        "kind": "draft_tube",
+        "x": 96,
+        "z": 16,
+        "w": 4.2,
+        "d": 4,
+        "h": 3.6
+      },
+      {
+        "kind": "spillway_gate",
+        "x": -84,
+        "z": -92,
+        "w": 8,
+        "d": 3,
+        "h": 5.4
+      },
+      {
+        "kind": "spillway_gate",
+        "x": 84,
+        "z": -92,
+        "w": 8,
+        "d": 3,
+        "h": 5.4
+      },
+      {
+        "kind": "switchgear",
+        "x": -120,
+        "z": 44,
+        "w": 4.6,
+        "d": 2.6,
+        "h": 3.8
+      },
+      {
+        "kind": "switchgear",
+        "x": 120,
+        "z": 44,
+        "w": 4.6,
+        "d": 2.6,
+        "h": 3.8
+      },
+      {
+        "kind": "maintenance_crane",
+        "x": -52,
+        "z": 62,
+        "w": 9,
+        "d": 3.2,
+        "h": 6
+      },
+      {
+        "kind": "maintenance_crane",
+        "x": 52,
+        "z": 62,
+        "w": 9,
+        "d": 3.2,
+        "h": 6
+      },
+      {
+        "kind": "flood_siren",
+        "x": -136,
+        "z": 62,
+        "w": 2.6,
+        "d": 2,
+        "h": 5
+      },
+      {
+        "kind": "flood_siren",
+        "x": 136,
+        "z": 62,
+        "w": 2.6,
+        "d": 2,
+        "h": 5
+      },
+      {
+        "kind": "turbine_housing",
+        "x": 4,
+        "z": -24,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 6.4,
+        "turns": 0
+      },
+      {
+        "kind": "turbine_housing",
+        "x": -4,
+        "z": 24,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 6.4,
+        "turns": 0
+      },
+      {
+        "kind": "turbine_housing",
+        "x": 4,
+        "z": 24,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 6.4,
+        "turns": 0
+      },
+      {
+        "kind": "turbine_housing",
+        "x": -4,
+        "z": -24,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 6.4,
+        "turns": 0
+      },
+      {
+        "kind": "penstock",
+        "x": 20,
+        "z": -24,
+        "w": 7,
+        "d": 2.4,
+        "h": 3.2,
+        "turns": 0
+      },
+      {
+        "kind": "penstock",
+        "x": -20,
+        "z": 24,
+        "w": 7,
+        "d": 2.4,
+        "h": 3.2,
+        "turns": 0
+      },
+      {
+        "kind": "penstock",
+        "x": 12,
+        "z": 0,
+        "w": 7,
+        "d": 2.4,
+        "h": 3.2,
+        "turns": 0
+      },
+      {
+        "kind": "penstock",
+        "x": -12,
+        "z": 0,
+        "w": 7,
+        "d": 2.4,
+        "h": 3.2,
+        "turns": 0
+      },
+      {
+        "kind": "draft_tube",
+        "x": 4,
+        "z": 32,
+        "w": 4.2,
+        "d": 4,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "draft_tube",
+        "x": -4,
+        "z": -32,
+        "w": 4.2,
+        "d": 4,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "draft_tube",
+        "x": 16,
+        "z": 24,
+        "w": 4.2,
+        "d": 4,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "draft_tube",
+        "x": -16,
+        "z": -24,
+        "w": 4.2,
+        "d": 4,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "spillway_gate",
+        "x": 4,
+        "z": -92,
+        "w": 8,
+        "d": 3,
+        "h": 5.4,
+        "turns": 0
+      },
+      {
+        "kind": "spillway_gate",
+        "x": -4,
+        "z": 92,
+        "w": 8,
+        "d": 3,
+        "h": 5.4,
+        "turns": 0
+      },
+      {
+        "kind": "spillway_gate",
+        "x": 4,
+        "z": -84,
+        "w": 8,
+        "d": 3,
+        "h": 5.4,
+        "turns": 0
+      },
+      {
+        "kind": "spillway_gate",
+        "x": -4,
+        "z": 84,
+        "w": 8,
+        "d": 3,
+        "h": 5.4,
+        "turns": 0
+      },
+      {
+        "kind": "switchgear",
+        "x": 108,
+        "z": 40,
+        "w": 4.6,
+        "d": 2.6,
+        "h": 3.8,
+        "turns": 0
+      },
+      {
+        "kind": "switchgear",
+        "x": -108,
+        "z": -40,
+        "w": 4.6,
+        "d": 2.6,
+        "h": 3.8,
+        "turns": 0
+      },
+      {
+        "kind": "switchgear",
+        "x": 108,
+        "z": 44,
+        "w": 4.6,
+        "d": 2.6,
+        "h": 3.8,
+        "turns": 0
+      },
+      {
+        "kind": "switchgear",
+        "x": -108,
+        "z": -44,
+        "w": 4.6,
+        "d": 2.6,
+        "h": 3.8,
+        "turns": 0
+      },
+      {
+        "kind": "maintenance_crane",
+        "x": 8,
+        "z": 80,
+        "w": 9,
+        "d": 3.2,
+        "h": 6,
+        "turns": 0
+      },
+      {
+        "kind": "maintenance_crane",
+        "x": -8,
+        "z": -80,
+        "w": 9,
+        "d": 3.2,
+        "h": 6,
+        "turns": 0
+      },
+      {
+        "kind": "maintenance_crane",
+        "x": 28,
+        "z": 40,
+        "w": 9,
+        "d": 3.2,
+        "h": 6,
+        "turns": 0
+      },
+      {
+        "kind": "maintenance_crane",
+        "x": -28,
+        "z": -40,
+        "w": 9,
+        "d": 3.2,
+        "h": 6,
+        "turns": 0
+      },
+      {
+        "kind": "flood_siren",
+        "x": 4,
+        "z": 96,
+        "w": 2.6,
+        "d": 2,
+        "h": 5,
+        "turns": 0
+      },
+      {
+        "kind": "flood_siren",
+        "x": -4,
+        "z": -96,
+        "w": 2.6,
+        "d": 2,
+        "h": 5,
+        "turns": 0
+      },
+      {
+        "kind": "flood_siren",
+        "x": 4,
+        "z": 92,
+        "w": 2.6,
+        "d": 2,
+        "h": 5,
+        "turns": 0
+      },
+      {
+        "kind": "flood_siren",
+        "x": -4,
+        "z": -92,
+        "w": 2.6,
+        "d": 2,
+        "h": 5,
+        "turns": 0
+      },
+      {
+        "kind": "flood_siren",
+        "x": 4,
+        "z": 100,
+        "w": 2.6,
+        "d": 2,
+        "h": 5,
+        "turns": 0
+      },
+      {
+        "kind": "flood_siren",
+        "x": -4,
+        "z": -100,
+        "w": 2.6,
+        "d": 2,
+        "h": 5,
+        "turns": 0
       }
     ]
   }

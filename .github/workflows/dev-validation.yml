@@ -1,7 +1,5 @@
-name: Vanguard Ops content and application validation
+name: Validate syntax, tests, and production build
 
-# Validate dev/main updates and pull requests before promotion.
-# Keep the manual workflow_dispatch entry for ad-hoc validation.
 on:
   workflow_dispatch:
   pull_request:
@@ -12,75 +10,33 @@ on:
     branches:
       - dev
       - main
-      - feature/wonder-weapon-expansion
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    name: JSON catalogs, map tests, regressions, types and build
+    name: Typecheck, lint, content, tests, TTK audit, and build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - name: Checkout branch
+      - name: Checkout
         uses: actions/checkout@v4
       - name: Install Bun
-        id: setup-bun
         uses: oven-sh/setup-bun@v2
-        continue-on-error: true
-      # GitHub release downloads occasionally return 504; use npm's bundled
-      # platform binary as a fallback rather than skipping the entire suite.
-      - name: Install Bun (npm fallback)
-        if: steps.setup-bun.outcome == 'failure'
-        run: npm install --global bun@1.4.4 && bun --version
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Generate Prisma client
         run: bun run db:generate
-      - name: Validate catalogs and map definitions
-        id: catalog
-        continue-on-error: true
-        run: bun run content:validate
-      - name: Map geometry and bot regression tests
-        id: maps
-        continue-on-error: true
-        run: bun test tests/map-blueprints.test.ts tests/map-layout.test.ts tests/map-footprint.test.ts tests/bot-routing.test.ts
-      - name: All automated regression tests
-        id: tests
-        continue-on-error: true
-        run: bun run test:smoke
-      - name: Audit weapon TTK and attachment breakpoints
-        id: weapon_ttk
-        continue-on-error: true
-        run: bun scripts/audit-weapon-ttk.ts
-      - name: TypeScript validation
-        id: types
-        continue-on-error: true
+      - name: Validate TypeScript syntax and types
         run: bun run typecheck
-      - name: Production application build
-        id: build
-        continue-on-error: true
+      - name: Run ESLint
+        run: bun run lint
+      - name: Validate content and file references
+        run: bun run content:validate
+      - name: Run smoke and security tests
+        run: bun run test:smoke
+      - name: Audit weapon TTK tables
+        run: bun scripts/audit-weapon-ttk.ts > /dev/null
+      - name: Build production Next.js bundle
         run: bun run build
-      - name: Fail if any validation failed
-        if: always()
-        env:
-          CATALOG: ${{ steps.catalog.outcome }}
-          MAPS: ${{ steps.maps.outcome }}
-          TESTS: ${{ steps.tests.outcome }}
-          WEAPON_TTK: ${{ steps.weapon_ttk.outcome }}
-          TYPES: ${{ steps.types.outcome }}
-          BUILD: ${{ steps.build.outcome }}
-        run: |
-          echo "Content: $CATALOG"
-          echo "Maps: $MAPS"
-          echo "Tests: $TESTS"
-          echo "TTK audit: $WEAPON_TTK"
-          echo "Types: $TYPES"
-          echo "Build: $BUILD"
-          test "$CATALOG" = success
-          test "$MAPS" = success
-          test "$TESTS" = success
-          test "$WEAPON_TTK" = success
-          test "$TYPES" = success
-          test "$BUILD" = success

@@ -4,7 +4,7 @@
   "blueprint": {
     "name": "Ridgefall",
     "shortName": "RFL",
-    "description": "Inside a sprawling steelworks: two foundry wings, a noisy assembly hall, overhead inspection gantries, loading bays and a maintenance annex. Dense machinery creates close-range angles below elevated industrial walkways.",
+    "description": "Inside a sprawling steelworks, dense machinery creates close-range angles below elevated industrial walkways.",
     "pace": "tactical",
     "regions": [
       {
@@ -569,42 +569,6 @@
     ],
     "hazards": [
       {
-        "id": "foundry-heat-west",
-        "type": "fire",
-        "x": -99,
-        "y": 0.45,
-        "z": -10,
-        "w": 8,
-        "d": 10,
-        "h": 0.9,
-        "dps": 6
-      },
-      {
-        "id": "foundry-heat-east",
-        "type": "fire",
-        "x": 104,
-        "y": 0.45,
-        "z": -10,
-        "w": 7,
-        "d": 9,
-        "h": 0.9,
-        "dps": 6
-      },
-      {
-        "id": "press-cycle",
-        "type": "spikes",
-        "x": -23,
-        "y": 0.45,
-        "z": 8,
-        "w": 7,
-        "d": 6,
-        "h": 0.9,
-        "damage": 22,
-        "period": 5,
-        "activeFor": 1.1,
-        "offset": 0
-      },
-      {
         "id": "factory-blast-door",
         "type": "destructible_wall",
         "x": 0,
@@ -1119,11 +1083,11 @@
       },
       {
         "kind": "container",
-        "x": -110,
-        "z": -22,
-        "w": 9,
+        "x": -84,
+        "z": -42,
+        "w": 8,
         "d": 6,
-        "h": 4,
+        "h": 3.5,
         "color": "#ac583b"
       },
       {
@@ -1627,6 +1591,260 @@
         "h": 2.4,
         "color": "#6ccdd8",
         "text": "FREIGHT CONTROL"
+      },
+      {
+        "kind": "ladder",
+        "x": -14.42,
+        "z": -51,
+        "y": 0,
+        "w": 1.1,
+        "d": 0.16,
+        "h": 8.95,
+        "turns": 1
+      },
+      {
+        "kind": "ladder",
+        "x": 14.42,
+        "z": -51,
+        "y": 0,
+        "w": 1.1,
+        "d": 0.16,
+        "h": 8.95,
+        "turns": 1
+      },
+      {
+        "kind": "molten_crucible",
+        "x": -83,
+        "z": 12,
+        "w": 4.4,
+        "d": 4.4,
+        "h": 4.6,
+        "text": "CRUCIBLE W1"
+      },
+      {
+        "kind": "molten_crucible",
+        "x": -68,
+        "z": -8,
+        "w": 4.2,
+        "d": 4.2,
+        "h": 4.4,
+        "text": "CRUCIBLE W2"
+      },
+      {
+        "kind": "molten_crucible",
+        "x": 82,
+        "z": -8,
+        "w": 4.4,
+        "d": 4.4,
+        "h": 4.6,
+        "text": "CRUCIBLE E1"
+      },
+      {
+        "kind": "molten_crucible",
+        "x": -18,
+        "z": 62,
+        "w": 4.2,
+        "d": 4.2,
+        "h": 4.4,
+        "text": "SMELTER S1"
+      },
+      {
+        "kind": "molten_crucible",
+        "x": 18,
+        "z": 62,
+        "w": 4.2,
+        "d": 4.2,
+        "h": 4.4,
+        "text": "SMELTER S2"
+      },
+      {
+        "kind": "robotic_arm",
+        "x": -31,
+        "z": -18,
+        "w": 3,
+        "d": 3,
+        "h": 4.8,
+        "turns": 3
+      },
+      {
+        "kind": "robotic_arm",
+        "x": 31,
+        "z": -18,
+        "w": 3,
+        "d": 3,
+        "h": 4.8,
+        "turns": 1
+      },
+      {
+        "kind": "robotic_arm",
+        "x": -31,
+        "z": 12,
+        "w": 3,
+        "d": 3,
+        "h": 4.8,
+        "turns": 3
+      },
+      {
+        "kind": "robotic_arm",
+        "x": 31,
+        "z": 12,
+        "w": 3,
+        "d": 3,
+        "h": 4.8,
+        "turns": 1
+      },
+      {
+        "kind": "robotic_arm",
+        "x": -22,
+        "z": -88,
+        "w": 3,
+        "d": 3,
+        "h": 4.6,
+        "turns": 2
+      },
+      {
+        "kind": "robotic_arm",
+        "x": 22,
+        "z": -88,
+        "w": 3,
+        "d": 3,
+        "h": 4.6,
+        "turns": 0
+      },
+      {
+        "kind": "cooling_silo",
+        "x": -48,
+        "z": 76,
+        "w": 4.4,
+        "d": 4.4,
+        "h": 6.4,
+        "text": "QUENCH TANK W"
+      },
+      {
+        "kind": "cooling_silo",
+        "x": 48,
+        "z": 76,
+        "w": 4.4,
+        "d": 4.4,
+        "h": 6.4,
+        "text": "QUENCH TANK E"
+      },
+      {
+        "kind": "cooling_silo",
+        "x": -46,
+        "z": -112,
+        "w": 4.2,
+        "d": 4.2,
+        "h": 6,
+        "text": "ARGON SILO W"
+      },
+      {
+        "kind": "cooling_silo",
+        "x": 46,
+        "z": -112,
+        "w": 4.2,
+        "d": 4.2,
+        "h": 6,
+        "text": "ARGON SILO E"
+      },
+      {
+        "kind": "transformer_bank",
+        "x": -16,
+        "z": 102,
+        "w": 4.8,
+        "d": 3.2,
+        "h": 3.8,
+        "text": "ARC SUBSTATION W"
+      },
+      {
+        "kind": "transformer_bank",
+        "x": 16,
+        "z": 102,
+        "w": 4.8,
+        "d": 3.2,
+        "h": 3.8,
+        "text": "ARC SUBSTATION E"
+      },
+      {
+        "kind": "transformer_bank",
+        "x": 118,
+        "z": -34,
+        "w": 4.8,
+        "d": 3.2,
+        "h": 3.8,
+        "turns": 1,
+        "text": "EAST BUSBAR"
+      },
+      {
+        "kind": "transformer_bank",
+        "x": -124,
+        "z": 24,
+        "w": 4.8,
+        "d": 3.2,
+        "h": 3.8,
+        "turns": 3,
+        "text": "WEST BUSBAR"
+      },
+      {
+        "kind": "foundry_hopper",
+        "x": -18,
+        "z": -104,
+        "w": 4.4,
+        "d": 4.4,
+        "h": 5.4,
+        "text": "ORE HOPPER N1"
+      },
+      {
+        "kind": "foundry_hopper",
+        "x": 18,
+        "z": -104,
+        "w": 4.4,
+        "d": 4.4,
+        "h": 5.4,
+        "text": "ORE HOPPER N2"
+      },
+      {
+        "kind": "foundry_hopper",
+        "x": -78,
+        "z": -24,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 5.6,
+        "text": "FLUX HOPPER W"
+      },
+      {
+        "kind": "foundry_hopper",
+        "x": 102,
+        "z": -12,
+        "w": 4.6,
+        "d": 4.6,
+        "h": 5.6,
+        "text": "FLUX HOPPER E"
+      },
+      {
+        "kind": "vent_stack",
+        "x": 48,
+        "z": 92,
+        "w": 5.2,
+        "d": 5.2,
+        "h": 5.4,
+        "text": "SCRUBBER STACK"
+      },
+      {
+        "kind": "steel_coil",
+        "x": -56,
+        "z": -16,
+        "w": 4.5,
+        "d": 4.5,
+        "h": 2.1
+      },
+      {
+        "kind": "steel_coil",
+        "x": 56,
+        "z": 24,
+        "w": 4.5,
+        "d": 4.5,
+        "h": 2.1
       }
     ],
     "surfaces": {

@@ -83,5 +83,34 @@
     "adsFovReduction": 58,
     "adsSensMul": 0.3,
     "description": "Base 6x sniper scope. Standard on all bolt-action rifles. Long-range precision."
+  },
+  "rangefinder": {
+    "type": "rangefinder",
+    "name": "Rangefinder 5x",
+    "zoom": 5,
+    "reticle": "rangefinder",
+    "adsFovReduction": 55,
+    "adsSensMul": 0.36,
+    "description": "5x ballistic telemetry scope with live target distance readout while aimed.",
+    "overlay": "rangefinder"
+  },
+  "threat_reflex": {
+    "type": "threat_reflex",
+    "name": "Threat Reflex",
+    "zoom": 1.15,
+    "reticle": "threat_reflex",
+    "adsFovReduction": 27,
+    "adsSensMul": 0.76,
+    "description": "Open-frame thermal-contrast reflex optic that highlights nearby targets without scope tunnel vision.",
+    "overlay": "thermal"
+  },
+  "hybrid": {
+    "type": "hybrid",
+    "name": "Hybrid 2.5x Optic",
+    "zoom": 2.5,
+    "reticle": "hybrid",
+    "adsFovReduction": 38,
+    "adsSensMul": 0.56,
+    "description": "2.5x dual-ring tactical optic bridging close-quarters tracking and mid-range precision."
   }
 }

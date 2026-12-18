@@ -4,7 +4,9 @@
       "sight_acog",
       "sight_hunter",
       "sight_thermal",
-      "sight_compact_reflex"
+      "sight_compact_reflex",
+      "sight_rangefinder",
+      "sight_hybrid"
     ],
     "barrel": [
       "barrel_poison",
@@ -24,13 +26,16 @@
       "sight_red_dot",
       "sight_holo",
       "sight_acog",
-      "sight_compact_reflex"
+      "sight_compact_reflex",
+      "sight_threat_reflex",
+      "sight_hybrid"
     ],
     "grip": [
       "grip_vertical",
       "grip_precision",
       "grip_runner_ads",
-      "grip_angled"
+      "grip_angled",
+      "grip_precision_charge"
     ],
     "barrel": [
       "barrel_heat_sink",
@@ -64,13 +69,15 @@
       "sight_hunter",
       "sight_thermal",
       "sight_acog",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ],
     "barrel": [
       "barrel_suppressor",
       "barrel_heavy",
       "barrel_match",
-      "barrel_lightweight"
+      "barrel_lightweight",
+      "barrel_explosive_payload"
     ],
     "magazine": [
       "mag_extended",
@@ -81,12 +88,6 @@
     ]
   },
   "sniper_scout": {
-    "sight": [
-      "sight_hunter",
-      "sight_thermal",
-      "sight_acog",
-      "sight_nvg"
-    ],
     "barrel": [
       "barrel_suppressor",
       "barrel_heavy",
@@ -97,8 +98,14 @@
       "mag_extended",
       "mag_quickdraw",
       "mag_balanced",
-      "mag_lightweight",
-      "mag_penetrator"
+      "mag_lightweight"
+    ],
+    "sight": [
+      "sight_hunter",
+      "sight_thermal",
+      "sight_acog",
+      "sight_nvg",
+      "sight_rangefinder"
     ]
   },
   "sniper_heavy": {
@@ -106,7 +113,8 @@
       "sight_hunter",
       "sight_thermal",
       "sight_acog",
-      "sight_nvg"
+      "sight_nvg",
+      "sight_rangefinder"
     ],
     "barrel": [
       "barrel_suppressor",
@@ -146,6 +154,15 @@
       "mag_rev_match",
       "mag_rev_hollow",
       "mag_rev_light"
+    ]
+  },
+  "rifle_burst": {
+    "barrel": [
+      "barrel_suppressor",
+      "barrel_compensator",
+      "barrel_muzzle_brake",
+      "barrel_heavy",
+      "barrel_hyperburst"
     ]
   }
 }

@@ -11,6 +11,11 @@ import { cityBuildingBoxes, mapProps, CITY_USE_FACADE_COLORS, CITY_FACADE_TINTS,
 import { stairFlightBounds } from "@/lib/legacy-stair-flights";
 import { horizontalSnap } from "@/lib/map-studio-elevation";
 import {buildFactoryMachinery,isFactoryMachineKind} from "@/lib/factory-machinery";
+import {buildVerdantProp,buildDetailedJungleTempleOrRuin,buildJungleTree,buildJungleBush,buildJungleRock,isVerdantPropKind} from "@/lib/verdant-scenery";
+import {buildOrbitalProp,buildDetailedTerminal,buildDetailedLamp,isOrbitalPropKind} from "@/lib/orbital-scenery";
+import {buildWhiteoutProp,isWhiteoutPropKind} from "@/lib/snowfield-scenery";
+import {buildBlacksiteProp,isBlacksitePropKind} from "@/lib/blacksite-scenery";
+import {buildFloodgateProp,isFloodgatePropKind} from "@/lib/floodgate-powerhouse";
 import {lockedPosition,normalizeTurns,rotatedExtents,type StudioAxis} from "@/lib/map-studio-transform";
 import type {StudioMapIssue,StudioRegionLink} from "@/lib/map-studio-diagnostics";
 
@@ -62,8 +67,10 @@ export default function MapStudio3D({mapId,map,theme,selected,mode,moveAxis,snap
   const runtime=useRef<Context|null>(null);
   const callbacks=useRef({selected,mode,moveAxis,snap,tool,onSelect,onTransform,onAddAt,
     placementProblem,onInvalidPlacement,onResolvePlacement,onSnapTransform,onDropAt,surfacePlacement,map,theme});
-  callbacks.current={selected,mode,moveAxis,snap,tool,onSelect,onTransform,onAddAt,
-    placementProblem,onInvalidPlacement,onResolvePlacement,onSnapTransform,onDropAt,surfacePlacement,map,theme};
+  useEffect(()=>{
+    callbacks.current={selected,mode,moveAxis,snap,tool,onSelect,onTransform,onAddAt,
+      placementProblem,onInvalidPlacement,onResolvePlacement,onSnapTransform,onDropAt,surfacePlacement,map,theme};
+  });
 
   useEffect(()=>{
     if(!host.current)return;
@@ -77,7 +84,7 @@ export default function MapStudio3D({mapId,map,theme,selected,mode,moveAxis,snap
     try {
       renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
     }catch(error){
-      setRendererError("3D rendering unavailable on this device. Use the 2D View toggle. "+String(error));
+      queueMicrotask(()=>setRendererError("3D rendering unavailable on this device. Use the 2D View toggle. "+String(error)));
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
@@ -511,14 +518,46 @@ export default function MapStudio3D({mapId,map,theme,selected,mode,moveAxis,snap
       const p=theme.props[i];
       const w=p.w??4,h=p.h??5,d=p.d??4;
       add({type:"prop",index:i},{x:p.x,y:p.y??0,z:p.z,w,h,d},g=>{
+        const quarter=normalizeTurns(p.turns??0);
+        const orientedW=quarter%2?d:w,orientedD=quarter%2?w:d;
+        const localGroup=new THREE.Group();
+        localGroup.rotation.y=quarter*Math.PI/2;
         if(p.kind==="building")drawBuilding(g,p,.92);
         else if(isFactoryMachineKind(p.kind)){
-          const quarter=normalizeTurns(p.turns??0);
-          const orientedW=quarter%2?d:w,orientedD=quarter%2?w:d;
-          // Draw the same machinery geometry as the running FPS client.
-          const localGroup=new THREE.Group();
-          localGroup.rotation.y=quarter*Math.PI/2;
-          buildFactoryMachinery(localGroup,p.kind,orientedW,orientedD,h);
+          buildFactoryMachinery(localGroup,p.kind,orientedW,orientedD,h,p.color);
+          g.add(localGroup);
+        }else if(isVerdantPropKind(p.kind)){
+          buildVerdantProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isOrbitalPropKind(p.kind)){
+          buildOrbitalProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isWhiteoutPropKind(p.kind)){
+          buildWhiteoutProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isBlacksitePropKind(p.kind)){
+          buildBlacksiteProp(localGroup,p);
+          g.add(localGroup);
+        }else if(isFloodgatePropKind(p.kind)){
+          buildFloodgateProp(localGroup,p);
+          g.add(localGroup);
+        }else if((p.kind==="temple"||p.kind==="ruin")&&theme.biome==="jungle"){
+          buildDetailedJungleTempleOrRuin(localGroup,p.kind,orientedW,orientedD,h,p.x,p.z,p.color);
+          g.add(localGroup);
+        }else if(p.kind==="tree"&&theme.biome==="jungle"){
+          buildJungleTree(localGroup,h,p.x,p.z);
+          g.add(localGroup);
+        }else if(p.kind==="bush"&&theme.biome==="jungle"){
+          buildJungleBush(localGroup,h,p.x,p.z);
+          g.add(localGroup);
+        }else if(p.kind==="rock"&&theme.biome==="jungle"){
+          buildJungleRock(localGroup,orientedW,orientedD,h,p.x,p.z);
+          g.add(localGroup);
+        }else if(p.kind==="terminal"){
+          buildDetailedTerminal(localGroup,Math.min(2,orientedW),Math.min(1.4,orientedD),Math.min(2.3,h),theme.biome,p.color,p.x);
+          g.add(localGroup);
+        }else if(p.kind==="lamp"&&(theme.biome==="orbital"||theme.biome==="factory_interior")){
+          buildDetailedLamp(localGroup,h,theme.biome,p.color,p.x);
           g.add(localGroup);
         }else createBox(g,0,h/2,0,w,h,d,p.color??palette.accent,.62);
       },p.turns);

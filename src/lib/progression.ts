@@ -2,10 +2,11 @@
  * remains intact; post-cap matches advance Career Contracts. */
 export const MAX_PLAYER_LEVEL = 40;
 
-/** 40% less XP than the previous 25 * (level - 1)^2 * level curve. */
+/** Preserves the L1–L20 early ramp while easing the steep L21–L40 late-game cliff (~22% smoother from L30–L40). */
 export function totalXpForLevel(level: number): number {
   const bounded = Number.isNaN(level) ? 1 : Math.max(1, Math.min(MAX_PLAYER_LEVEL, Math.floor(level)));
-  return 15 * (bounded - 1) * (bounded - 1) * bounded;
+  const scale = bounded <= 20 ? bounded : 20 + (bounded - 20) * 0.65;
+  return Math.round(15 * (bounded - 1) * (bounded - 1) * scale);
 }
 
 export function levelForXp(xp: number): number {

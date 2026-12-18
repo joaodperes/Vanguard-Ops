@@ -14,7 +14,7 @@ export interface MapFeature extends MapRegion {
   kind: "cover" | "platform" | "accent" | "stairs"; label?: string;
   /** Explicit ballistic material for a cover feature; never inferred from visuals. */
   material?: import("./cover-penetration").BallisticMaterial;
-  axis?: "x" | "z"; sign?: 1 | -1; autoStairs?: boolean;
+  axis?: "x" | "z"; sign?: 1 | -1; autoStairs?: boolean; thinTreads?: boolean;
   /** Saved quarter-turn orientation for Map Studio (collision extents remain axis-aligned). */
   turns?: 0 | 1 | 2 | 3;
   assemblyId?: string;
@@ -132,6 +132,22 @@ export function regionBoundary(regions: readonly MapRegion[], height = 11): Cove
 
 export function featureBoxes(feature: MapFeature): CoverBox[] {
   const h=Math.max(0.3,feature.h),baseY=feature.y??0;
+  // Breakwater's mast-side ladder rises through a small hatch at the outer edge
+  // of this landing. Split the same authored platform into three solid panels
+  // so the ladder and player capsule can pass the deck, then step west onto it.
+  // Keeping this in featureBoxes means rendering, player/bot collision and
+  // server collision all receive identical geometry.
+  if(feature.id==="bw-crane-ladder-landing"&&feature.kind==="platform"){
+    const left=feature.x-feature.w/2,right=feature.x+feature.w/2;
+    const back=feature.z-feature.d/2,front=feature.z+feature.d/2;
+    const hatchX=13.2,hatchZ0=56.8,hatchZ1=58.8;
+    const y=baseY+h/2,halfY=h/2;
+    return [
+      {pos:[(left+hatchX)/2,y,feature.z],size:[(hatchX-left)/2,halfY,feature.d/2],kind:"platform"},
+      {pos:[(hatchX+right)/2,y,(back+hatchZ0)/2],size:[(right-hatchX)/2,halfY,(hatchZ0-back)/2],kind:"platform"},
+      {pos:[(hatchX+right)/2,y,(hatchZ1+front)/2],size:[(right-hatchX)/2,halfY,(front-hatchZ1)/2],kind:"platform"},
+    ];
+  }
   const main: CoverBox={pos:[feature.x,baseY+h/2,feature.z],size:[feature.w/2,h/2,feature.d/2],kind:feature.kind==="stairs"?"stair":feature.kind,...(feature.kind==="cover"?{material:feature.material??"reinforced",ballisticId:feature.material?feature.id:undefined}:{})};
   if(feature.kind==="stairs")return stairFeatureBoxes(feature);
   if(feature.kind!=="platform"||feature.autoStairs===false)return [main];
@@ -157,10 +173,13 @@ export function featureBoxes(feature: MapFeature): CoverBox[] {
 /** Independent stairs rise toward their (x,z) landing, starting in the sign direction. */
 export function stairFeatureBoxes(f:MapFeature):CoverBox[] {
   const h=Math.max(.3,f.h),baseY=f.y??0,steps=Math.ceil(h/.42),depth=f.d/steps,axis=f.axis??"z",sign=f.sign??1;
+  // Thin treads are a per-map PoC; all other maps retain full stair blocks.
   return Array.from({length:steps},(_,i)=>{
-    const top=h*(i+1)/steps,offset=sign*(steps-i-.5)*depth;
-    return {pos:(axis==="z"?[f.x,baseY+top/2,f.z+offset]:[f.x+offset,baseY+top/2,f.z]) as Vec3,
-      size:(axis==="z"?[f.w/2,top/2,depth/2+.02]:[depth/2+.02,top/2,f.w/2]) as Vec3,kind:"stair" as const};
+    const top=baseY+h*(i+1)/steps,offset=sign*(steps-i-.5)*depth;
+    const thickness=f.thinTreads?Math.min(.18,(h/steps)*.44):top;
+    const y=f.thinTreads?top-thickness/2:top/2,halfY=f.thinTreads?thickness/2:top/2;
+    return {pos:(axis==="z"?[f.x,y,f.z+offset]:[f.x+offset,y,f.z]) as Vec3,
+      size:(axis==="z"?[f.w/2,halfY,depth/2+.02]:[depth/2+.02,halfY,f.w/2]) as Vec3,kind:"stair" as const};
   });
 }
 /** Place ground-box cover onto the top face of the closest elevated platform.
@@ -336,7 +355,7 @@ export function validateBlueprint(b: MapBlueprint): string[] {
   const validModePools=b.modeSpawns===undefined||!!b.modeSpawns&&typeof b.modeSpawns==="object"&&!Array.isArray(b.modeSpawns);
   if(!validModePools)issues.push("Mode spawn sets must be an object");
   for(const [mode,pools] of Object.entries(validModePools?b.modeSpawns??{}:{})){
-    if(!["ffa","tdm","survival","gungame","killconfirmed","ctf"].includes(mode)||!pools||typeof pools!=="object") {issues.push("Invalid mode spawn set "+mode);continue;}
+    if(!["ffa","tdm","survival","gungame","killconfirmed","ctf","searchdestroy","hardpoint","bounty"].includes(mode)||!pools||typeof pools!=="object") {issues.push("Invalid mode spawn set "+mode);continue;}
     for(const team of ["red","blue"] as const){
       if(!Array.isArray(pools[team])||!pools[team].length){issues.push(`${mode}: missing ${team} spawns`);continue;}
       for(const point of pools[team]??[])if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite)||!insideRegions(point[0],point[2],b.regions??[],1.1))issues.push(`${mode}: invalid ${team} spawn`);

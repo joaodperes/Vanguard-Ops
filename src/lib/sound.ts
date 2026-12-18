@@ -1,4 +1,5 @@
 import { EFFECTS_OUTPUT_BOOST, createOutputPeakGuard } from "./audio-mix";
+import { acquireSharedAudioContext, releaseSharedAudioContext } from "./shared-audio-context";
 
 // ============================================================================
 // VANGUARD OPS — Sound Manager
@@ -54,6 +55,9 @@ export type SfxName =
   | "revolver_close"
   | "death"
   | "level_up"
+  | "objective_assigned"
+  | "objective_complete"
+  | "intel_recovered"
   | "wave_start"
   | "hit_taken"
   | "footstep"
@@ -216,12 +220,13 @@ export class SoundManager {
     // here is fine, but we wait to actually create it on first use.
   }
 
-  /** Lazily create the AudioContext on first user gesture. */
+  /** Lazily acquire the shared AudioContext on first user gesture. */
   resume() {
     if (!this.ctx) {
       try {
-        const AC = (window.AudioContext || (window as any).webkitAudioContext) as typeof AudioContext;
-        this.ctx = new AC();
+        const ctx = acquireSharedAudioContext();
+        if (!ctx) return;
+        this.ctx = ctx;
         // Master scales footsteps and effects independently.
         this.outputGain = this.ctx.createGain();
         this.outputGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -353,6 +358,9 @@ export class SoundManager {
       case "revolver_close": this.synthRevolverClose(vol); break;
       case "death": this.synthDeath(vol); break;
       case "level_up": this.synthLevelUp(vol); break;
+      case "objective_assigned": this.synthObjectiveAssigned(vol); break;
+      case "objective_complete": this.synthObjectiveComplete(vol); break;
+      case "intel_recovered": this.synthIntelRecovered(vol); break;
       case "wave_start": this.synthWaveStart(vol); break;
       case "hit_taken": this.synthHitTaken(vol); break;
       case "footstep": this.synthFootstep(vol); break;
@@ -793,6 +801,60 @@ export class SoundManager {
     });
   }
 
+  /** A concise two-ping radio cue for a newly assigned task. */
+  private synthObjectiveAssigned(vol: number) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    [659, 880].forEach((frequency, index) => {
+      const at = t + index * 0.085;
+      const osc = ctx.createOscillator(); osc.type = "triangle";
+      osc.frequency.setValueAtTime(frequency, at);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(vol * 0.24, at + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.19);
+      osc.connect(gain).connect(this.masterGain!);
+      osc.start(at); osc.stop(at + 0.21);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    });
+  }
+
+  /** Rising major arpeggio: the current objective has been completed. */
+  private synthObjectiveComplete(vol: number) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    [523, 659, 784, 1046].forEach((frequency, index) => {
+      const at = t + index * 0.075;
+      const osc = ctx.createOscillator(); osc.type = "sine";
+      osc.frequency.setValueAtTime(frequency, at);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(vol * 0.3, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.32);
+      osc.connect(gain).connect(this.masterGain!);
+      osc.start(at); osc.stop(at + 0.34);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    });
+  }
+
+  /** Bright three-note confirmation for recovered optional intel. */
+  private synthIntelRecovered(vol: number) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    [784, 988, 1175].forEach((frequency, index) => {
+      const at = t + index * 0.08;
+      const osc = ctx.createOscillator(); osc.type = "triangle";
+      osc.frequency.setValueAtTime(frequency, at);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(vol * 0.22, at + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.24);
+      osc.connect(gain).connect(this.masterGain!);
+      osc.start(at); osc.stop(at + 0.26);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    });
+  }
+
   /** Wave start: a menacing low horn. */
   private synthWaveStart(vol: number) {
     const ctx = this.ctx!;
@@ -1122,15 +1184,67 @@ export class SoundManager {
     noise.start(t); noise.stop(t + 0.1);
   }
 
+  /** Supersonic near-miss bullet whiz/snap. */
+  playBulletWhiz(distance = 3) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    const distScale = Math.max(0.15, 1 - distance / 12);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 3.0;
+    filter.frequency.setValueAtTime(4200, t);
+    filter.frequency.exponentialRampToValueAtTime(950, t + 0.09);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.28 * distScale * this.combatVolume, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+
+    src.connect(filter).connect(g).connect(this.masterGain!);
+    src.start(t, Math.random() * 0.2);
+    src.stop(t + 0.1);
+  }
+
+  /** Metallic/crystalline armor break cue. */
+  playArmorBreak() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const freqs = [1450, 2180, 3120];
+    freqs.forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t + idx * 0.018);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.55, t + idx * 0.018 + 0.12);
+      const g = this.ctx!.createGain();
+      g.gain.setValueAtTime(0.16 * this.combatVolume, t + idx * 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.018 + 0.13);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(t + idx * 0.018);
+      osc.stop(t + idx * 0.018 + 0.14);
+    });
+  }
+
   dispose() {
     if (this.ctx) {
-      this.ctx.close().catch(() => {});
+      const ctx = this.ctx;
+      try { this.masterGain?.disconnect(); } catch {}
+      try { this.footstepGain?.disconnect(); } catch {}
+      try { this.outputGain?.disconnect(); } catch {}
+      try { this.outputBoost?.disconnect(); } catch {}
+      try { this.peakGuard?.disconnect(); } catch {}
+      try { this.convolver?.disconnect(); } catch {}
       this.ctx = null;
       this.masterGain = null;
       this.outputGain = null;
+      this.outputBoost = null;
+      this.peakGuard = null;
       this.footstepGain = null;
       this.noiseBuffer = null;
       this.convolver = null;
+      releaseSharedAudioContext(ctx);
     }
   }
 }

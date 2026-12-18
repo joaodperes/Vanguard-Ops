@@ -25,9 +25,12 @@ export function damBreachStatus(breached:boolean,environment:readonly Environmen
 }
 export function whiteoutWeatherStatus(seconds:number):MapEventStatus {
   const event=whiteoutWindow(seconds);
+  // Weather is read from the world, so the banner carries only the name and the
+  // countdown. "visibility reduced" was explaining a condition the player can
+  // already see (and it was the screen's longest string) — drop it.
   return {phase:event.phase,secondsLeft:event.secondsLeft,
-    label:event.phase==="active"?"BLIZZARD · visibility reduced":event.phase==="warning"
-      ?`Blizzard arriving in ${event.secondsLeft}s`:"Clear skies"};
+    label:event.phase==="active"?"BLIZZARD":event.phase==="warning"
+      ?`BLIZZARD IN ${event.secondsLeft}s`:"CLEAR SKIES"};
 }
 
 /** Only show structural progress after the first confirmed hit. No idle timers. */

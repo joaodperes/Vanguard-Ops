@@ -1,7 +1,7 @@
 import { levelForXp } from "@/lib/progression";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { resolvePlayerKey } from "@/lib/auth";
+import { resolvePlayerKey, signProfileExport } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -103,7 +103,7 @@ export async function GET(req: NextRequest) {
           meleeAttachments: player.loadout.meleeAttachments,
         }
       : null,
-    achievements: player.achievements.map((a) => ({ achievementId: a.achievementId, earnedAt: a.earnedAt })),
+    achievements: player.achievements.map((a) => ({ achievementId: a.achievementId, earnedAt: a.earnedAt.toISOString() })),
     weaponProgress: player.weaponProgress.map((w) => ({ weaponId: w.weaponId, kills: w.kills, headshots: w.headshots, conditionStats: w.conditionStats })),
     weaponPrestiges: player.weaponPrestiges.map(w => ({ weaponId: w.weaponId, legacyReward: w.legacyReward })),
     wonderUnlocks: player.wonderUnlocks.map(w => ({ weaponId: w.weaponId })),
@@ -125,12 +125,17 @@ export async function GET(req: NextRequest) {
       durationSec: m.durationSec,
       weaponId: m.weaponId,
       waves: m.waves,
-      playedAt: m.playedAt,
+      playedAt: m.playedAt.toISOString(),
     })),
   };
 
+  const signedExport = {
+    ...exportData,
+    signature: signProfileExport(exportData as unknown as Record<string, unknown>),
+  };
+
   // Return as a downloadable JSON attachment.
-  return new NextResponse(JSON.stringify(exportData, null, 2), {
+  return new NextResponse(JSON.stringify(signedExport, null, 2), {
     status: 200,
     headers: {
       "Content-Type": "application/json",

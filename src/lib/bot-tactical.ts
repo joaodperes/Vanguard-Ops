@@ -59,7 +59,7 @@ const BOT_THROW_ERROR: Record<BotTier,{direct:number; grenadeYaw:number; grenade
 };
 
 function botThrowPath(origin:Vec3,ownerY:number,yaw:number,pitch:number,
-  id:Exclude<EquipmentId,"cover">,cover:CoverBox[],mapId:MapId,grenade:boolean):TimedProjectilePath {
+  id:Exclude<EquipmentId,"cover"|"stim">,cover:CoverBox[],mapId:MapId,grenade:boolean):TimedProjectilePath {
   const cp=Math.cos(pitch);
   const dir:Vec3=[Math.sin(yaw)*cp,Math.sin(pitch),Math.cos(yaw)*cp];
   return grenade ? tacticalGrenadePath(origin,dir,cover,mapId)
@@ -81,7 +81,7 @@ function segmentDistanceToPoint(points:Vec3[],point:Vec3):number {
  */
 export function planBotTacticalThrow(owner:Vec3,target:Vec3,id:EquipmentId,cover:CoverBox[],mapId:MapId,
   difficulty:BotTier="normal",random:()=>number=Math.random):BotTacticalThrow|null {
-  if(id==="cover")return null; // not a thrown projectile
+  if(id==="cover"||id==="stim")return null; // not a thrown projectile
   const dx=target[0]-owner[0],dz=target[2]-owner[2],distance=Math.hypot(dx,dz);
   if(distance<.1)return null;
   const yaw=Math.atan2(dx,dz);

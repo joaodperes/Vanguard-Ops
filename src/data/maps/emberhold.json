@@ -5,9 +5,11 @@
     "name": "Emberhold Castle",
     "shortName": "EMB",
     "description": "Battle through a working castle bailey, enter its medieval services, ascend the crenellated keep or flank through the lava-lit dungeons.",
-    "pace": "balanced",
+    "pace": "tactical",
     "modes": [
       "ffa",
+      "tdm",
+      "killconfirmed",
       "survival",
       "gungame"
     ],
@@ -4560,7 +4562,17 @@
           -33
         ],
         [
+          -28,
+          5,
+          -33
+        ],
+        [
           -11,
+          5,
+          -36
+        ],
+        [
+          5,
           5,
           -36
         ],
@@ -4570,86 +4582,14 @@
           -35
         ],
         [
-          44,
-          5,
-          -24
-        ],
-        [
-          -34,
-          5,
-          -15
-        ],
-        [
-          15,
-          5,
-          -17
-        ],
-        [
-          -43,
-          5,
-          -6
-        ],
-        [
-          15,
-          5,
-          -7
-        ],
-        [
-          -45,
-          5,
-          5
-        ],
-        [
-          17,
-          5,
-          13
-        ],
-        [
-          -37,
-          5,
-          19
-        ],
-        [
-          -15,
-          5,
-          27
-        ],
-        [
-          23,
-          5,
-          22
-        ],
-        [
-          -42,
-          5,
-          32
-        ],
-        [
-          -14,
-          5,
-          32
-        ],
-        [
-          24,
-          5,
-          34
-        ]
-      ],
-      "blue": [
-        [
-          -28,
-          5,
-          -33
-        ],
-        [
-          5,
-          5,
-          -36
-        ],
-        [
           38,
           5,
           -34
+        ],
+        [
+          44,
+          5,
+          -24
         ],
         [
           -45,
@@ -4657,9 +4597,19 @@
           -21
         ],
         [
+          -34,
+          5,
+          -15
+        ],
+        [
           -17,
           5,
           -14
+        ],
+        [
+          15,
+          5,
+          -17
         ],
         [
           33,
@@ -4667,24 +4617,21 @@
           -20
         ],
         [
-          -14,
+          -78,
           5,
-          -6
+          -80
         ],
         [
-          42,
+          -46,
           5,
-          -4
-        ],
+          -82
+        ]
+      ],
+      "blue": [
         [
-          -14,
+          -37,
           5,
-          9
-        ],
-        [
-          42,
-          5,
-          9
+          19
         ],
         [
           -26,
@@ -4692,9 +4639,19 @@
           18
         ],
         [
+          -15,
+          5,
+          27
+        ],
+        [
           3,
           5,
           23
+        ],
+        [
+          23,
+          5,
+          22
         ],
         [
           42,
@@ -4702,9 +4659,19 @@
           23
         ],
         [
+          -42,
+          5,
+          32
+        ],
+        [
           -29,
           5,
           34
+        ],
+        [
+          -14,
+          5,
+          32
         ],
         [
           10,
@@ -4712,9 +4679,24 @@
           32
         ],
         [
+          24,
+          5,
+          34
+        ],
+        [
           40,
           5,
           34
+        ],
+        [
+          -80,
+          5,
+          81
+        ],
+        [
+          -49,
+          5,
+          80
         ]
       ]
     }
@@ -5202,28 +5184,28 @@
     "surfaces": {
       "floor": {
         "pattern": "pavers",
-        "tileSize": 7,
-        "roughness": 0.99
+        "tileSize": 5,
+        "roughness": 0.98
       },
       "wall": {
         "pattern": "stone",
-        "tileSize": 7,
-        "roughness": 0.98
+        "tileSize": 4,
+        "roughness": 0.97
       },
       "cover": {
-        "pattern": "brick",
-        "tileSize": 7,
+        "pattern": "stone",
+        "tileSize": 3.5,
         "roughness": 0.94
       },
       "platform": {
         "pattern": "pavers",
-        "tileSize": 6,
+        "tileSize": 4,
         "roughness": 0.94
       },
       "stair": {
         "pattern": "stone",
-        "tileSize": 4,
-        "roughness": 0.97
+        "tileSize": 2.5,
+        "roughness": 0.96
       }
     }
   }

@@ -234,6 +234,19 @@ function createClient(): PrismaClient {
   }
   globalForPrisma.__vanguardPrisma = client
   globalForPrisma.__vanguardDbUrl = url
+  if (url.startsWith('file:')) {
+    // Enable WAL mode + busy_timeout so concurrent API requests & transactions
+    // do not fail with SQLITE_BUSY under load.
+    void (async () => {
+      try {
+        await client.$queryRawUnsafe('PRAGMA journal_mode = WAL')
+        await client.$queryRawUnsafe('PRAGMA busy_timeout = 5000')
+        await client.$queryRawUnsafe('PRAGMA synchronous = NORMAL')
+      } catch (err) {
+        console.warn('[db.ts] Could not configure SQLite WAL/busy_timeout:', err)
+      }
+    })()
+  }
   return client
 }
 

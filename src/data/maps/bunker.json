@@ -137,6 +137,474 @@
         "kind": "terminal",
         "x": 35,
         "z": -11
+      },
+      {
+        "kind": "cell_block",
+        "x": 20,
+        "z": 24,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": -20,
+        "z": -24,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": 4,
+        "z": -32,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": -4,
+        "z": 32,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": 4,
+        "z": 32,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": -4,
+        "z": -32,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": 12,
+        "z": 32,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "cell_block",
+        "x": -12,
+        "z": -32,
+        "w": 5,
+        "d": 4.2,
+        "h": 3.6,
+        "turns": 0
+      },
+      {
+        "kind": "vault_door",
+        "x": 8,
+        "z": -12,
+        "w": 5.2,
+        "d": 2.2,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "vault_door",
+        "x": -8,
+        "z": 12,
+        "w": 5.2,
+        "d": 2.2,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "vault_door",
+        "x": 4,
+        "z": -20,
+        "w": 5.2,
+        "d": 2.2,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "vault_door",
+        "x": -4,
+        "z": 20,
+        "w": 5.2,
+        "d": 2.2,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "vault_door",
+        "x": 4,
+        "z": 20,
+        "w": 5.2,
+        "d": 2.2,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "vault_door",
+        "x": -4,
+        "z": -20,
+        "w": 5.2,
+        "d": 2.2,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": 12,
+        "z": 4,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": -12,
+        "z": -4,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": 12,
+        "z": 8,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": -12,
+        "z": -8,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": 20,
+        "z": -4,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": -20,
+        "z": 4,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": 24,
+        "z": 0,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "cctv_mast",
+        "x": -24,
+        "z": 0,
+        "w": 1.4,
+        "d": 1.4,
+        "h": 4.4,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": 24,
+        "z": -4,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": -24,
+        "z": 4,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": 24,
+        "z": 4,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": -24,
+        "z": -4,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": 16,
+        "z": -24,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": -16,
+        "z": 24,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": 24,
+        "z": -16,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "server_blade",
+        "x": -24,
+        "z": 16,
+        "w": 3.6,
+        "d": 1.8,
+        "h": 2.8,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": 24,
+        "z": 16,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": -24,
+        "z": -16,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": 28,
+        "z": -8,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": -28,
+        "z": 8,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": 28,
+        "z": -12,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": -28,
+        "z": 12,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": 12,
+        "z": -32,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "evidence_shelf",
+        "x": -12,
+        "z": 32,
+        "w": 3.4,
+        "d": 1.6,
+        "h": 2.6,
+        "turns": 0
+      },
+      {
+        "kind": "decon_shower",
+        "x": 20,
+        "z": -28,
+        "w": 2.6,
+        "d": 2.6,
+        "h": 3,
+        "turns": 0
+      },
+      {
+        "kind": "decon_shower",
+        "x": -20,
+        "z": 28,
+        "w": 2.6,
+        "d": 2.6,
+        "h": 3,
+        "turns": 0
+      },
+      {
+        "kind": "decon_shower",
+        "x": 24,
+        "z": -28,
+        "w": 2.6,
+        "d": 2.6,
+        "h": 3,
+        "turns": 0
+      },
+      {
+        "kind": "decon_shower",
+        "x": -24,
+        "z": 28,
+        "w": 2.6,
+        "d": 2.6,
+        "h": 3,
+        "turns": 0
+      },
+      {
+        "kind": "decon_shower",
+        "x": 20,
+        "z": -32,
+        "w": 2.6,
+        "d": 2.6,
+        "h": 3,
+        "turns": 0
+      },
+      {
+        "kind": "decon_shower",
+        "x": -20,
+        "z": 32,
+        "w": 2.6,
+        "d": 2.6,
+        "h": 3,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": 32,
+        "z": 12,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": -32,
+        "z": -12,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": 36,
+        "z": -8,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": -36,
+        "z": 8,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": 20,
+        "z": 32,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": -20,
+        "z": -32,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": 12,
+        "z": -36,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
+      },
+      {
+        "kind": "pipe_collar",
+        "x": -12,
+        "z": 36,
+        "w": 4,
+        "d": 1.6,
+        "h": 2.2,
+        "turns": 0
       }
     ],
     "surfaces": {

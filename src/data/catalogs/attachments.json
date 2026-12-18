@@ -12,7 +12,8 @@
     "weaponCategories": [
       "dmr"
     ],
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "sight_red_dot",
@@ -247,7 +248,7 @@
     "slot": "barrel",
     "unlockLevel": 8,
     "unlockCost": 250,
-    "description": "Reduces muzzle climb and slightly tightens hipfire, but adds aiming weight.",
+    "description": "Ported side-vent brake that cuts recoil and tightens hipfire spread with no ADS penalty.",
     "recommendedFor": [
       "assault",
       "lmg"
@@ -257,9 +258,8 @@
       "lmg"
     ],
     "effects": {
-      "recoil": -17,
-      "spread": -5,
-      "adsTime": 5
+      "recoil": -15,
+      "spread": -18
     }
   },
   {
@@ -365,7 +365,7 @@
     "slot": "grip",
     "unlockLevel": 16,
     "unlockCost": 400,
-    "description": "Regain accurate hipfire 3× faster after sprinting (95ms instead of 300ms) and raise sights faster. Still cannot fire while sprinting. Slightly more recoil.",
+    "description": "Aggressive sprint-to-aim grip boosting movement speed and ADS snap at the cost of extra recoil.",
     "weaponCategories": [
       "assault",
       "smg",
@@ -375,8 +375,9 @@
       "launcher"
     ],
     "effects": {
-      "adsTime": -15,
-      "recoil": 6
+      "adsTime": -18,
+      "moveSpeed": 4,
+      "recoil": 8
     }
   },
   {
@@ -580,14 +581,15 @@
     "slot": "barrel",
     "unlockLevel": 12,
     "unlockCost": 380,
-    "description": "Precision barrel improves consistency of aimed shots at the expense of handling speed.",
+    "description": "Precision barrel tightens aimed grouping and slightly tames recoil at the expense of handling speed.",
     "weaponCategories": [
       "dmr",
       "sniper"
     ],
     "effects": {
-      "adsSpread": -18,
-      "adsTime": 12
+      "adsSpread": -30,
+      "adsTime": 12,
+      "recoil": -5
     }
   },
   {
@@ -607,7 +609,7 @@
     ],
     "effects": {
       "recoil": -12,
-      "range": -10,
+      "range": -6,
       "adsTime": -10,
       "spread": -5
     }
@@ -631,7 +633,7 @@
     "effects": {
       "moveSpeed": 5,
       "adsTime": -12,
-      "range": -12,
+      "range": -7,
       "recoil": 12
     },
     "recommendedFor": [
@@ -651,7 +653,7 @@
     ],
     "effects": {
       "spread": -18,
-      "adsSpread": -16
+      "adsSpread": -26
     }
   },
   {
@@ -746,8 +748,7 @@
       "dmr_scout",
       "dmr_whisper",
       "dmr_heavy",
-      "sniper_lr",
-      "sniper_scout"
+      "sniper_lr"
     ],
     "bodyPenetration": {
       "maxTargets": 2,
@@ -769,7 +770,8 @@
     "description": "Modestly increases capacity and reduces reload time without the weight of a drum.",
     "effects": {
       "magSize": 15,
-      "reloadTime": -10
+      "reloadTime": -10,
+      "adsTime": 5
     },
     "categoryEffects": {
       "smg": {
@@ -809,7 +811,7 @@
   {
     "id": "mag_slug",
     "name": "Slug Rounds",
-    "description": "One accurate heavy projectile for deliberate mid-range engagements. No shotgun pellet spread.",
+    "description": "One accurate, heavy projectile for deliberate mid-range engagements. Higher slug impact damage, extended range and minimal spread.",
     "slot": "magazine",
     "unlockLevel": 16,
     "unlockCost": 500,
@@ -820,12 +822,13 @@
       "shotgun"
     ],
     "shotgunAmmo": "slug",
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "mag_pellets",
     "name": "Buckshot Swarm",
-    "description": "Fourteen widely scattered pellets: high point-blank impact, rapidly loses effectiveness with distance.",
+    "description": "Fourteen widely scattered pellets: high point-blank impact, rapidly loses effectiveness with distance. Slightly reduced pellet damage to keep the larger pattern in check.",
     "slot": "magazine",
     "unlockLevel": 12,
     "unlockCost": 420,
@@ -852,7 +855,8 @@
       "shotgun"
     ],
     "shotgunAmmo": "dragons_breath",
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "mag_beanbag",
@@ -868,7 +872,8 @@
       "shotgun"
     ],
     "shotgunAmmo": "beanbag",
-    "effects": {}
+    "effects": {},
+    "specialTag": "Special"
   },
   {
     "id": "mag_bolt_quiver",
@@ -890,7 +895,8 @@
     },
     "exclusiveWeaponIds": [
       "crossbow_reclaimer"
-    ]
+    ],
+    "specialTag": "Special"
   },
   {
     "id": "mag_bolt_heavy",
@@ -912,7 +918,8 @@
     },
     "exclusiveWeaponIds": [
       "crossbow_reclaimer"
-    ]
+    ],
+    "specialTag": "Special"
   },
   {
     "id": "sight_compact_reflex",
@@ -920,10 +927,10 @@
     "slot": "sight",
     "unlockLevel": 18,
     "unlockCost": 420,
-    "description": "Compact unmagnified optic for quicker aiming and modestly better aimed precision.",
+    "description": "Ultra-light micro reflex housing delivering the fastest 1x aim-down-sight snap.",
     "effects": {
-      "adsTime": -12,
-      "adsSpread": -6
+      "adsTime": -16,
+      "adsSpread": -4
     },
     "sightType": "red_dot"
   },
@@ -1315,16 +1322,13 @@
     "unlockCost": 730,
     "description": "Dual wield guns.  Left-click fires left, right-click fires right; press both for simultaneous shots. No ADS.",
     "weaponCategories": [
-      "pistol",
-      "shotgun"
+      "pistol"
     ],
     "exclusiveWeaponIds": [
       "pistol_side",
       "pistol_ghost",
       "pistol_magnum",
-      "pistol_bastion",
-      "shotgun_br",
-      "shotgun_combat"
+      "pistol_bastion"
     ],
     "effects": {
       "fireRate": 75,
@@ -1333,16 +1337,6 @@
       "magSize": 100,
       "reloadTime": 25,
       "moveSpeed": -5
-    },
-    "categoryEffects": {
-      "shotgun": {
-        "fireRate": 35,
-        "spread": 40,
-        "recoil": 95,
-        "magSize": 100,
-        "reloadTime": 60,
-        "moveSpeed": -10
-      }
     },
     "weaponEffects": {
       "pistol_magnum": {
@@ -1355,7 +1349,8 @@
         "recoil": 55,
         "reloadTime": 25
       }
-    }
+    },
+    "specialTag": "Special"
   },
   {
     "id": "grip_fan_hammer",
@@ -1363,7 +1358,7 @@
     "slot": "grip",
     "unlockLevel": 18,
     "unlockCost": 570,
-    "description": "Bastion .45 only: hold fire to fan the hammer at +85% rate without ADS. Hipfire spread +140%, recoil +30%. A six-shot cylinder empties fast.",
+    "description": "Left-click fires precise single shots and ADS is available normally. Press V to fan the hammer, rapidly firing every remaining round in the magazine with extreme spread.",
     "weaponCategories": [
       "pistol"
     ],
@@ -1373,7 +1368,8 @@
     "effects": {
       "spread": 140,
       "recoil": 30
-    }
+    },
+    "specialTag": "Special"
   },
   {
     "id": "mag_rev_speedloader",
@@ -1447,6 +1443,311 @@
       "damage": -9,
       "recoil": -22,
       "moveSpeed": 3
+    }
+  },
+  {
+    "id": "barrel_flash_breacher",
+    "name": "Flash Breacher",
+    "slot": "barrel",
+    "unlockLevel": 22,
+    "unlockCost": 750,
+    "description": "While aiming, briefly flash-disorients a nearby enemy in your sightline. 7-second recharge; the barrel lamp shows red while rearming and green when the flash is ready.",
+    "weaponCategories": [
+      "shotgun"
+    ],
+    "exclusiveWeaponIds": [
+      "shotgun_auto"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_mgl_falcon",
+    "name": "MGL-1 Compact Launcher",
+    "slot": "barrel",
+    "unlockLevel": 28,
+    "unlockCost": 900,
+    "description": "V toggles alternate explosive rounds (the under-barrel tube cants forward and its shell turns orange). Two grenades per life; blast damage is reduced and kills are credited to the Falcon SR with this attachment shown.",
+    "weaponCategories": [
+      "assault"
+    ],
+    "exclusiveWeaponIds": [
+      "rifle_falcon"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_smoke_launcher",
+    "name": "Underbarrel Smoke Launcher",
+    "slot": "barrel",
+    "unlockLevel": 24,
+    "unlockCost": 800,
+    "description": "V toggles alternate smoke rounds. Launches dense smoke clouds that block sightlines on both sides; two rounds per life.",
+    "weaponCategories": [
+      "assault"
+    ],
+    "exclusiveWeaponIds": [
+      "rifle_hydra"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_bayonet_charge",
+    "name": "Bayonet Charge",
+    "slot": "grip",
+    "unlockLevel": 26,
+    "unlockCost": 850,
+    "description": "Press V while sprinting to lock into a straight bayonet charge. Turning is limited to 8° from the initial direction. Hitting an enemy deals 100 damage; running into a wall or object ends the charge. Either way the 6-second cooldown starts when the charge ends.",
+    "weaponCategories": [
+      "assault"
+    ],
+    "exclusiveWeaponIds": [
+      "rifle_ar"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_suppression",
+    "name": "Suppression System",
+    "slot": "grip",
+    "unlockLevel": 25,
+    "unlockCost": 820,
+    "description": "Sustained fire near enemies builds suppression, briefly disrupting their aim. Requires multiple near-misses; no damage bonus. The HUD charge bar under V shows the current buildup.",
+    "weaponCategories": [
+      "lmg"
+    ],
+    "exclusiveWeaponIds": [
+      "lmg_light",
+      "lmg_heavy"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_cdp",
+    "name": "Combat Disruption Pulse",
+    "slot": "barrel",
+    "unlockLevel": 24,
+    "unlockCost": 820,
+    "description": "Builds charge from enemy hits; every fourth hit triggers a short electronic HUD interference pulse on the target and nearby enemies. No damage or movement penalty.",
+    "exclusiveWeaponIds": [
+      "rifle_heavy"
+    ],
+    "weaponCategories": [
+      "assault"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_hyperburst",
+    "name": "Hyperburst",
+    "slot": "barrel",
+    "unlockLevel": 23,
+    "unlockCost": 780,
+    "description": "Replaces the Reaver BR's smoke launcher with a stacked capacitor and a much faster, tightly grouped hyperburst cadence (2.5x faster intra-burst).",
+    "exclusiveWeaponIds": [
+      "rifle_burst"
+    ],
+    "weaponCategories": [
+      "assault"
+    ],
+    "effects": {
+      "spread": -18,
+      "recoil": -8
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_subsonic",
+    "name": "Subsonic",
+    "slot": "barrel",
+    "unlockLevel": 20,
+    "unlockCost": 700,
+    "description": "Quieter shots with reduced directional sound feedback, trading damage and effective range for stealth.",
+    "exclusiveWeaponIds": [
+      "smg_vector"
+    ],
+    "weaponCategories": [
+      "smg"
+    ],
+    "effects": {
+      "damage": -10,
+      "range": -15
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "mag_drillcharge",
+    "name": "Drillcharge",
+    "slot": "magazine",
+    "unlockLevel": 26,
+    "unlockCost": 850,
+    "description": "Limited drill rounds punch through glass and thin/wreckable cover (glass, thin wood, light panels) and detonate on the far side of the panel with a Frag-sized blast. Concrete, reinforced walls and structural objects stop them. Heaviest impact blast in the game.",
+    "exclusiveWeaponIds": [
+      "dmr_heavy"
+    ],
+    "weaponCategories": [
+      "dmr"
+    ],
+    "effects": {
+      "magSize": -75,
+      "damage": 10,
+      "coverPenetration": 1.6
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_overdrive",
+    "name": "Overdrive",
+    "slot": "grip",
+    "unlockLevel": 27,
+    "unlockCost": 880,
+    "description": "Raises Hailstorm fire rate substantially. Heat builds more slowly than a plain Hailstorm so the conversion is a genuine upgrade, but sustained fire still forces a cooling lockout when overheated.",
+    "exclusiveWeaponIds": [
+      "lmg_hv"
+    ],
+    "weaponCategories": [
+      "lmg"
+    ],
+    "effects": {
+      "fireRate": 35,
+      "recoil": 18
+    },
+    "specialTag": "Special",
+    "heatEffects": {
+      "heatPerShot": 0,
+      "coolPerSecond": 0,
+      "coolDelayMs": 0,
+      "ventSeconds": 0
+    }
+  },
+  {
+    "id": "grip_precision_charge",
+    "name": "Precision Charge",
+    "slot": "grip",
+    "unlockLevel": 28,
+    "unlockCost": 900,
+    "description": "Electron Rifle conversion: semi-auto precision shots charge while aiming; higher charge increases damage and heat, with maximum charge capable of a lethal hit but causing overheat.",
+    "exclusiveWeaponIds": [
+      "rifle_electron"
+    ],
+    "weaponCategories": [
+      "assault"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "barrel_explosive_payload",
+    "name": "Explosive Payload",
+    "slot": "barrel",
+    "unlockLevel": 29,
+    "unlockCost": 920,
+    "description": "Longshot rounds gain explosive impact with a Frag-sized blast radius, trading slower reloads and aim-down-sight handling. Damage falls off with distance from the impact.",
+    "exclusiveWeaponIds": [
+      "sniper_lr"
+    ],
+    "weaponCategories": [
+      "sniper"
+    ],
+    "effects": {
+      "reloadTime": 20,
+      "adsTime": 12
+    },
+    "specialTag": "Special"
+  },
+  {
+    "id": "grip_feedback_loop",
+    "name": "Feedback Loop",
+    "slot": "grip",
+    "unlockLevel": 25,
+    "unlockCost": 840,
+    "description": "Arc Pistol energy returns to the same target after each shot, applying a brief 0.5-second taser effect. No chaining to other players; returning arc deals no damage.",
+    "exclusiveWeaponIds": [
+      "pistol_arc"
+    ],
+    "weaponCategories": [
+      "pistol"
+    ],
+    "effects": {},
+    "specialTag": "Special"
+  },
+  {
+    "id": "sight_rangefinder",
+    "name": "Rangefinder 5x",
+    "slot": "sight",
+    "unlockLevel": 14,
+    "unlockCost": 520,
+    "sightType": "rangefinder",
+    "specialTag": "Special",
+    "weaponCategories": [
+      "dmr",
+      "sniper"
+    ],
+    "recommendedFor": [
+      "dmr",
+      "sniper"
+    ],
+    "description": "Ballistic telemetry scope displaying live crosshair range to targets while aimed.",
+    "effects": {
+      "adsSpread": -22,
+      "adsTime": 18,
+      "range": 6
+    }
+  },
+  {
+    "id": "sight_threat_reflex",
+    "name": "Threat Reflex",
+    "slot": "sight",
+    "unlockLevel": 16,
+    "unlockCost": 550,
+    "sightType": "threat_reflex",
+    "specialTag": "Special",
+    "weaponCategories": [
+      "assault",
+      "smg",
+      "pdw",
+      "shotgun"
+    ],
+    "recommendedFor": [
+      "smg",
+      "pdw",
+      "shotgun"
+    ],
+    "description": "Open-frame thermal-contrast reflex sight that highlights close-quarters targets through haze and dim lighting.",
+    "effects": {
+      "adsSpread": -12,
+      "spread": -10,
+      "adsTime": 8
+    }
+  },
+  {
+    "id": "sight_hybrid",
+    "name": "Hybrid 2.5x Optic",
+    "slot": "sight",
+    "unlockLevel": 19,
+    "unlockCost": 580,
+    "sightType": "hybrid",
+    "specialTag": "Special",
+    "weaponCategories": [
+      "assault",
+      "dmr",
+      "lmg"
+    ],
+    "recommendedFor": [
+      "assault",
+      "dmr",
+      "lmg"
+    ],
+    "description": "2.5x precision hybrid optic with dual-ring reticle, faster ADS recovery, and light recoil damping.",
+    "effects": {
+      "adsSpread": -14,
+      "adsTime": -6,
+      "recoil": -6
     }
   }
 ]

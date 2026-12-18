@@ -7,7 +7,7 @@ import {equipmentById} from "./equipment";
 // independent of the legacy melee-slot knife weapon.
 export const TACTICAL_KNIFE_RANGE: number = equipmentById("knives").radius;
 export type ThrowVec3 = [number, number, number];
-export type ThrowKind = "frag" | "flashbang" | "knives" | "poison_dart" | "taser" | "mine";
+export type ThrowKind = "frag" | "flashbang" | "smoke" | "knives" | "poison_dart" | "taser" | "mine";
 export interface ThrowPath { points: ThrowVec3[]; impact: ThrowVec3; flightMs: number }
 export type CollisionProbe = (from: ThrowVec3, unitDir: ThrowVec3, distance: number) => number | null;
 
@@ -25,7 +25,7 @@ export function calculateThrowPath(origin: ThrowVec3, direction: ThrowVec3, kind
       origin[2] + dir[2] / horizontal * 1.2];
     return {points: [origin, pos], impact: pos, flightMs: 350};
   }
-  const isGrenade = kind === "frag" || kind === "flashbang";
+  const isGrenade = kind === "frag" || kind === "flashbang" || kind === "smoke";
   const speed = isGrenade ? 21 : kind === "taser" ? 28 : 36;
   const gravity = isGrenade ? 17 : 7;
   // An underhand snap adds lift, including when looking level or slightly down.

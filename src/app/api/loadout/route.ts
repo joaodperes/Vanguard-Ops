@@ -1,5 +1,5 @@
 import { levelForXp } from "@/lib/progression";
-import { ownsOperativeSkin } from "@/lib/collection-ownership";
+import { ownsOperativeSkin, ownsWeapon } from "@/lib/collection-ownership";
 import { NextRequest, NextResponse } from "next/server";
 import { parseWeaponSetups, rememberSetup } from "@/lib/weapon-setups";
 import { validWonderModule, validWonderFinish, validWonderKillEffect } from "@/lib/wonder-expansion";
@@ -25,7 +25,7 @@ import {
   type AttachmentSlot,
 } from "@/lib/game-data";
 import { resolvePlayerKey } from "@/lib/auth";
-import { canEquipSecondaryPrimary, DEFAULT_PERK_ID, perkById } from "@/lib/perks";
+import { canEquipSecondaryPrimary, DEFAULT_PERK_ID, perkById, perkUnlocked } from "@/lib/perks";
 
 export const dynamic = "force-dynamic";
 
@@ -39,11 +39,13 @@ export async function GET(req: NextRequest) {
 }
 
 // Clean + validate an attachment map for a given weapon. Drops any attachment
-// ids that aren't in a slot the weapon supports, or aren't in the per-weapon
-// compatibility list. Returns a JSON string suitable for the DB column.
+// ids that aren't in a slot the weapon supports, aren't in the per-weapon
+// compatibility list, or aren't owned for that weapon. Returns a JSON string
+// suitable for the DB column.
 function sanitizeAttachments(
   weaponId: string,
   raw: Record<string, string | null> | undefined,
+  ownedForWeapon?: ReadonlySet<string>,
 ): string {
   const wdef = weaponById(weaponId);
   const supportedSlots = weaponAttachmentSlots(wdef);
@@ -56,9 +58,11 @@ function sanitizeAttachments(
       continue;
     }
     const allowed = compatibleAttachments(weaponId, slot as AttachmentSlot);
-    if (allowed.includes(id)) cleaned[slot] = id;
-    // Keep null for incompatible ids; an old attachment can never survive as
-    // a ghost optic when changing the weapon in the same loadout slot.
+    if (allowed.includes(id) && (!ownedForWeapon || ownedForWeapon.has(id))) {
+      cleaned[slot] = id;
+    }
+    // Keep null for incompatible or unowned ids; an old attachment can never
+    // survive as a ghost optic when changing the weapon in the same loadout slot.
   }
   return JSON.stringify(cleaned);
 }
@@ -135,10 +139,12 @@ export async function POST(req: NextRequest) {
   // Level-gated passive unlocks: clients must explicitly identify the
   // selected perk when equipping a second primary. The server checks level.
   let selectedPerk = perkById(perkId ?? player.loadout?.perkId ?? DEFAULT_PERK_ID);
-  if (perkId && (selectedPerk.id !== perkId || selectedPerk.unlockLevel > levelForXp(player.xp))) {
-    return NextResponse.json({ error: "Perk is locked at your current level" }, { status: 403 });
+  const operationActRewards = (() => { try { const value=JSON.parse(player.operationsActRewards); return Array.isArray(value)?value.filter((id:unknown):id is string=>typeof id==="string"):[]; } catch { return []; } })();
+  const selectedPerkUnlocked = perkUnlocked(selectedPerk.id, levelForXp(player.xp), operationActRewards.includes("act1_wonder_weapon_perk")?["wonder_weapon"]:[]);
+  if (perkId && (selectedPerk.id !== perkId || !selectedPerkUnlocked)) {
+    return NextResponse.json({ error: "Perk is locked until level " + selectedPerk.unlockLevel + " or completion of Operations Act 1" }, { status: 403 });
   }
-  if (selectedPerk.unlockLevel > levelForXp(player.xp)) selectedPerk = perkById(DEFAULT_PERK_ID);
+  if (!selectedPerkUnlocked) selectedPerk = perkById(DEFAULT_PERK_ID);
   let wonderWeaponId = requestedWonderWeaponId ?? player.loadout?.wonderWeaponId ?? "";
   if (selectedPerk.id === "wonder_weapon") {
     const candidate = WEAPONS.find(w => w.id === wonderWeaponId);
@@ -168,20 +174,19 @@ export async function POST(req: NextRequest) {
     secondaryWeapon = "pistol_side";
   }
   // Validate weapon selections against the catalog and their slot constraints.
+  const playerLevel = levelForXp(player.xp);
+  const ownedWeaponIds = player.weaponUnlocks.map(u => u.weaponId);
   if (primaryWeapon !== undefined) {
     const w = WEAPONS.find((x) => x.id === primaryWeapon);
     if (!w) return NextResponse.json({ error: "unknown primaryWeapon" }, { status: 400 });
     if (w.disabled) return NextResponse.json({ error: "Weapon is temporarily disabled" }, { status: 403 });
     if (w.wonder) {
-      const owned = await db.wonderUnlock.findUnique({ where: {
-        playerId_weaponId: { playerId: player.id, weaponId: w.id },
-      } });
       return NextResponse.json({ error: "Wonder Weapons must be equipped in slot 4" }, { status: 403 });
     }
-    if (!w.wonder && w.unlockCost > 0 && !player.weaponUnlocks.some(u => u.weaponId === w.id)) {
+    if (!ownsWeapon(w, playerLevel, ownedWeaponIds)) {
       return NextResponse.json({ error: "Primary weapon must be unlocked or purchased first" }, { status: 403 });
     }
-    if (!w.wonder && !isPrimaryWeaponCategory(w.category)) {
+    if (!isPrimaryWeaponCategory(w.category)) {
       return NextResponse.json({ error: "primaryWeapon must be a primary-slot weapon" }, { status: 400 });
     }
   }
@@ -189,21 +194,17 @@ export async function POST(req: NextRequest) {
     const w = WEAPONS.find((x) => x.id === secondaryWeapon);
     if (w?.disabled) return NextResponse.json({ error: "Weapon is temporarily disabled" }, { status: 403 });
     if (!w) return NextResponse.json({ error: "unknown secondaryWeapon" }, { status: 400 });
-    if (!w.wonder && w.unlockCost > 0 && !player.weaponUnlocks.some(u => u.weaponId === w.id)) {
+    if(w.wonder) return NextResponse.json({error:"Wonder Weapons must be equipped in slot 4"},{status:403});
+    if (!ownsWeapon(w, playerLevel, ownedWeaponIds)) {
       return NextResponse.json({ error: "Secondary weapon must be unlocked or purchased first" }, { status: 403 });
     }
-    if(w.wonder) return NextResponse.json({error:"Wonder Weapons must be equipped in slot 4"},{status:403});
     const anotherPrimary = isPrimaryWeaponCategory(w.category);
-    if (anotherPrimary && (!canEquipSecondaryPrimary(selectedPerk.id, levelForXp(player.xp)) || w.wonder ||
+    if (anotherPrimary && (!canEquipSecondaryPrimary(selectedPerk.id, playerLevel) || w.wonder ||
       w.id === (primaryWeapon ?? player.loadout?.primaryWeapon ?? "rifle_ar"))) {
       return NextResponse.json({ error: "Second primary requires Well Prepared (LVL 28), must be different from your first, and cannot be a Wonder Weapon" }, { status: 403 });
     }
     if (w.category === "melee") {
       return NextResponse.json({ error: "secondaryWeapon must be a pistol, PDW, launcher or a permitted second primary" }, { status: 400 });
-    }
-    if (anotherPrimary && w.unlockCost > 0 &&
-      !player.weaponUnlocks.some(u => u.weaponId === w.id)) {
-      return NextResponse.json({ error: "Second primary weapon is not owned" }, { status: 403 });
     }
   }
   if (meleeWeapon !== undefined) {
@@ -213,6 +214,9 @@ export async function POST(req: NextRequest) {
     if (w.wonder) return NextResponse.json({ error: "Wonder Weapons must be equipped in slot 4" }, { status: 403 });
     if (w.category !== "melee") {
       return NextResponse.json({ error: "meleeWeapon must be a melee weapon" }, { status: 400 });
+    }
+    if (!ownsWeapon(w, playerLevel, ownedWeaponIds)) {
+      return NextResponse.json({ error: "Melee weapon must be unlocked or purchased first" }, { status: 403 });
     }
   }
 
@@ -256,15 +260,24 @@ export async function POST(req: NextRequest) {
     rememberSetup(setups,player.loadout.secondaryWeapon,player.loadout.secondaryWeaponSkin,player.loadout.secondaryAttachments);
     rememberSetup(setups,player.loadout.meleeWeapon,player.loadout.meleeWeaponSkin,player.loadout.meleeAttachments);
   }
+  const ownedAttachmentsByWeapon = new Map<string, Set<string>>();
+  for (const row of player.attachmentUnlocks) {
+    let set = ownedAttachmentsByWeapon.get(row.weaponId);
+    if (!set) {
+      set = new Set<string>();
+      ownedAttachmentsByWeapon.set(row.weaponId, set);
+    }
+    set.add(row.attachmentId);
+  }
   const previousPrimary = safeWeaponId(player.loadout?.primaryWeapon ?? "rifle_ar");
   const selectedPrimary = safeWeaponId(primaryWeapon ?? previousPrimary);
   const primaryAtts = attachmentsForWeaponSelection(previousPrimary, selectedPrimary, attachments ?? (previousPrimary !== selectedPrimary ? setups[selectedPrimary]?.attachments : undefined));
-  const attsJson = primaryAtts === undefined ? undefined : sanitizeAttachments(selectedPrimary, primaryAtts);
+  const attsJson = primaryAtts === undefined ? undefined : sanitizeAttachments(selectedPrimary, primaryAtts, ownedAttachmentsByWeapon.get(selectedPrimary) ?? new Set());
 
   const previousSecondary = safeWeaponId(player.loadout?.secondaryWeapon ?? "pistol_side");
   const selectedSecondary = safeWeaponId(secondaryWeapon ?? previousSecondary);
   const secondaryAtts = attachmentsForWeaponSelection(previousSecondary, selectedSecondary, secondaryAttachments ?? (previousSecondary !== selectedSecondary ? setups[selectedSecondary]?.attachments : undefined));
-  const secAttsJson = secondaryAtts === undefined ? undefined : sanitizeAttachments(selectedSecondary, secondaryAtts);
+  const secAttsJson = secondaryAtts === undefined ? undefined : sanitizeAttachments(selectedSecondary, secondaryAtts, ownedAttachmentsByWeapon.get(selectedSecondary) ?? new Set());
   // Melee attachments: melee weapons don't take attachments — always "{}".
   // We still accept the field for API symmetry but persist an empty object.
   let melAttsJson: string | undefined;

@@ -7,6 +7,7 @@ import {shopCategoriesForCurrency,shopCategoryLabel,shopItemById,shopItemsForCat
 import type {DailyShopRotation,DailyShopOffer} from "@/lib/shop-rotation";
 import {cosmeticById} from "@/lib/cosmetics";
 import {WEAPONS,WEAPON_SKINS,PLAYER_SKINS} from "@/lib/game-data";
+import {contentLabel} from "@/lib/display-labels";
 import {ownsWeapon} from "@/lib/collection-ownership";
 import {Tabs,TabsContent,TabsList,TabsTrigger} from "@/components/ui/tabs";
 import {Button} from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function Shop(){
                   {cosmetic&&<span className="text-3xl" style={{color:cosmetic.color,textShadow:`0 0 10px ${cosmetic.color}88`}}>{cosmetic.symbol}</span>}
                   {skin&&<span className="text-xs font-semibold px-3 py-1 rounded border border-white/20 bg-black/30" style={{color:skin.color==="black"?"#fff":skin.color}}>{item.kind==="weaponSkin"?"WEAPON FINISH":"OPERATIVE"}</span>}
                 </div>}
-                <h3 className="font-semibold text-white">{item.name}{weapon?` [${weapon.name}]`:""}</h3>
+                <h3 className="font-semibold text-white">{item.name}{weapon?` [${contentLabel("weapon",weapon.id)}]`:""}</h3>
                 <p className="text-sm text-white/55 mt-1 flex-1">{item.description}</p>
                 <Button type="button" className={`w-full mt-4 ${statusStyles[status]}`}
                   disabled={busy!==""||status!=="available"} onClick={()=>void buy(offer)}>
