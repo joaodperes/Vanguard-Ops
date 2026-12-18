@@ -802,5 +802,47 @@
     "series": "collection",
     "seriesTier": 5,
     "rewardTitle": "Collector"
+  },
+  {
+    "id": "operations_act_1_veteran",
+    "title": "Trace the Signal · Veteran",
+    "description": "Complete all four Act 1 Operations missions on Veteran difficulty",
+    "icon": "Trophy",
+    "metric": "operations_act_1_veteran",
+    "goal": 4,
+    "tier": "gold",
+    "rewardXp": 1000,
+    "rewardCredits": 200,
+    "category": "pve",
+    "series": "operations_veteran",
+    "seriesTier": 1
+  },
+  {
+    "id": "operations_act_2_veteran",
+    "title": "Break the Network · Veteran",
+    "description": "Complete all four Act 2 Operations missions on Veteran difficulty",
+    "icon": "Shield",
+    "metric": "operations_act_2_veteran",
+    "goal": 4,
+    "tier": "gold",
+    "rewardXp": 1500,
+    "rewardCredits": 300,
+    "category": "pve",
+    "series": "operations_veteran",
+    "seriesTier": 2
+  },
+  {
+    "id": "operations_act_3_veteran",
+    "title": "Shut It Down · Veteran",
+    "description": "Complete all four Act 3 Operations missions on Veteran difficulty",
+    "icon": "Crown",
+    "metric": "operations_act_3_veteran",
+    "goal": 4,
+    "tier": "platinum",
+    "rewardXp": 2500,
+    "rewardCredits": 500,
+    "category": "pve",
+    "series": "operations_veteran",
+    "seriesTier": 3
   }
 ]

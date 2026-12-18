@@ -1,8 +1,10 @@
 /** Operations campaign rules shared by local/networked simulations and account progression. */
 import type {MapDef,MapId,Vec3,BotDifficulty} from './game-protocol';
+import {OPERATION_CART_COLLIDER_ID,OPERATION_CART_RIDE_HEIGHT,advanceOperationCartVertical,moveOperationCartHorizontal,operationCartHalfExtents,operationCartPositionBlocked,syncOperationCartCollider} from './operation-physics';
+export {operationCartTransport,operationCartCollider,syncOperationCartCollider} from './operation-physics';
 export type OperationKind='clear'|'eliminate'|'survive'|'secure'|'defend'|'recover'|'deliver'|'escort'|'extract';
 export interface OperationObjective {kind:OperationKind;label:string;site?:number;seconds:number;killTarget?:number;startSite?:number;payload?:string;boss?:boolean;targetHp?:number;destination?:Vec3;connectionTarget?:Vec3}
-export interface OperationMission {id:string;act:number;title:string;mapId:MapId;briefing:string;debrief:string;intensity:number;parSeconds:number;objectives:OperationObjective[];optionalObjective:{label:string;site:number};optionalChallenge?:{label:string;kills:number;seconds:number}}
+export interface OperationMission {id:string;act:number;title:string;mapId:MapId;briefing:string;debrief:string;intensity:number;parSeconds:number;objectives:OperationObjective[];optionalObjective:{label:string;site:number};optionalChallenge:{label:string;kills:number;seconds:number}}
 const goal=(kind:OperationKind,label:string,site:number|undefined,seconds=0,killTarget?:number,extra:Pick<OperationObjective,'startSite'|'payload'|'boss'|'targetHp'|'destination'|'connectionTarget'>={}):OperationObjective=>({kind,label,...(site===undefined?{}:{site}),seconds,...(killTarget?{killTarget}:{}),...extra});
 export const OPERATION_DEADLINE_SECONDS=30*60;
 export interface OperationActReward {id:string;act:number;name:string;kind:'perk'|'weapon'|'wonder';itemId:string;missionId:string}
@@ -16,6 +18,7 @@ export function operationActRewardForMission(missionId:string):OperationActRewar
  return OPERATION_ACT_REWARDS.find(reward=>reward.missionId===missionId);
 }
 export interface OperationFirstClearReward {missionId:string;xp:number;credits:number}
+export interface OperationAchievementReward {id:string;title:string;description:string;rewardXp:number;rewardCredits:number}
 export function operationFirstClearReward(m:Pick<OperationMission,'act'>):Omit<OperationFirstClearReward,'missionId'> {
  const act=Math.max(1,Math.min(3,Math.floor(m.act)));
  return {xp:100+act*50,credits:50+act*25};
@@ -64,7 +67,7 @@ export function nextOperation(id:string){const i=OPERATIONS.findIndex(m=>m.id===
 export function operationConfigValid(c:{operationId?:unknown;mode:string;mapId:string;survivalTier?:unknown}):boolean {
  const m=operationById(c.operationId);return !!m&&c.mode==='survival'&&c.mapId===m.mapId&&(c.survivalTier===undefined||c.survivalTier==='default');
 }
-export interface OperationState {missionId:string;difficulty:BotDifficulty;stage:number;progress:number;elapsed:number;stageElapsed:number;pulse:number;objectiveKillBaseline?:number;intel:boolean;optionalChallengeStatus?:'active'|'complete'|'failed';optionalChallengeElapsed?:number;optionalChallengeBaseline?:number;optionalChallengeKills?:number;carrierId?:string;packagePos?:Vec3;escortPos?:Vec3;escortHp?:number;escortMaxHp?:number;escortPayload?:string;escortDestination?:Vec3;escortConnectionTarget?:Vec3;escortYaw?:number;escortPath?:Vec3[];escortPathIndex?:number;escortComplete?:boolean;status:'active'|'won'|'failed'}
+export interface OperationState {missionId:string;difficulty:BotDifficulty;stage:number;progress:number;elapsed:number;stageElapsed:number;pulse:number;objectiveKillBaseline?:number;intel:boolean;optionalChallengeStatus?:'active'|'complete'|'failed';optionalChallengeElapsed?:number;optionalChallengeBaseline?:number;optionalChallengeKills?:number;carrierId?:string;packagePos?:Vec3;escortPos?:Vec3;escortHp?:number;escortMaxHp?:number;escortPayload?:string;escortDestination?:Vec3;escortConnectionTarget?:Vec3;escortYaw?:number;escortVelY?:number;escortPath?:Vec3[];escortPathIndex?:number;escortComplete?:boolean;status:'active'|'won'|'failed'}
 const OBJECTIVE_TYPE_LABELS:Record<OperationKind,string>={clear:'ELIMINATE ALL',eliminate:'ELIMINATE ALL',survive:'SURVIVE',secure:'SECURE SITE',defend:'DEFEND AREA',recover:'RECOVER',deliver:'DELIVER',escort:'MOVE / ESCORT',extract:'EXTRACT'};
 export function operationObjectiveTypeLabel(kind:OperationKind):string{return OBJECTIVE_TYPE_LABELS[kind];}
 export interface OperationFeedbackEvent {kind:"objective"|"intel"|"challenge";message:string}
@@ -97,11 +100,12 @@ export function planEscortRoute(start:Vec3,destination:Vec3,cover:readonly MapDe
  const maxX=Math.min(Math.ceil(mapSize/cell),Math.ceil((Math.max(start[0],destination[0])+margin)/cell));
  const minZ=Math.max(-Math.ceil(mapSize/cell),Math.floor((Math.min(start[2],destination[2])-margin)/cell));
  const maxZ=Math.min(Math.ceil(mapSize/cell),Math.ceil((Math.max(start[2],destination[2])+margin)/cell));
+ const cartHalf=operationCartHalfExtents(0),cartRadius=Math.max(cartHalf[0],cartHalf[2])+.2;
  const blocked=(x:number,z:number)=>cover.some(box=>{
-  if(box.kind==='accent'||box.kind==='stair')return false;
+  if(box.environmentId===OPERATION_CART_COLLIDER_ID||box.kind==='accent'||box.ladder)return false;
   const bottom=box.pos[1]-box.size[1],top=box.pos[1]+box.size[1];
-  if(top<.12||bottom>1.65)return false;
-  return Math.abs(x*cell-box.pos[0])<box.size[0]+1.55&&Math.abs(z*cell-box.pos[2])<box.size[2]+1.85;
+  if(top<=start[1]+.05||bottom>=start[1]+OPERATION_CART_RIDE_HEIGHT-.05)return false;
+  return Math.abs(x*cell-box.pos[0])<box.size[0]+cartRadius&&Math.abs(z*cell-box.pos[2])<box.size[2]+cartRadius;
  });
  const nearestFree=(x:number,z:number)=>{
   if(!blocked(x,z))return {x,z};
@@ -134,15 +138,6 @@ export function planEscortRoute(start:Vec3,destination:Vec3,cover:readonly MapDe
  const cells:string[]=[goalKey];while(cells[cells.length-1]!==startKey){const parent=came.get(cells[cells.length-1]);if(!parent)break;cells.push(parent);}cells.reverse();
  const points:Vec3[]=[[...start] as Vec3,...cells.slice(1,-1).map(key=>{const [x,z]=key.split(',').map(Number);return [x*cell,start[1],z*cell] as Vec3;}),[...destination] as Vec3];
  return points.filter((point,i)=>i===0||Math.hypot(point[0]-points[i-1][0],point[2]-points[i-1][2])>.1);
-}
-/** Keep the moving cart in the shared collision broadphase on both simulations. */
-export function syncOperationCartCollider(map:OperationMap,state:OperationState):void {
- if(!map.cover)return;
- const index=map.cover.findIndex(box=>box.environmentId==='operation-escort-cart');
- if(!state.escortPos){if(index>=0)map.cover.splice(index,1);return;}
- const box=index>=0?map.cover[index]:{pos:[...state.escortPos] as Vec3,size:[1.25,.75,1.65] as Vec3,kind:'solid' as const,environmentId:'operation-escort-cart'};
- box.pos=[state.escortPos[0],state.escortPos[1]+.85,state.escortPos[2]];box.size=[1.25,.75,1.65];
- if(index<0)map.cover.push(box);
 }
 const near=(a:Vec3,b:Vec3,r=4)=>Math.hypot(a[0]-b[0],a[2]-b[2])<=r&&Math.abs(a[1]-b[1])<2.5;
 export function operationTarget(s:OperationState,map:Pick<MapDef,'spawns'>):Vec3|undefined {
@@ -177,24 +172,47 @@ export function tickOperation(s:OperationState,map:OperationMap,actors:readonly 
  const g=m.objectives[s.stage];if(!g)return {...n,status:'won'};
  if(g.kind==='escort'){
   const destination=g.destination??operationSite(map,g.site??0),start=operationSite(map,g.startSite??m.objectives[Math.max(0,s.stage-1)]?.site??g.site??0);
-  n.escortMaxHp??=650;n.escortHp??=n.escortMaxHp;n.escortPos??=[...start] as Vec3;n.escortPayload??=g.payload??'Escort vehicle';n.escortDestination??=[...destination] as Vec3;n.escortConnectionTarget??=g.connectionTarget;
+  n.escortMaxHp??=650;n.escortHp??=n.escortMaxHp;n.escortPos??=[...start] as Vec3;n.escortPayload??=g.payload??'Escort vehicle';n.escortDestination??=[...destination] as Vec3;n.escortConnectionTarget??=g.connectionTarget;n.escortVelY??=0;
   n.escortPath??=planEscortRoute(n.escortPos,destination,map.cover??[],map.size??150);n.escortPathIndex??=1;
   const firstWaypoint=n.escortPath[1]??destination;n.escortYaw??=Math.atan2(firstWaypoint[0]-n.escortPos[0],firstWaypoint[2]-n.escortPos[2]);
   if(foes.some(a=>near(a.pos,n.escortPos!,7)))n.escortHp=Math.max(0,(n.escortHp??0)-delta*14);
   if((n.escortHp??0)<=0){syncOperationCartCollider(map,n);return {...n,status:'failed'};}
+  let blocked=false;
   if(living.some(a=>near(a.pos,n.escortPos!,7))){
    let remaining=2.6*delta;
    while(remaining>0.001&&n.escortPathIndex!<n.escortPath!.length){
     const waypoint=n.escortPath![n.escortPathIndex!];
     const dx:number=waypoint[0]-n.escortPos[0],dz:number=waypoint[2]-n.escortPos[2],distance=Math.hypot(dx,dz);
     if(distance<.05){n.escortPathIndex!++;continue;}
-    const step=Math.min(distance,remaining);n.escortPos=[n.escortPos[0]+dx/distance*step,n.escortPos[1]+(waypoint[1]-n.escortPos[1])*Math.min(1,step/Math.max(distance,.001)),n.escortPos[2]+dz/distance*step];
-    n.escortYaw=Math.atan2(dx,dz);remaining-=step;if(step>=distance-.05)n.escortPathIndex!++;
+    const step=Math.min(distance,remaining),nextYaw=Math.atan2(dx,dz),before=n.escortPos;
+    const previousYaw=n.escortYaw??nextYaw;
+    const horizontal=moveOperationCartHorizontal(before,previousYaw,[dx/distance*step,0,dz/distance*step],map.cover??[],map.size??150);
+    // Translate with the old footprint, then commit the turn only if the new
+    // footprint is clear. A blocked turn must not rotate a corner into cover.
+    const turning=Math.abs(Math.atan2(Math.sin(nextYaw-previousYaw),Math.cos(nextYaw-previousYaw)))>0.0001;
+    if(turning&&operationCartPositionBlocked(horizontal.pos,nextYaw,map.cover??[])){
+     n.escortPos=horizontal.pos;blocked=true;break;
+    }
+    const traveled=Math.hypot(horizontal.pos[0]-before[0],horizontal.pos[2]-before[2]);
+    n.escortPos=horizontal.pos;n.escortYaw=nextYaw;
+    if(traveled<step-.01||traveled<.001){blocked=true;break;}
+    remaining-=traveled;
+    if(Math.hypot(waypoint[0]-n.escortPos[0],waypoint[2]-n.escortPos[2])<.08)n.escortPathIndex!++;
    }
   }
+  // Gravity and support continue even when nobody is pushing the cart. This
+  // prevents both floating carts and vertical teleporting between waypoints.
+  const vertical=advanceOperationCartVertical(n.escortPos,n.escortYaw??0,map.cover??[],map.size??150,n.escortVelY??0,delta);
+  n.escortPos=vertical.pos;n.escortVelY=vertical.verticalVelocity;blocked||=vertical.blocked;
+  if(blocked){n.escortPath=undefined;n.escortPathIndex=undefined;}
   if(Math.hypot(destination[0]-n.escortPos[0],destination[2]-n.escortPos[2])<=1.25){
-   n.escortPos=[...destination] as Vec3;n.stage++;n.progress=0;n.stageElapsed=0;n.pulse=0;n.objectiveKillBaseline=undefined;n.escortComplete=true;
-   if(g.connectionTarget)n.escortYaw=Math.atan2(g.connectionTarget[0]-destination[0],g.connectionTarget[2]-destination[2]);
+   // Complete at the physically reached position; never snap through geometry
+   // to the authored destination.
+   n.stage++;n.progress=0;n.stageElapsed=0;n.pulse=0;n.objectiveKillBaseline=undefined;n.escortComplete=true;n.escortPath=undefined;n.escortPathIndex=undefined;
+   if(g.connectionTarget){
+    const yaw=Math.atan2(g.connectionTarget[0]-n.escortPos[0],g.connectionTarget[2]-n.escortPos[2]);
+    if(!operationCartPositionBlocked(n.escortPos!,yaw,map.cover??[]))n.escortYaw=yaw;
+   }
    if(n.stage>=m.objectives.length)n.status='won';
   }
   syncOperationCartCollider(map,n);return n;
@@ -249,7 +267,7 @@ export function operationEncounter(m:OperationMission,stage:number,selectedDiffi
  const difficulty=selectedDifficulty??(m.intensity<=1?'easy':m.intensity<=3?'normal':'hard');
  return {count,reinforcementCount:Math.max(2,Math.ceil(count*.35)),roleWave:stage+1+(m.intensity-1)*2,difficulty:difficulty==='mixed'?undefined:difficulty,boss};
 }
-export interface OperationRecord {stars:number;bestSeconds:number;intel:boolean;completions:number;firstClearRewarded?:boolean;firstClearRunId?:string;firstClearXp?:number;firstClearCredits?:number}
+export interface OperationRecord {stars:number;bestSeconds:number;intel:boolean;completions:number;veteran?:boolean;firstClearRewarded?:boolean;firstClearRunId?:string;firstClearXp?:number;firstClearCredits?:number}
 export type OperationProgress=Record<string,OperationRecord>;
 /** Summarise authored campaign progress for an act, ignoring unknown imported records. */
 export function operationActSummary(act:number,p:OperationProgress):{completed:number;total:number;stars:number;maxStars:number} {
@@ -261,12 +279,29 @@ export function operationActSummary(act:number,p:OperationProgress):{completed:n
 export function operationUnlocked(id:string,p:OperationProgress):boolean {
  const i=OPERATIONS.findIndex(m=>m.id===id);return i>=0&&!!p[id]?.completions||i===0||i>0&&!!p[OPERATIONS[i-1].id]?.completions;
 }
+export function operationActVeteranMetric(act:number):string{return `operations_act_${act}_veteran`;}
+export function operationActAchievementId(act:number):string{return operationActVeteranMetric(act);}
+export function operationActVeteranProgress(act:number,p:OperationProgress):number {
+ return OPERATIONS.filter(m=>m.act===act&&(p[m.id]?.completions??0)>0&&p[m.id]?.veteran===true).length;
+}
+export function operationActVeteranComplete(act:number,p:OperationProgress):boolean {
+ const missions=OPERATIONS.filter(m=>m.act===act);
+ return missions.length===4&&missions.every(m=>(p[m.id]?.completions??0)>0&&p[m.id]?.veteran===true);
+}
+/** The timed challenge is the optional objective for the third star. Optional
+ * intel is deliberately separate: it is already the second star. Every
+ * authored mission supplies a challenge, and a missing challenge must not
+ * accidentally grant the star. */
+export function operationOptionalObjectivesComplete(m:Pick<OperationMission,'optionalChallenge'>|undefined,s:Pick<OperationState,'optionalChallengeStatus'>):boolean {
+ return !!m?.optionalChallenge&&s.optionalChallengeStatus==='complete';
+}
 export function operationStarCriteria(s:OperationState,deaths:number):{label:string;earned:boolean}[] {
+ void deaths; // Veteran/no-deaths is an act achievement requirement, not a star requirement.
  const won=s.status==='won';
  return [
   {label:'Complete the mission',earned:won},
   {label:'Recover the optional intel',earned:won&&s.intel},
-  {label:'Complete on Veteran without dying',earned:won&&s.difficulty==='veteran'&&deaths===0},
+  {label:'Complete all optional objectives',earned:won&&operationOptionalObjectivesComplete(operationById(s.missionId),s)},
  ];
 }
 /** Compare a run against the authored replay target without affecting stars or unlocks. */
@@ -284,7 +319,7 @@ export function operationStars(m:OperationMission,s:OperationState,deaths:number
 }
 export function recordOperation(p:OperationProgress,s:OperationState,deaths:number):OperationProgress {
  const m=operationById(s.missionId);if(!m||s.status!=='won')return p;
- const old=p[m.id];const record:OperationRecord={stars:Math.max(old?.stars??0,operationStars(m,s,deaths)),bestSeconds:Math.min(old?.bestSeconds??Infinity,Math.ceil(s.elapsed)),intel:s.intel||!!old?.intel,completions:(old?.completions??0)+1};
+ const old=p[m.id];const record:OperationRecord={stars:Math.max(old?.stars??0,operationStars(m,s,deaths)),bestSeconds:Math.min(old?.bestSeconds??Infinity,Math.ceil(s.elapsed)),intel:s.intel||!!old?.intel,completions:(old?.completions??0)+1,veteran:old?.veteran===true||s.difficulty==='veteran'};
  if(old?.firstClearRewarded&&typeof old.firstClearXp==='number'&&typeof old.firstClearCredits==='number')Object.assign(record,{firstClearRewarded:true,firstClearRunId:old.firstClearRunId,firstClearXp:old.firstClearXp,firstClearCredits:old.firstClearCredits});
  return {...p,[m.id]:record};
 }
@@ -297,8 +332,15 @@ export function normalizeOperationProgress(raw:unknown):OperationProgress {
   const firstClearCredits=typeof r.firstClearCredits==='number'&&Number.isInteger(r.firstClearCredits)&&r.firstClearCredits>=0&&r.firstClearCredits<=10000?r.firstClearCredits:-1;
   const firstClear=r.firstClearRewarded===true&&firstClearXp>=0&&firstClearCredits>=0;
   const firstClearRunId=firstClear&&typeof r.firstClearRunId==='string'&&/^[a-zA-Z0-9_-]{16,100}$/.test(r.firstClearRunId)?r.firstClearRunId:undefined;
-  return [[m.id,{stars:r.stars,bestSeconds:r.bestSeconds,intel:r.intel===true,completions:r.completions,...(firstClear?{firstClearRewarded:true,firstClearRunId,firstClearXp,firstClearCredits}:{})}]];
+  return [[m.id,{stars:r.stars,bestSeconds:r.bestSeconds,intel:r.intel===true,completions:r.completions,veteran:r.veteran===true,...(firstClear?{firstClearRewarded:true,firstClearRunId,firstClearXp,firstClearCredits}:{})}]];
  }));
+}
+/** Parse either a database JSON string or an imported progress object. */
+export function operationProgressFromUnknown(raw:unknown):OperationProgress {
+ if(typeof raw==='string'){
+  try{return normalizeOperationProgress(JSON.parse(raw));}catch{return {};}
+ }
+ return normalizeOperationProgress(raw);
 }
 /** Legacy browser records are read only for migration into the player database. */
 export function loadOperationProgress(key:string):OperationProgress {

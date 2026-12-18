@@ -40,15 +40,16 @@ room. Co-op encounters scale to the squad size; both operatives can activate
 objectives, recover intel and carry mission packages. Extraction requires every
 living operative to reach the zone, while either operative can contribute to
 secure/defend progress. Bot awareness is raised outside the opening stealth
-approach. Bot difficulty is selected per deployment; Veteran is required for the
-third campaign star. Later missions introduce engineers and disruptors sooner;
+approach. Bot difficulty is selected per deployment. The third campaign star requires
+all of the mission's optional objectives (excluding optional intel); Veteran is
+instead used for the act-completion achievements below. Later missions introduce engineers and disruptors sooner;
 campaign objectives replace standard Survival's rotating objectives. Freight Intercept also has a timed optional alarm challenge: eliminate four guards within 45 seconds or later encounters receive more enemies. Operations does not use the Survival run-upgrade selection system.
 
 ## Campaign and rewards
 
 Complete a mission to unlock the next; previous missions remain replayable. Earn
-one star for completion, one for optional intel, and one for completing on
-Veteran bot difficulty with no personal deaths. Every mission has the same 30-minute active-time deadline;
+one star for completion, one for optional intel, and one for completing all
+optional objectives other than intel. Every mission has the same 30-minute active-time deadline;
 briefings and upgrade/menu pauses do not consume it.
 
 First clears award a one-time payout per mission:
@@ -65,6 +66,11 @@ players who do not complete Operations. Arc Pistol remains a level-38 purchase
 unlock for non-campaign progression; its Operations reward grants ownership
 immediately. Bastion .45 moves to level 32, filling the existing double-unlock
 level 18's second reward slot without moving another weapon's progression.
+
+Each act also has a separate Veteran achievement. A clear on Veteran records
+that mission for the act even if the player died; when all four missions in an
+act have a Veteran clear, the corresponding achievement is granted once. There
+are three act achievements in total, and none grants an equippable title.
 
 Replay clears can improve best time, rating and intel records but never repeat the
 first-clear payout or act reward. XP follows the normal post-level-cap Career XP conversion;
@@ -97,7 +103,7 @@ Validate authored mission/content references with `bun run content:validate` and
 
 Operations use distinct objective types: `eliminate` removes the active encounter, `survive` completes after its timer while at least one operative remains alive, site control uses `secure` / `defend`, package handling uses `recover` / `deliver`, and vehicle movement uses `escort`. Elimination and survival are intentionally different: timed survival does not require the squad to kill every remaining enemy.
 
-An `escort` objective has an authored start site, destination and payload. Destinations can be spawn sites or explicit world coordinates; the route planner steers the cart around solid ground-level cover. The visible vehicle/cart moves only while an operative is nearby and has 650 HP. It is a solid collision object and a combat target: players and hostiles can damage it, multiplayer health is authoritative on the server, and destruction fails the mission. The same target, route and damage rules are simulated locally. A completed PC escort remains at its destination with a visible connection cable to the nearby structure. Escort vehicles are separate from package delivery.
+An `escort` objective has an authored start site, destination and payload. Destinations can be spawn sites or explicit world coordinates; the route planner steers the cart around solid ground-level cover. The visible vehicle/cart moves only while an operative is nearby and has 650 HP. Swept collision and gravity keep it out of solid geometry, including when a frame or network tick is long. Its deck is a solid, rideable surface: players can jump on top and are carried with the cart's translation and rotation. It is also a combat target: players and hostiles can damage it, multiplayer health is authoritative on the server, and destruction fails the mission. The same target, route, physics and damage rules are simulated locally and on the server. A completed PC escort remains at its destination with a visible connection cable to the nearby structure. Escort vehicles are separate from package delivery.
 
 A `survive` objective can omit `site` entirely. Set `targetHp` and `payload` to protect a stationary asset instead of asking operatives to stand inside a defend radius; `startSite` controls where that asset appears. The Relay Siege response stage uses this pattern to protect a 650 HP PC.
 

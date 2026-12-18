@@ -9,7 +9,7 @@ import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-dro
 import { frontierLoadoutForPreset } from "./frontier-loadouts";
 import { FRONTIER_LOADOUTS } from "./frontier-loadouts";
 import {squadIntent} from "./squad-coordination";
-import { operationById, createOperationState, tickOperation, operationEncounter, operationConfigValid, operationTarget, operationSite, operationAwarenessMultiplier, operationFeedbackEvents, syncOperationCartCollider, type OperationState } from "./operations";
+import { operationById, createOperationState, tickOperation, operationEncounter, operationConfigValid, operationTarget, operationSite, operationAwarenessMultiplier, operationFeedbackEvents, syncOperationCartCollider, operationCartTransport, operationCartCollider, type OperationState } from "./operations";
 import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, survivalObjectiveSite, survivalObjectiveText, SURVIVAL_ROLE_INFO, type SurvivalRole, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
 import { combatIdentity, tracerIdentity } from "./combat-identity";
 import { combatThreats, type CombatHazard, type CombatThreat } from "./combat-threats";
@@ -8225,8 +8225,15 @@ export class FPSEngine {
           {id:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z] as Vec3,alive:this.alive&&!this.survivalDowned,kills:this.kills},
           ...[...this.combatants.values()].filter(c=>!c.isBot&&!c.isSelf).map(c=>({id:c.id,pos:c.pos,alive:c.alive&&!c.downed,kills:c.kills})),
         ];
-        this.operation=tickOperation(this.operation,this.map,operationActors,
-          [...this.combatants.values()].filter(c=>c.isBot).map(c=>({id:c.id,pos:c.pos,alive:c.alive,kills:c.kills})),dt);
+        const operationEnemies=[...this.combatants.values()].filter(c=>c.isBot).map(c=>({id:c.id,pos:c.pos,alive:c.alive,kills:c.kills}));
+        const nextOperation=tickOperation(this.operation,this.map,operationActors,operationEnemies,dt);
+        const transports=previousOperation?operationCartTransport(previousOperation,nextOperation,[...operationActors,...operationEnemies]):[];
+        for(const transport of transports){
+          if(transport.id===this.selfId)this.pos.set(...transport.pos);
+          const combatant=this.combatants.get(transport.id);
+          if(combatant)combatant.pos=[...transport.pos] as Vec3;
+        }
+        this.operation=nextOperation;
         if(!this.opts.online&&!previousOperation?.escortComplete&&this.operation.escortComplete&&
           this.operation.escortPayload?.toLowerCase()==='juggernaut'&&this.operation.escortPos){
           const yaw=this.operation.escortYaw??0,cart=this.operation.escortPos;
@@ -9129,6 +9136,10 @@ export class FPSEngine {
           this.elapsedSeconds = Math.max(this.elapsedSeconds, msg.elapsedSeconds);
         if(msg.operation){
           const previousOperation=this.operation;
+          if(previousOperation){
+            const transports=operationCartTransport(previousOperation,msg.operation,[{id:this.selfId,pos:[this.pos.x,this.pos.y,this.pos.z] as Vec3,alive:this.alive}]);
+            for(const transport of transports)if(transport.id===this.selfId)this.pos.set(...transport.pos);
+          }
           this.operation=msg.operation;
           if(previousOperation)this.applyOperationFeedback(operationFeedbackEvents(previousOperation,msg.operation));
         }
@@ -16251,7 +16262,8 @@ export class FPSEngine {
       eff.bodyPenetration,eff.coverPenetration);
     let hits=resolved.hits;
     if(escort&&!isThrowingKnife(attacker.weaponId)){
-      const cartHit=rayBox(origin,dir,[escort.pos[0],escort.pos[1]+.85,escort.pos[2]],[1.25,.75,1.65]);
+      const cartBox=operationCartCollider({escortPos:escort.pos,escortYaw:this.operation?.escortYaw});
+      const cartHit=cartBox?rayBox(origin,dir,cartBox.pos,cartBox.size):null;
       if(cartHit!==null&&cartHit<(hits[0]?.t??Infinity)&&cartHit<=resolved.stoppedAt){
         const dealt=damageAtRange(eff.damage,cartHit,eff.range,eff)*0.65*survivalWaveDamageMul(this.survivalWave)*survivalWaveMutators(this.survivalTier,this.survivalWave).damageMul;
         this.operation!.escortHp=Math.max(0,(this.operation!.escortHp??0)-dealt);

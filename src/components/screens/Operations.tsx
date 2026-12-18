@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {contentLabel} from '@/lib/display-labels';
 import {useGame} from '@/lib/game-store';
-import {OPERATIONS,OPERATION_ACT_REWARDS,operationUnlocked,operationFirstClearReward,operationTimePerformance,formatOperationTime,operationActSummary,operationObjectiveTypeLabel,type OperationProgress,type OperationMission} from '@/lib/operations';
+import {OPERATIONS,OPERATION_ACT_REWARDS,operationUnlocked,operationFirstClearReward,operationTimePerformance,formatOperationTime,operationActSummary,operationActVeteranProgress,operationObjectiveTypeLabel,type OperationProgress,type OperationMission} from '@/lib/operations';
 import {syncOperationProgress} from '@/lib/operations-client';
 import {getMap,recommendedTeamSize,type BotDifficulty,type CreateRoomConfig} from '@/lib/game-protocol';
 import {waitForAttachmentSaves} from '@/lib/attachment-save-queue';
@@ -16,7 +16,7 @@ export function Operations(){
  const [loaded,setLoaded]=useState(false),[loadError,setLoadError]=useState(false);
  const [reload,setReload]=useState(0);
  useEffect(()=>{let cancelled=false;setLoaded(false);setLoadError(false);setProgress({});
-  syncOperationProgress(playerKey).then(result=>{if(cancelled)return;const saved=result.progress;setProgress(saved);setSelected((OPERATIONS.find(m=>operationUnlocked(m.id,saved)&&!saved[m.id]?.completions)??OPERATIONS[0]).id);setLoaded(true);for(const reward of result.firstClearRewards){const awarded=OPERATIONS.find(m=>m.id===reward.missionId);toast.success(`First clear reward${awarded?`: ${awarded.title}`:''}`,{description:`+${reward.xp} XP · +${reward.credits} CR`});}for(const reward of result.actRewards){const rewardKind=reward.kind==="wonder"?"weapon":reward.kind;toast.success(`Act ${reward.act} reward unlocked`,{description:contentLabel(rewardKind as "perk"|"weapon",reward.itemId)});}void useGame.getState().refreshProfile();}).catch(error=>{if(!cancelled){setLoadError(true);toast.error(error.message);}});
+  syncOperationProgress(playerKey).then(result=>{if(cancelled)return;const saved=result.progress;setProgress(saved);setSelected((OPERATIONS.find(m=>operationUnlocked(m.id,saved)&&!saved[m.id]?.completions)??OPERATIONS[0]).id);setLoaded(true);for(const reward of result.firstClearRewards){const awarded=OPERATIONS.find(m=>m.id===reward.missionId);toast.success(`First clear reward${awarded?`: ${awarded.title}`:''}`,{description:`+${reward.xp} XP · +${reward.credits} CR`});}for(const reward of result.actRewards){const rewardKind=reward.kind==="wonder"?"weapon":reward.kind;toast.success(`Act ${reward.act} reward unlocked`,{description:contentLabel(rewardKind as "perk"|"weapon",reward.itemId)});}for(const reward of result.achievementRewards){toast.success(`Achievement unlocked: ${reward.title}`,{description:`+${reward.rewardXp} XP · +${reward.rewardCredits} CR`});}void useGame.getState().refreshProfile();}).catch(error=>{if(!cancelled){setLoadError(true);toast.error(error.message);}});
   return ()=>{cancelled=true;};
  },[playerKey,reload]);
  const mission=OPERATIONS.find(m=>m.id===selected)!,unlocked=operationUnlocked(mission.id,progress);
@@ -48,7 +48,7 @@ export function Operations(){
   {!loaded&&<p role="status" className="text-amber-200 mb-4">{loadError?<>Unable to load campaign progress. <button onClick={()=>setReload(n=>n+1)} className="underline">Retry</button></>:"Loading player campaign progress…"}</p>}
   <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
    <section aria-label="Campaign missions" className="space-y-5">
-    {[1,2,3].map(act=><div key={act}><div className="flex items-center justify-between gap-3 mb-2"><h2 className="text-sm font-bold text-white/70">ACT {act} · {['Trace the Signal','Break the Network','Shut It Down'][act-1]}</h2><span className="text-[10px] tabular-nums text-white/45">{operationActSummary(act,progress).completed}/{operationActSummary(act,progress).total} cleared · {operationActSummary(act,progress).stars}/{operationActSummary(act,progress).maxStars} ★</span></div><p className="text-[10px] text-amber-200/75 mb-2">Act reward: {OPERATION_ACT_REWARDS.find(reward=>reward.act===act)?.name} · {act===1?((profile?.unlocks?.perks?.includes("wonder_weapon")||(profile?.level??1)>=40)?"Unlocked":"Complete the act to earn it"):act===2?(profile?.unlocks?.weapons?.includes("pistol_arc")?"Unlocked":"Complete the act to earn it"):(profile?.prestige?.wonderWeapons?.includes("wonder_juggernaut")?"Unlocked":"Complete the act to earn it")}</p><div className="h-1 rounded-full bg-white/10 mb-2 overflow-hidden"><div className="h-full bg-amber-400/80 transition-[width]" style={{width:`${operationActSummary(act,progress).maxStars?operationActSummary(act,progress).stars/operationActSummary(act,progress).maxStars*100:0}%`}} /></div>
+    {[1,2,3].map(act=><div key={act}><div className="flex items-center justify-between gap-3 mb-2"><h2 className="text-sm font-bold text-white/70">ACT {act} · {['Trace the Signal','Break the Network','Shut It Down'][act-1]}</h2><span className="text-[10px] tabular-nums text-white/45">{operationActSummary(act,progress).completed}/{operationActSummary(act,progress).total} cleared · {operationActSummary(act,progress).stars}/{operationActSummary(act,progress).maxStars} ★</span></div><p className="text-[10px] text-amber-200/75 mb-2">Act reward: {OPERATION_ACT_REWARDS.find(reward=>reward.act===act)?.name} · {act===1?((profile?.unlocks?.perks?.includes("wonder_weapon")||(profile?.level??1)>=40)?"Unlocked":"Complete the act to earn it"):act===2?(profile?.unlocks?.weapons?.includes("pistol_arc")?"Unlocked":"Complete the act to earn it"):(profile?.prestige?.wonderWeapons?.includes("wonder_juggernaut")?"Unlocked":"Complete the act to earn it")} · Veteran clears {operationActVeteranProgress(act,progress)}/4</p><div className="h-1 rounded-full bg-white/10 mb-2 overflow-hidden"><div className="h-full bg-amber-400/80 transition-[width]" style={{width:`${operationActSummary(act,progress).maxStars?operationActSummary(act,progress).stars/operationActSummary(act,progress).maxStars*100:0}%`}} /></div>
      <div className="grid sm:grid-cols-2 gap-2">{OPERATIONS.filter(m=>m.act===act).map(m=>{
       const available=operationUnlocked(m.id,progress),record=progress[m.id];
       return <button key={m.id} aria-pressed={selected===m.id} onClick={()=>setSelected(m.id)} className={`text-left rounded-lg border p-3 transition-colors ${selected===m.id?'border-amber-400 bg-amber-500/15':'border-white/10 bg-white/5 hover:bg-white/10'}`}>
@@ -72,7 +72,7 @@ export function Operations(){
       <p className="leading-relaxed">{mission.optionalObjective.label}.</p>
      </div>
      {mission.optionalChallenge&&<div>
-      <p className="text-white/85 font-semibold mb-1">◇ Optional challenge</p>
+      <p className="text-white/85 font-semibold mb-1">◇ Optional objectives</p>
       <p className="leading-relaxed">{mission.optionalChallenge.label}: eliminate {mission.optionalChallenge.kills} enemies within {mission.optionalChallenge.seconds}s. Failure increases later enemy numbers.</p>
      </div>}
      {record&&(()=>{
@@ -86,7 +86,7 @@ export function Operations(){
      <div className="border-t border-white/10 pt-3 space-y-1.5">
       <p>★ Complete the mission.</p>
       <p>★ Recover the optional intel.</p>
-      <p>★ Complete on Veteran difficulty without dying.</p>
+      <p>★ Complete all optional objectives (optional intel excluded).</p>
      </div>
     </div>
     <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3 mb-5">
@@ -100,8 +100,8 @@ export function Operations(){
       easy:"Slower reactions and less accurate fire. A more forgiving deployment.",
       normal:"Balanced enemy reactions, accuracy and movement.",
       hard:"Faster target acquisition, stronger aim and more tactical movement.",
-      veteran:"Fastest reactions and most accurate, aggressive enemies. Required for the no-deaths third star.",
-      mixed:"Each enemy rolls a difficulty independently. Mixed deployments cannot earn the Veteran no-deaths star."
+      veteran:"Fastest reactions and most accurate, aggressive enemies. Veteran clears count toward act achievements.",
+      mixed:"Each enemy rolls a difficulty independently. Mixed deployments do not count toward Veteran act achievements."
      } as Record<BotDifficulty,string>)[difficulty]}</p>
     </div>
     {!record?.completions&&!record?.firstClearRewarded&&<div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 mb-4">

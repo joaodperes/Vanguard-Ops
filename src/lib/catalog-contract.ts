@@ -44,6 +44,7 @@ export const ACHIEVEMENT_METRICS = [
   "elite_challenges_completed","total_challenges_completed",
   "best_killstreak","ctf_captures","ctf_wins","mastery_recruits",
   "mastery_specialists","mastery_elites","nexus_reaper_kills","collection_percent",
+  "operations_act_1_veteran","operations_act_2_veteran","operations_act_3_veteran",
 ] as const;
 export const weaponChallengeMetric = z.enum(WEAPON_CHALLENGE_METRICS);
 export const rotatingMetric = z.enum(ROTATING_CHALLENGE_METRICS);

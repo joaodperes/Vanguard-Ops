@@ -5,7 +5,7 @@ import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
 import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent, botKeepClimbRoute, botRidingLadder } from "./bot-movement-rules";
 import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
-import { operationById, nextOperation, createOperationState, tickOperation, damageOperationEscort, operationSite, operationEncounter, operationConfigValid, operationAwarenessMultiplier, type OperationState } from "./operations";
+import { operationById, nextOperation, createOperationState, tickOperation, damageOperationEscort, operationSite, operationEncounter, operationConfigValid, operationAwarenessMultiplier, operationCartTransport, operationCartCollider, type OperationState } from "./operations";
 import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, SURVIVAL_ROLE_INFO, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
 import { survivalPauseActive, survivalFirstChoiceDeadline, remainingSurvivalUpgradeSeconds } from "./survival-pause";
 import { blastCanDamage, blastDistance, blastExposureDistance, blastUnobstructed } from "./explosion-damage-rules";
@@ -1259,7 +1259,8 @@ function fireRay(room: Room, attackerId: string, origin: Vec3, dir: Vec3, weapon
       // Only hostile bots can damage the co-op escort objective. Human players
       // are always on the protected side, regardless of their local team flag.
       if (!attacker?.isBot) continue;
-      const cartHit=rayBox(origin,dir,[p.pos[0],p.pos[1]+.85,p.pos[2]],[1.25,.75,1.65]);
+      const cartBox=operationCartCollider({escortPos:p.pos,escortYaw:room.operation?.escortYaw});
+      const cartHit=cartBox?rayBox(origin,dir,cartBox.pos,cartBox.size):null;
       if(cartHit!==null&&cartHit>=0&&cartHit<=range*falloffEndMultiplier&&(!nearest||cartHit<nearest.t))nearest={victim:p,t:cartHit,head:false};
       continue;
     }
@@ -3308,9 +3309,15 @@ function tickRoomSimulation(room: Room) {
         tickRoomSurvivalEncounters(room,1/20);
         const previousOperation=room.operation,previousStage=room.operation?.stage,previousPulse=room.operation?.pulse;
         if(room.operation){
-          room.operation=tickOperation(room.operation,room.map,
-            [...room.players.values()].map(p=>({id:p.id,pos:p.pos,alive:p.alive&&!room.downed.has(p.id),kills:p.kills})),
-            [...room.bots.values()].map(p=>({id:p.id,pos:p.pos,alive:p.alive})),1/20);
+          const operationActors=[...room.players.values()].map(p=>({id:p.id,pos:p.pos,alive:p.alive&&!room.downed.has(p.id),kills:p.kills}));
+          const operationEnemies=[...room.bots.values()].map(p=>({id:p.id,pos:p.pos,alive:p.alive}));
+          const nextOperation=tickOperation(room.operation,room.map,operationActors,operationEnemies,1/20);
+          const transports=previousOperation?operationCartTransport(previousOperation,nextOperation,[...operationActors,...operationEnemies]):[];
+          for(const transport of transports){
+            const actor=room.players.get(transport.id)??room.bots.get(transport.id);
+            if(actor)actor.pos=clampToArena(room,transport.pos,actor.pos);
+          }
+          room.operation=nextOperation;
           if(!previousOperation?.escortComplete&&room.operation.escortComplete&&
             room.operation.escortPayload?.toLowerCase()==="juggernaut"&&room.operation.escortPos){
             const cart=room.operation.escortPos,yaw=room.operation.escortYaw??0;

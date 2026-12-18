@@ -6,6 +6,8 @@ import { xpProgressInLevel } from "./progression";
 // Player progression service — shared helpers used by API routes
 import { db } from "@/lib/db";
 import { unlockedAchievementTitles, masteryAchievementStats } from "./achievement-titles";
+import { operationActVeteranProgress, operationProgressFromUnknown } from "./operations";
+import { grantOperationAchievements } from "./operation-achievements";
 import { collectorProgress, collectorSkinEntitlements } from "./collector";
 import { cosmeticShopOwnership, parseEquippedCharms, cosmeticById } from "./cosmetics";
 import { prestigeEligible, tokenEligiblePrestiges, PRESTIGE_CAMO_IDS } from "./weapon-prestige";
@@ -969,6 +971,7 @@ export async function applyMatchResult(input: MatchResultInput): Promise<AwardRe
     if (survivalTier === "elite") survivalProgress.eliteBest = Math.max(survivalProgress.eliteBest,survivalWaves);
     if (survivalTier === "nightmare") survivalProgress.nightmareBest = Math.max(survivalProgress.nightmareBest,survivalWaves);
   }
+  const campaignProgress=operationProgressFromUnknown(player.operationsProgress);
   const lifetimeStats = {
     kills: (combatAgg._sum.kills ?? 0) + (countsThisMatch?input.kills:0),
     wins: combatWins + (countsThisMatch&&input.won?1:0),
@@ -1002,6 +1005,9 @@ export async function applyMatchResult(input: MatchResultInput): Promise<AwardRe
       case "survival_hard_waves": return survivalProgress.hardBest;
       case "survival_elite_waves": return survivalProgress.eliteBest;
       case "survival_nightmare_waves": return survivalProgress.nightmareBest;
+      case "operations_act_1_veteran": return operationActVeteranProgress(1,campaignProgress);
+      case "operations_act_2_veteran": return operationActVeteranProgress(2,campaignProgress);
+      case "operations_act_3_veteran": return operationActVeteranProgress(3,campaignProgress);
       case "daily_challenges_completed": return lifetimeStats.daily_challenges_completed;
       case "weekly_challenges_completed": return lifetimeStats.weekly_challenges_completed;
       case "elite_challenges_completed": return lifetimeStats.elite_challenges_completed;
@@ -1485,8 +1491,10 @@ export async function getEliteQuestsView(playerKey: string): Promise<EliteQuestV
 
 export async function getAchievementsView(playerKey: string): Promise<AchievementView[]> {
   const player = await getOrCreatePlayer(playerKey);
+  const campaignProgress=operationProgressFromUnknown(player.operationsProgress);
   await grantExistingMasteryTitles(player.id);
   await grantCollectorAchievements(player.id);
+  await grantOperationAchievements(player.id,campaignProgress);
   const earned = await db.playerAchievement.findMany({ where: { playerId: player.id } });
   const earnedMap = new Map(earned.map((a) => [a.achievementId, a.earnedAt]));
   const combatModes=["ffa","tdm","gungame","killconfirmed","ctf"];
@@ -1526,6 +1534,9 @@ export async function getAchievementsView(playerKey: string): Promise<Achievemen
       case "survival_hard_waves": return survivalProgress.hardBest;
       case "survival_elite_waves": return survivalProgress.eliteBest;
       case "survival_nightmare_waves": return survivalProgress.nightmareBest;
+      case "operations_act_1_veteran": return operationActVeteranProgress(1,campaignProgress);
+      case "operations_act_2_veteran": return operationActVeteranProgress(2,campaignProgress);
+      case "operations_act_3_veteran": return operationActVeteranProgress(3,campaignProgress);
       // 17-C: quest-completion lifetime counters (stored on Player)
       case "daily_challenges_completed": return player.dailyChallengesCompleted;
       case "weekly_challenges_completed": return player.weeklyChallengesCompleted;
