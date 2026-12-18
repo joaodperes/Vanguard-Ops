@@ -98,6 +98,8 @@ export const WEAPON_RUNTIME_RESET_FIELDS: readonly string[] = Object.freeze([
   "boltActionUntil",       // Hunting Rifle chamber cycle
   "railChargeAt",          // Phasebreaker rail wind-up
   "railShotLocked",
+  "precisionChargeStartedAt", // Electron charge clock belongs to the equipped emitter
+  "precisionChargeLockedUntil",
 ]);
 
 /** A crossbow is only ever loaded when its own chamber is fresh. */

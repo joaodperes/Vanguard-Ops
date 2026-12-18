@@ -44,6 +44,10 @@ export const BOUNTY_VALUE_PER_MARK_KILL = 1;
 /** A kill made by somebody who is not the mark and is not killing the mark. */
 export const BOUNTY_ORDINARY_KILL_POINTS = 1;
 
+/** Standard-mode catch-up for killing the mark while behind the leader. */
+export const BOUNTY_CATCH_UP_DEFICIT_STEP = 5;
+export const BOUNTY_CATCH_UP_MAX_POINTS = 10;
+
 /** First kill a fresh mark makes. */
 export const BOUNTY_MARK_KILL_BASE = 2;
 /** Ceiling on what a marked kill can pay. */
@@ -117,11 +121,31 @@ export function bountyLeader(candidates: BountyCandidate[]): BountyCandidate | n
   return best;
 }
 
+/**
+ * Standard-mode catch-up earned by killing the Most Wanted. The caller supplies
+ * a pre-kill snapshot of living combatants, before either payout is banked.
+ * A killer already at the lead receives no catch-up points.
+ */
+export function bountyCatchUpPoints(killerId: string, candidates: readonly BountyCandidate[]): number {
+  const killer = candidates.find(c => c.id === killerId);
+  if (!killer) return 0;
+  const leader = bountyLeader([...candidates]);
+  if (!leader || leader.id === killerId) return 0;
+  const deficit = Math.max(0, (leader.score ?? 0) - (killer.score ?? 0));
+  return Math.min(
+    BOUNTY_CATCH_UP_MAX_POINTS,
+    Math.floor(deficit / BOUNTY_CATCH_UP_DEFICIT_STEP),
+  );
+}
+
 export type BountyKillKind = "markPayout" | "markKill" | "ordinary" | "none";
 
 export interface BountyKill {
   state: BountyState;
+  /** Normal payout plus the optional Standard-mode catch-up. */
   points: number;
+  /** The deficit component, kept separate for rules/tests and future HUD feedback. */
+  catchUpPoints: number;
   kind: BountyKillKind;
 }
 
@@ -135,6 +159,7 @@ export function bountyAward(
   victimId: string,
   now: number,
   scoring: BountyScoring = "standard",
+  candidates: readonly BountyCandidate[] = [],
 ): BountyKill {
   const killerIsMark = state.targetId !== null && state.targetId === killerId;
   const victimWasMark = state.targetId !== null && state.targetId === victimId;
@@ -157,6 +182,13 @@ export function bountyAward(
     kind = "ordinary";
   }
 
+  // The selected catch-up is an additional Standard-mode mark payout, not a
+  // replacement for it. `mostWantedOnly` retains its original scoring contract.
+  const catchUpPoints = victimWasMark && scoring === "standard"
+    ? bountyCatchUpPoints(killerId, candidates)
+    : 0;
+  points += catchUpPoints;
+
   let next: BountyState;
   if (victimWasMark) {
     // The mark is dead: the acceleration state dies with them.
@@ -167,7 +199,7 @@ export function bountyAward(
     next = state;
   }
   if (next.targetId) next = { ...next, value: bountyValue(next, now) };
-  return { state: next, points, kind };
+  return { state: next, points, catchUpPoints, kind };
 }
 
 /**

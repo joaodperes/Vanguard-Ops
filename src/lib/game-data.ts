@@ -27,6 +27,7 @@ import matchModesData from "../data/catalogs/match-modes.json";
 import killstreakCalloutsData from "../data/catalogs/killstreak-callouts.json";
 
 import {ORBITAL_REAPER,ORBITAL_REAPER_ID} from "./orbital-reactor";
+import { canonicalMatchMapId } from "./game-protocol";
 
 // Category values belong to the shared content contract.
 export type WeaponCategory = import("./catalog-contract").CatalogWeaponCategory;;
@@ -710,7 +711,14 @@ export function contextualChallengeDelta(
   match: { mapId?: string; survivalTier?: string; mode: string; kills: number; perAttachmentKills?: Record<string, number> },
   baseDelta: number,
 ): number {
-  if (challenge.mapId && challenge.mapId !== match.mapId) return 0;
+  if (challenge.mapId) {
+    // Afterlight's legacy neon edition and current terminal ID describe the
+    // same arena. Both sides must resolve to shipped maps: missing or unknown
+    // telemetry cannot qualify, even if two unknown strings happen to match.
+    const challengeMapId = canonicalMatchMapId(challenge.mapId);
+    const matchMapId = canonicalMatchMapId(match.mapId);
+    if (!challengeMapId || !matchMapId || challengeMapId !== matchMapId) return 0;
+  }
   if (challenge.survivalTier && (match.mode !== "survival" || challenge.survivalTier !== match.survivalTier)) return 0;
   if (challenge.attachmentId) {
     if (challenge.metric !== "kills") return 0;
@@ -760,7 +768,7 @@ export const ACHIEVEMENT_TIER_COLORS: Record<string, string> = achievementColors
 // MATCH SETTINGS — configurable per-match options.
 // ============================================================================
 export interface MatchModeConfig {
-  id: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
+  id: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier" | "bounty";
   label: string;
   description: string;
   icon: string;

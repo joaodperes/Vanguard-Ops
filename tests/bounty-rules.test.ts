@@ -190,7 +190,9 @@ describe("Most Wanted registration", () => {
   test("the server banks the bounty, reconciles the mark, and ships it in snapshots", () => {
     const server = readFileSync(new URL("../src/lib/game-server.ts", import.meta.url), "utf8");
     expect(server).toContain('import { bountyAward, bountyReconcile, bountyValue, createBountyState, type BountyState } from "./bounty-rules";');
-    expect(server).toContain('bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard")');
+    expect(server).toContain('bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard", bountyCandidates)');
+    expect(server).toContain("const bountyCandidates = room.mode === \"bounty\" ? allCombatants(room).map(p => ({");
+    expect(server).toContain("id: p.id, score: room.scores.get(p.id) ?? 0, alive: p.alive,");
     expect(server).toContain('room.bounty = bountyReconcile(room.bounty ?? createBountyState(), candidates, now);');
     expect(server).toContain('bounty: room.mode === "bounty" && room.bounty ? { ...room.bounty, value: bountyValue(room.bounty, Date.now()) } : undefined,');
     expect(server).toContain('room.bounty = room.mode === "bounty" ? createBountyState() : undefined;');
@@ -198,8 +200,10 @@ describe("Most Wanted registration", () => {
 
   test("the offline engine pays the same bounty and reads the online mark", () => {
     const engine = readFileSync(new URL("../src/lib/fps-engine.ts", import.meta.url), "utf8");
-    expect(engine).toContain("private awardLocalBounty(killerId: string, victimId: string) {");
-    expect(engine).toContain('if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id);');
+    expect(engine).toContain("private awardLocalBounty(killerId: string, victimId: string, preKillCandidates?: readonly BountyCandidate[]) {");
+    expect(engine).toContain("this.bountyState, killerId, victimId, now, this.opts.bountyRules ?? \"standard\",");
+    expect(engine).toContain("preKillCandidates ?? this.offlineBountyCandidates(),");
+    expect(engine).toContain('this.awardLocalBounty(attacker.id,victim.id,bountySnapshot);');
     // The snapshot carries the whole mark, including the acceleration state.
     expect(engine).toContain("killsAsMark: msg.bounty.killsAsMark ?? 0, value: msg.bounty.value };");
     // Offline mark selection uses bounty points, not raw kills.

@@ -598,8 +598,8 @@
     "description": "Full-auto shotgun. 8 pellets per shell, sustained suppression.",
     "stats": {
       "damage": 13,
-      "fireRate": 2.5,
-      "magSize": 10,
+      "fireRate": 3.0,
+      "magSize": 12,
       "reloadTime": 3.4,
       "spread": 0.08,
       "adsSpread": 0.055,

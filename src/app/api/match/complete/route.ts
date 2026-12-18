@@ -4,7 +4,7 @@ import { resolvePlayerKey, verifyOnlineMatchToken } from "@/lib/auth";
 import { ExpiringNonceStore, SlidingWindowLimiter } from "@/lib/rate-limit";
 import { normalizeSurvivalTier } from "@/lib/survival";
 import { WEAPONS, ATTACHMENTS } from "@/lib/game-data";
-import { MAPS } from "@/lib/game-protocol";
+import { canonicalMatchMapId } from "@/lib/game-protocol";
 import { WEAPON_CONDITION_METRICS, type WeaponConditionStats } from "@/lib/armory-challenges";
 
 export const dynamic = "force-dynamic";
@@ -53,13 +53,16 @@ export async function POST(req: NextRequest) {
   const rawMode = verifiedOnline ? verifiedOnline.mode : input.mode;
   const rawSurvivalWaves = verifiedOnline ? verifiedOnline.survivalWaves : (input as any).survivalWaves;
   const rawParticipants = verifiedOnline ? verifiedOnline.participants : input.participants;
+  // A verified online result carries its own map identity. Older tokens do not,
+  // so never fall back to an unsigned request map for quest credit.
+  const rawMapId = verifiedOnline ? verifiedOnline.mapId : input.mapId;
 
   // sanity caps to avoid absurd values
   const kills = Math.max(0, Math.min(200, Math.floor(rawKills ?? 0)));
   const deaths = Math.max(0, Math.min(200, Math.floor(rawDeaths ?? 0)));
   const headshots = Math.max(0, Math.min(kills, Math.floor(input.headshots ?? 0)));
   const mode: MatchResultInput["mode"] =
-    rawMode === "searchdestroy" || rawMode === "hardpoint" || rawMode === "frontier" || rawMode === "ctf" || rawMode === "tdm" || rawMode === "killconfirmed" || rawMode === "survival" || rawMode === "gungame" ? rawMode : "ffa";
+    rawMode === "searchdestroy" || rawMode === "hardpoint" || rawMode === "frontier" || rawMode === "ctf" || rawMode === "tdm" || rawMode === "killconfirmed" || rawMode === "survival" || rawMode === "gungame" || rawMode === "bounty" ? rawMode : "ffa";
   const rawModeStats=input.modeStats??{};
   const modeStats:MatchResultInput["modeStats"]={
     ...(mode==="searchdestroy"&&rawModeStats.searchDestroy?{searchDestroy:{
@@ -135,8 +138,7 @@ export async function POST(req: NextRequest) {
       if (value) perAttachmentKills[attachmentId] = value;
     }
   }
-  const mapId = typeof input.mapId === "string" && Object.prototype.hasOwnProperty.call(MAPS, input.mapId)
-    ? input.mapId : undefined;
+  const mapId = canonicalMatchMapId(rawMapId);
   const result = await applyMatchResult({
     playerKey,
     kills,

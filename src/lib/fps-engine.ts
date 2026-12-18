@@ -165,7 +165,7 @@ import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPE
   forestLadderOffset, forestTreeHatch, type ForestGiant,
   FOREST_LADDER_Z_HALF, forestLogCoverId, forestTreeCanopyCenters } from "./forest-warfare";
 import { advanceMatchElapsed } from "./match-clock";
-import { bountyAward, bountyReconcile, bountyValue, createBountyState, markKillPoints, type BountyScoring, type BountyState } from "./bounty-rules";
+import { bountyAward, bountyReconcile, bountyValue, createBountyState, markKillPoints, type BountyCandidate, type BountyScoring, type BountyState } from "./bounty-rules";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,orbitalServerWarning,orbitalPulseTargets,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,ORBITAL_REAPER_SPEED_MULTIPLIER,ORBITAL_REAPER_STAMINA_DRAIN_MULTIPLIER,ORBITAL_REAPER_JUMP_MOMENTUM_MULTIPLIER,orbitalReaperEquipped} from "./orbital-reactor";
 import { CTF_SPEED_MULTIPLIER, CTF_TREE_TOP, ctfCarrierWeaponSpeed, createCtfFlags, ctfDrop, ctfTouch, ctfReturnExpired, ctfBotIntent, ctfStairWaypoint, ctfDefenderScanYaw, ctfEngageThreat, ctfResetMs, ctfBase, ctfHome, ctfWithin, flagAtHome, otherFlag, type CtfFlags, type FlagTeam } from "./ctf-rules";
 import {
@@ -2670,8 +2670,8 @@ export class FPSEngine {
       if(attacker){
         const aliveBefore=this.alive;
         this.takeDamage(damage,attacker.name,attacker.team,false,
-          ORBITAL_REAPER_ID,attacker.pos);
-        if(aliveBefore&&!this.alive)attacker.kills++;
+          ORBITAL_REAPER_ID,attacker.pos,attacker.id);
+        if(aliveBefore&&!this.alive&&this.opts.mode!=="bounty")attacker.kills++;
       }
       return;
     }
@@ -2685,6 +2685,7 @@ export class FPSEngine {
     const healthResult=resolveHealthDamage(victim.health,damage,victim.alive);
     victim.health=healthResult.health;
     if(!healthResult.killed)return;
+    const bountySnapshot=this.opts.mode==="bounty"?this.offlineBountyCandidates():undefined;
     const elimination=resolveEliminationState(victim.alive,victim.deaths);
     if(!elimination.eliminated)return;
     victim.alive=elimination.alive;victim.deaths=elimination.deaths;
@@ -2692,6 +2693,7 @@ export class FPSEngine {
     this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     attacker.kills++;
+    if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id,bountySnapshot);
     this.recordOrbitalKill(victim.pos,attacker.pos);
     this.releaseOrbitalBotWeapon(victim);
     if(this.opts.mode==="ctf")this.dropOfflineCtfCarrier(victim.id,[...victim.pos] as Vec3);
@@ -2757,7 +2759,7 @@ export class FPSEngine {
       const lethal=this.health-profile.damage<=0;
       const won=lethal&&this.opts.mode==="gungame"
         ?this.advanceCombatantGungameTier(attacker):false;
-      this.takeDamage(profile.damage,attacker.name,attacker.team,false,weaponId,attacker.pos);
+      this.takeDamage(profile.damage,attacker.name,attacker.team,false,weaponId,attacker.pos,attacker.id);
       if(won)this.finalizeMatchLocal();
       return;
     }
@@ -2766,6 +2768,7 @@ export class FPSEngine {
     const healthResult=resolveHealthDamage(victim.health,profile.damage,victim.alive);
     victim.health=healthResult.health;
     if(!healthResult.killed)return;
+    const bountySnapshot=this.opts.mode==="bounty"?this.offlineBountyCandidates():undefined;
     const recent=this.offlineAssistDamage.get(victim.id);
     if(attacker.team===this.opts.team&&victim.team!==this.opts.team&&
       (this.opts.mode==="tdm"||this.opts.mode==="killconfirmed"||this.opts.mode==="ctf")&&
@@ -2777,14 +2780,14 @@ export class FPSEngine {
     if(attacker.team!==victim.team)this.recordOrbitalKill(victim.pos,attacker.pos);
     this.releaseOrbitalBotWeapon(victim);
     if(this.opts.mode==="ctf")this.dropOfflineCtfCarrier(victim.id,[...victim.pos] as Vec3);
-    if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")victim.score=victim.kills;
+    if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf"&&this.opts.mode!=="bounty")victim.score=victim.kills;
     attacker.kills+=1;
     // Hardpoint score is time on the point, never a kill tally. Kills still
     // count as kills everywhere, but the stand-alone standings stay objective-first.
-    if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")attacker.score=attacker.kills;
+    if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf"&&this.opts.mode!=="bounty")attacker.score=attacker.kills;
     if(this.opts.mode==="killconfirmed")this.dropLocalKillConfirmedTag(victim.id,victim.team,victim.pos);
     if(this.opts.mode==="tdm")this.teamScores[attacker.team as "red"|"blue"]+=1;
-    if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id);
+    if(this.opts.mode==="bounty")this.awardLocalBounty(attacker.id,victim.id,bountySnapshot);
     const entry:KillFeedEntry={killer:attacker.name,victim:victim.name,weapon:weaponId,
       headshot:false,killerTeam:attacker.team,victimTeam:victim.team};
     this.killFeed.unshift(entry);if(this.killFeed.length>6)this.killFeed.pop();
@@ -6848,7 +6851,7 @@ export class FPSEngine {
         const damage=d===null?0:explonandoDamage(d);
         if(damage>0){
           const owner=this.combatants.get(bomb.ownerId);
-          this.takeDamage(damage,owner?.name??"Bot",bomb.ownerTeam,false,"equipment_frag",owner?.pos);
+          this.takeDamage(damage,owner?.name??"Bot",bomb.ownerTeam,false,"equipment_frag",owner?.pos,owner?.id);
         }
       }
       this.damageLocalBallisticCoverExplosion(bomb.pos,EXPLO_RADIUS,EXPLO_DAMAGE,"equipment_frag");
@@ -7222,15 +7225,13 @@ export class FPSEngine {
         if (damage > 0) {
           const deathsBefore = this.deaths;
           this.takeDamage(damage, owner?.name ?? "Proximity Mine",
-            mine.ownerTeam, false, "equipment_mine", owner?.pos);
-          // Offline bot tactical damage to the local human uses takeDamage,
-          // which records the death but not the attacker's statistics. Credit
-          // the mine-owning bot, NOT whoever happened to shoot its mine.
+            mine.ownerTeam, false, "equipment_mine", owner?.pos, owner?.id);
+          // Credit the mine-owning bot, NOT whoever happened to shoot its mine.
+          // Most Wanted kill/point credit is centralized in takeDamage.
           if (owner && this.deaths > deathsBefore) {
-            owner.kills += 1;
-            if (this.opts.mode !== "ctf" && this.opts.mode !== "killconfirmed") owner.score = owner.kills;
+            if (this.opts.mode !== "bounty") owner.kills += 1;
+            if (this.opts.mode !== "ctf" && this.opts.mode !== "killconfirmed" && this.opts.mode !== "bounty") owner.score = owner.kills;
             if (this.opts.mode === "tdm") this.teamScores[owner.team as "red" | "blue"] += 1;
-            if (this.opts.mode === "bounty") this.awardLocalBounty(owner.id, this.selfId);
             if (this.opts.mode === "gungame") {
               if (this.advanceCombatantGungameTier(owner)) this.finalizeMatchLocal();
             } else this.checkWin();
@@ -7376,6 +7377,12 @@ export class FPSEngine {
     this.equipped = next;
     this.ammoInMag = next.ammoInMag;
     this.resetWeaponRuntime(previousId, next.id);
+    if (next.id === "rifle_electron" && next.attachments.grip === "grip_precision_charge") {
+      // A tier or kit change starts a fresh emitter. If the player is already
+      // holding ADS, its clock starts now rather than inheriting the old gun's.
+      this.heatStates.set(next.id, freshHeat());
+      if (this.aiming) this.precisionChargeStartedAt = performance.now();
+    }
     // Melee has no sight to aim down; every other weapon keeps the ADS state it
     // had, so a tier change mid-aim does not snap the camera.
     if (weaponById(next.id).category === "melee") { this.aiming = false; this.adsProgress = 0; }
@@ -7391,6 +7398,8 @@ export class FPSEngine {
     this.reloading = false; this.reloadEndsAt = 0; this.reloadStartedAt = 0;
     this.boltActionUntil = 0;
     this.railChargeAt = 0; this.railShotLocked = false;
+    this.precisionChargeStartedAt = -Infinity;
+    this.precisionChargeLockedUntil = -Infinity;
     // A crossbow arrives as a fresh chamber, and knives are spent from a pouch
     // rather than a magazine.
     if (needsFreshBoltChamber(previousId, nextId)) this.boltCharges = 0;
@@ -7423,14 +7432,15 @@ export class FPSEngine {
     if (this.matchEnded) return null;
     if (!this.matchStartedAt) return null;
     const isSurvival = this.opts.mode === "survival";
-    const objectiveScore = this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills;
+    const objectiveScore = this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "bounty" ? this.bountyPoints : this.kills;
     const others = [...this.combatants.values()].filter((c) => c.id !== this.selfId);
     const standings = [...others, {
       id: this.selfId, name: this.opts.playerName, team: this.opts.team as string,
       kills: this.kills, deaths: this.deaths, score: isSurvival ? this.survivalWave : objectiveScore, isBot: false,
     }].map((c) => ({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths,
       assists:c.id===this.selfId?this.assists:0,
-      score:(c.score ?? c.kills)+(c.id===this.selfId && this.opts.mode!=="ctf" && this.opts.mode!=="killconfirmed"?this.assists:0), isBot: c.isBot }))
+      score:this.opts.mode === "bounty" ? (c.id === this.selfId ? this.bountyPoints : c.score ?? 0)
+        : (c.score ?? c.kills)+(c.id===this.selfId && this.opts.mode!=="ctf" && this.opts.mode!=="killconfirmed"?this.assists:0), isBot: c.isBot }))
       .sort((a, b) => b.score - a.score || b.kills - a.kills);
     const placement = standings.findIndex((s) => s.id === this.selfId) + 1;
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
@@ -8957,7 +8967,7 @@ export class FPSEngine {
             // Also update the local player's combatant so the scoreboard
             // (which iterates this.combatants) shows the right values.
             c.kills = p.kills; c.deaths = p.deaths;
-            c.score = msg.scores[p.id] ?? this.kills;
+            c.score = msg.scores[p.id] ?? (this.opts.mode === "bounty" ? this.bountyPoints : this.kills);
             c.health = p.health; c.alive = p.alive;
             c.weaponId = p.weaponId; c.weaponSkinId = p.weaponSkinId; c.playerSkinId = p.playerSkinId;
           } else {
@@ -9181,7 +9191,23 @@ export class FPSEngine {
         // on the same per-match progression.
         if (this.opts.mode === "gungame") {
           const kitFromSnapshot = (msg as any).gungameAttachments as GunGameAttachmentKits | undefined;
-          if (kitFromSnapshot && Object.keys(kitFromSnapshot).length) this.gungameAttachments = kitFromSnapshot;
+          if (kitFromSnapshot && Object.keys(kitFromSnapshot).length) {
+            const previousKit = this.gungameAttachments;
+            const kitIds = new Set([...Object.keys(previousKit), ...Object.keys(kitFromSnapshot)]);
+            const kitChanged = [...kitIds].some(id => {
+              const before = previousKit[id], after = kitFromSnapshot[id];
+              return !before || !after || (["sight", "barrel", "grip", "magazine"] as const)
+                .some(slot => before[slot] !== after[slot]);
+            });
+            this.gungameAttachments = kitFromSnapshot;
+            // A late kit packet must update the already-equipped tier too. Keep
+            // the current magazine; this is a stats sync, not a respawn/refill.
+            const currentKit = kitChanged ? this.gungameAttachments[this.weaponId] : undefined;
+            if (currentKit) this.equipWeapon(equippedWeapon({
+              id: this.weaponId, attachments: currentKit, slot: this.equipped.slot,
+              ammoInMag: this.ammoInMag,
+            }));
+          }
           const serverGw = (msg as any).gungameWeapons as string[] | undefined;
           if (serverGw && serverGw.length > 0) {
             // Only adopt if our list differs (avoids resetting mid-match).
@@ -10416,6 +10442,10 @@ export class FPSEngine {
         if(marker.visible)marker.rotation.z=now*.002;
       }
     }
+    // The HUD reads this map even before the first shot. Create the current
+    // weapon's state up front so Precision Charge can fill from zero on ADS.
+    const currentHeat = effectiveHeatConfig(weaponById(this.weaponId), this.getCurrentAttachments());
+    if (currentHeat && !this.heatStates.has(this.weaponId)) this.heatStates.set(this.weaponId, freshHeat());
     for (const [id, state] of this.heatStates) {
       const heatAtts = id === this.weaponId ? this.getCurrentAttachments() :
         id === this.primaryWeaponId ? (this.opts.loadout.attachments ?? {sight:null,barrel:null,grip:null,magazine:null}) :
@@ -10455,7 +10485,7 @@ export class FPSEngine {
          Math.hypot(this.pos.x-field.pos[0],this.pos.z-field.pos[2])<=field.radius &&
          this.hasLineOfSight([field.pos[0],field.pos[1]+.35,field.pos[2]],[this.pos.x,this.pos.y+.9,this.pos.z])){
         const owner=this.combatants.get(field.ownerId);
-        this.takeDamage(field.kind==="flame"?7:5,owner?.name??"Bot",field.ownerTeam,false,field.weaponId,owner?.pos);
+        this.takeDamage(field.kind==="flame"?7:5,owner?.name??"Bot",field.ownerTeam,false,field.weaponId,owner?.pos,owner?.id);
       }
     }
     // Poison ticks only in offline simulation; online the server owns the status.
@@ -10811,7 +10841,7 @@ export class FPSEngine {
       if(count<2){
         const damage=baseDamage*Math.pow(STORM_CHAIN_DECAY,jump);
         if(next.id===this.selfId&&owner)
-          this.takeDamage(damage,owner.name,owner.team,false,"wonder_stormweaver",owner.pos);
+          this.takeDamage(damage,owner.name,owner.team,false,"wonder_stormweaver",owner.pos,owner.id);
         else if(victim?.alive){
           if(owner)this.damageFromOfflineBotTactical(owner,victim,damage,"frag",false,"wonder_stormweaver");
           else this.applyDamageLocal(victim,damage,false,"wonder_stormweaver");
@@ -10873,7 +10903,7 @@ export class FPSEngine {
       const victim=this.combatants.get(target.id);
       const owner=this.combatants.get(mine.ownerId);
       if(target.id===this.selfId&&owner)
-        this.takeDamage(STORM_MINE_DAMAGE,owner.name,owner.team,false,"wonder_stormweaver",owner.pos);
+        this.takeDamage(STORM_MINE_DAMAGE,owner.name,owner.team,false,"wonder_stormweaver",owner.pos,owner.id);
       else if(victim?.alive){
         if(owner)this.damageFromOfflineBotTactical(owner,victim,STORM_MINE_DAMAGE,"frag",false,"wonder_stormweaver");
         else this.applyDamageLocal(victim,STORM_MINE_DAMAGE,false,"wonder_stormweaver");
@@ -11137,7 +11167,7 @@ export class FPSEngine {
       d.nextShotAt=time+HARBINGER_INTERVAL_MS;
       this.spawnTracer(d.pos,dir,"default",0,Math.hypot(point[0]-d.pos[0],point[1]-d.pos[1],point[2]-d.pos[2]),undefined,"wonder_harbinger");
       this.playEnemyFireSound(d.pos,"wonder_harbinger",false);
-      if(target.id===this.selfId)this.takeDamage(tune.damage,"Harbinger",d.ownerTeam,false,"wonder_harbinger");
+      if(target.id===this.selfId)this.takeDamage(tune.damage,"Harbinger",d.ownerTeam,false,"wonder_harbinger",undefined,d.ownerId);
       else{
         const victim=this.combatants.get(target.id);
         if(!victim?.alive)continue;
@@ -11286,7 +11316,7 @@ export class FPSEngine {
             target.spawnProtectedUntil=0;this.applyDamageLocal(target,target.health+500,false,"wonder_juggernaut");
           }
           if(this.alive&&crushesAtLanding([this.pos.x,this.pos.y,this.pos.z],drop.pos)){
-            this.selfSpawnProtectedUntil=0;this.takeDamage(this.health+500,"Drop pod",this.opts.team,false,"wonder_juggernaut");
+            this.selfSpawnProtectedUntil=0;this.takeDamage(this.health+500,"Drop pod",this.opts.team,false,"wonder_juggernaut",undefined,drop.ownerId);
           }
         }
       }
@@ -11504,7 +11534,7 @@ export class FPSEngine {
               if(dmg>0&&this.hasLineOfSight(point,center)){
                 v.dealt.set(this.selfId,(v.dealt.get(this.selfId)??0)+dmg);
                 const owner=this.combatants.get(v.ownerId);
-                this.takeDamage(dmg,owner?.name??"Bot",v.ownerTeam,false,CLUSTER_ID,owner?.pos);
+                this.takeDamage(dmg,owner?.name??"Bot",v.ownerTeam,false,CLUSTER_ID,owner?.pos,owner?.id);
               }
             }
             for(const target of this.combatants.values()){
@@ -12251,20 +12281,30 @@ export class FPSEngine {
   /** Offline Most Wanted: bank the kill on the KILLER and keep the mark live.
    *  The mode scores per operative, so what matters is who got the kill, not
    *  which side of the lobby they were assigned to. */
-  private awardLocalBounty(killerId: string, victimId: string) {
+  private offlineBountyCandidates(): BountyCandidate[] {
+    const candidates: BountyCandidate[] = [
+      { id: this.selfId, score: this.bountyPoints, alive: this.alive },
+    ];
+    for (const c of this.combatants.values()) {
+      if (c.id !== this.selfId) candidates.push({ id: c.id, score: c.score ?? 0, alive: c.alive });
+    }
+    return candidates;
+  }
+
+  private awardLocalBounty(killerId: string, victimId: string, preKillCandidates?: readonly BountyCandidate[]) {
     const now = Date.now();
-    const award = bountyAward(this.bountyState, killerId, victimId, now, this.opts.bountyRules ?? "standard");
+    const award = bountyAward(
+      this.bountyState, killerId, victimId, now, this.opts.bountyRules ?? "standard",
+      preKillCandidates ?? this.offlineBountyCandidates(),
+    );
     this.bountyState = award.state;
     if (killerId === this.selfId) this.bountyPoints += award.points;
     else {
       const killer = this.combatants.get(killerId);
-      if (killer) killer.score = (killer.score ?? killer.kills) + award.points;
+      // Most Wanted standings are points, never a kill tally with points added.
+      if (killer) killer.score = (killer.score ?? 0) + award.points;
     }
-    const candidates: { id: string; score: number; alive: boolean }[] = [
-      { id: this.selfId, score: this.bountyPoints, alive: this.alive },
-    ];
-    for (const c of this.combatants.values()) candidates.push({ id: c.id, score: c.score ?? c.kills, alive: c.alive });
-    this.bountyState = bountyReconcile(this.bountyState, candidates, now);
+    this.bountyState = bountyReconcile(this.bountyState, this.offlineBountyCandidates(), now);
   }
 
   private applyDamageLocal(victim: Combatant, damage: number, head: boolean, sourceWeaponId = this.weaponId, directLethal=false) {
@@ -12297,6 +12337,7 @@ export class FPSEngine {
     const healthResult = resolveHealthDamage(victim.health, damage, victim.alive);
     victim.health = healthResult.health;
     if (healthResult.killed) {
+      const bountySnapshot = this.opts.mode === "bounty" ? this.offlineBountyCandidates() : undefined;
       if(sourceWeaponId==="wonder_deadlock"&&this.wonderModuleId==="tag_relay"){
         const expire=this.smartTags.get(victim.id)??0;
         if(expire>performance.now()){
@@ -12329,8 +12370,8 @@ export class FPSEngine {
         this.recordOrbitalKill(victim.pos,[this.pos.x,this.pos.y,this.pos.z]);
       this.releaseOrbitalBotWeapon(victim);
       if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(victim.id, [...victim.pos] as Vec3);
-      if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf") victim.score = victim.kills;
-      if (this.opts.mode === "bounty") this.awardLocalBounty(this.selfId, victim.id);
+      if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf" && this.opts.mode !== "bounty") victim.score = victim.kills;
+      if (this.opts.mode === "bounty") this.awardLocalBounty(this.selfId, victim.id, bountySnapshot);
       this.kills += 1;
       this.headshots += head ? 1 : 0;
       if(this.opts.mode==="survival"){
@@ -12742,7 +12783,7 @@ export class FPSEngine {
     if(this.operation&&this.operation.status==="active")this.operation={...this.operation,status:"failed"};
     this.beginMatchFinale();
     const isSurvival = this.opts.mode === "survival";
-    const objectiveScore = this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills;
+    const objectiveScore = this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "bounty" ? this.bountyPoints : this.kills;
     // Build standings. CRITICAL: filter out any combatant whose id matches
     // this.selfId BEFORE adding the self entry — otherwise the player appears
     // twice in the standings (showing up as both 1st and 2nd place in the
@@ -12755,7 +12796,8 @@ export class FPSEngine {
       kills: this.kills, deaths: this.deaths, score: isSurvival ? this.survivalWave : objectiveScore, isBot: false,
     }].map((c) => ({ id: c.id, name: c.name, team: c.team, kills: c.kills, deaths: c.deaths,
       assists:c.id===this.selfId?this.assists:0,
-      score:(c.score ?? c.kills)+(c.id===this.selfId && this.opts.mode!=="ctf" && this.opts.mode!=="killconfirmed"?this.assists:0), isBot: c.isBot }))
+      score:this.opts.mode === "bounty" ? (c.id === this.selfId ? this.bountyPoints : c.score ?? 0)
+        : (c.score ?? c.kills)+(c.id===this.selfId && this.opts.mode!=="ctf" && this.opts.mode!=="killconfirmed"?this.assists:0), isBot: c.isBot }))
       .sort((a, b) => b.score - a.score || b.kills - a.kills);
     const placement = standings.findIndex((s) => s.id === this.selfId) + 1;
     // Win detection: FFA and Gun Game are both free-for-all — the player wins
@@ -12804,6 +12846,7 @@ export class FPSEngine {
         this.kills = row.kills;
         this.deaths = row.deaths;
         if (this.opts.mode === "ctf") this.ctfCaptures = row.score;
+        if (this.opts.mode === "bounty") this.bountyPoints = row.score;
       }
     }
     this.beginMatchFinale();
@@ -12837,7 +12880,7 @@ export class FPSEngine {
     this.deliverMatchEnd({
       onlineMatchToken,
       kills: me?.kills ?? this.kills, deaths: me?.deaths ?? this.deaths, headshots: this.headshots, assists:me?.assists??0, won: !!won,
-      score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, standings,
+      score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "bounty" ? this.bountyPoints : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, standings,
       durationSec, completed: true, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
       killDifficulties: this.killDifficulties.slice(),
       perWeaponKills: Object.fromEntries(this.perWeaponKills),
@@ -13360,7 +13403,7 @@ export class FPSEngine {
             const dmg=gravityBlastDamage(dist,well.radius,weaponById(well.weaponId).stats.damage);
             if(dmg&&this.hasLineOfSight(well.pos,[this.pos.x,this.pos.y+PLAYER_HEIGHT/2,this.pos.z])){
               const owner=this.combatants.get(well.ownerId);
-              this.takeDamage(dmg,owner?.name??"Bot",well.ownerTeam,false,well.weaponId,owner?.pos);
+              this.takeDamage(dmg,owner?.name??"Bot",well.ownerTeam,false,well.weaponId,owner?.pos,owner?.id);
             }
           }
           if(well.ownerId===this.selfId)this.hitMarkerAt = performance.now();
@@ -13830,7 +13873,6 @@ export class FPSEngine {
     }
     this.updateEquipmentAction(performance.now());
     this.updateEquipmentPreview();
-    this.updateSpecialResources(dt, performance.now());
     if (this.turretDeployPending && performance.now() - this.turretDeployRequestedAt > 3000) {
       // No authoritative placement arrived (e.g. dropped packet / disconnect).
       // The charge stays available; a subsequent press may retry.
@@ -13915,6 +13957,9 @@ export class FPSEngine {
     // The HUD charge window reopens only after a full-charge lockout has cooled.
     if(this.precisionChargeStartedAt<this.precisionChargeLockedUntil)
       this.precisionChargeStartedAt=this.precisionChargeLockedUntil;
+    // Use this frame's ADS transition, not the previous frame's aiming flag,
+    // so the charge bar begins moving on the same frame charging starts.
+    this.updateSpecialResources(dt, performance.now());
     this.tickOfflineFlashBreacher(performance.now());
     if(this.mechActive){
       const now=performance.now();
@@ -14223,7 +14268,7 @@ export class FPSEngine {
             blastLosOrigin,[this.pos.x,this.pos.y+PLAYER_HEIGHT/2,this.pos.z])){
             const factor=launcherSplashFactor(p.weaponId,selfDistance,p.splashRadius);
             const dmg=explosionKind==="corrosion"?corrosionImpactDamage(p.damage,factor):p.damage*factor;
-            this.takeDamage(dmg,botOwner?.name??this.opts.playerName,botOwner?.team??(this.opts.team as string),false,p.weaponId,botOwner?.pos);
+            this.takeDamage(dmg,botOwner?.name??this.opts.playerName,botOwner?.team??(this.opts.team as string),false,p.weaponId,botOwner?.pos,botOwner?.id);
           }
           this.damageLocalBallisticCoverExplosion([p.end.x,p.end.y,p.end.z],p.splashRadius,p.damage,p.weaponId);
           this.hitMarkerAt = performance.now();
@@ -14261,7 +14306,7 @@ export class FPSEngine {
             dot.ticksRemaining--;
             if (dot.victimId === this.selfId) {
               if (this.alive && this.deaths === dot.deathCount) {
-                this.takeDamage(2, dot.attacker.name, dot.attacker.team, false, "equipment_poison_dart", dot.attacker.pos);
+                this.takeDamage(2, dot.attacker.name, dot.attacker.team, false, "equipment_poison_dart", dot.attacker.pos, dot.attacker.id);
               } else {
                 dot.ticksRemaining = 0;
               }
@@ -16118,7 +16163,7 @@ export class FPSEngine {
       // Survival defensive upgrades may reduce incoming damage, so a direct
       // knife or mine hit must stay lethal after that reduction.
       if(directLethal)damage=Math.max(damage,this.health*8);
-      this.takeDamage(damage,attacker.name,attacker.team,false,sourceWeaponId,attacker.pos);
+      this.takeDamage(damage,attacker.name,attacker.team,false,sourceWeaponId,attacker.pos,attacker.id);
       return;
     }
     if((victim.spawnProtectedUntil??0)>Date.now())return;
@@ -16127,6 +16172,7 @@ export class FPSEngine {
     const healthResult=resolveHealthDamage(victim.health,damage,victim.alive);
     victim.health=healthResult.health;
     if(!healthResult.killed)return;
+    const bountySnapshot=this.opts.mode==="bounty"?this.offlineBountyCandidates():undefined;
     const elimination=resolveEliminationState(victim.alive,victim.deaths);
     if(!elimination.eliminated)return;
     victim.alive=elimination.alive;victim.deaths=elimination.deaths;
@@ -16138,9 +16184,10 @@ export class FPSEngine {
     this.releaseOrbitalBotWeapon(victim);
     if(this.opts.mode==="ctf")this.dropOfflineCtfCarrier(victim.id,[...victim.pos] as Vec3);
     if(attacker.id!==victim.id)attacker.kills++;
-    if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf")attacker.score=attacker.kills;
+    if(this.opts.mode!=="killconfirmed"&&this.opts.mode!=="ctf"&&this.opts.mode!=="bounty")attacker.score=attacker.kills;
     if(this.opts.mode==="tdm"&&attacker.id!==victim.id)this.teamScores[attacker.team as "red"|"blue"]++;
     if(this.opts.mode==="killconfirmed")this.dropLocalKillConfirmedTag(victim.id,victim.team,victim.pos);
+    if(this.opts.mode==="bounty"&&attacker.id!==victim.id)this.awardLocalBounty(attacker.id,victim.id,bountySnapshot);
     const entry:KillFeedEntry={killer:attacker.name,victim:victim.name,weapon:sourceWeaponId,
       headshot:false,killerTeam:attacker.team,victimTeam:victim.team};
     this.killFeed.unshift(entry);if(this.killFeed.length>6)this.killFeed.pop();
@@ -16331,7 +16378,7 @@ export class FPSEngine {
           if (won) { this.takeDamage(dmg, attacker.name, attacker.team, headshotMult > 1); this.finalizeMatchLocal(); return; }
         }
         this.takeDamage(dmg, attacker.name, attacker.team, headshotMult > 1,
-          attacker.weaponId,attacker.pos);
+          attacker.weaponId,attacker.pos,attacker.id);
       } else {
         if(nearest.victim.ai && (isFreeForAllMode(this.opts.mode)||nearest.victim.team!==attacker.team)){
           nearest.victim.ai.lastAlert=botRememberHit(attacker.id,attacker.pos,performance.now());
@@ -16340,6 +16387,7 @@ export class FPSEngine {
         const healthResult=resolveHealthDamage(nearest.victim.health,dmg,nearest.victim.alive);
         nearest.victim.health=healthResult.health;
         if (healthResult.killed) {
+          const bountySnapshot=this.opts.mode==="bounty"?this.offlineBountyCandidates():undefined;
           const recent=this.offlineAssistDamage.get(nearest.victim.id);
           if (attacker.team === this.opts.team && nearest.victim.team !== this.opts.team &&
               (this.opts.mode==="tdm"||this.opts.mode==="killconfirmed"||this.opts.mode==="ctf") &&
@@ -16354,11 +16402,12 @@ export class FPSEngine {
             this.recordOrbitalKill(nearest.victim.pos,attacker.pos);
           this.releaseOrbitalBotWeapon(nearest.victim);
           if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(nearest.victim.id, [...nearest.victim.pos] as Vec3);
-          if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf") nearest.victim.score = nearest.victim.kills;
+          if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf" && this.opts.mode !== "bounty") nearest.victim.score = nearest.victim.kills;
           attacker.kills += 1;
-          if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf") attacker.score = attacker.kills;
+          if (this.opts.mode !== "killconfirmed" && this.opts.mode !== "ctf" && this.opts.mode !== "bounty") attacker.score = attacker.kills;
           if (this.opts.mode === "killconfirmed") this.dropLocalKillConfirmedTag(nearest.victim.id, nearest.victim.team, nearest.victim.pos);
           if (this.opts.mode === "tdm") this.teamScores[attacker.team as "red" | "blue"] += 1;
+          if (this.opts.mode === "bounty") this.awardLocalBounty(attacker.id, nearest.victim.id, bountySnapshot);
           const entry: KillFeedEntry = { killer: attacker.name, victim: nearest.victim.name, weapon: attacker.weaponId, headshot: nearest.head, killerTeam: attacker.team, victimTeam: nearest.victim.team };
           this.killFeed.unshift(entry); if (this.killFeed.length > 6) this.killFeed.pop();
           this.opts.onKillFeed(entry);
@@ -16379,9 +16428,13 @@ export class FPSEngine {
 
   private takeDamage(
     dmg:number,attackerName:string,attackerTeam:string,head:boolean,
-    weaponId="rifle_ar",attackerPos?:Vec3,
+    weaponId="rifle_ar",attackerPos?:Vec3,attackerId?:string,
   ) {
     if (!this.alive || this.survivalDowned || (weaponId !== LAVA_DEATH_SOURCE && this.selfSpawnProtectedUntil > Date.now())) return;
+    // Most Wanted catch-up must use the scores from before this damage or any
+    // payout. Online deaths are credited by the authoritative server instead.
+    const bountyCandidates = !this.opts.online && this.opts.mode === "bounty" && attackerId
+      ? this.offlineBountyCandidates() : undefined;
     if (!this.opts.online && weaponId !== LAVA_DEATH_SOURCE && isExplosiveDamageSource(weaponId, !!weaponById(weaponId).explosive)) {
       dmg *= explosiveDamageMultiplier(this.activePerkId);
     }
@@ -16466,6 +16519,14 @@ export class FPSEngine {
       } else {
         this.respawnAt = respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) === null
           ? 0 : performance.now() + (respawnDelayForMode(this.opts.mode, RESPAWN_DELAY_MS, SURVIVAL_RESPAWN_MS) ?? RESPAWN_DELAY_MS);
+      }
+      if (bountyCandidates && attackerId && attackerId !== this.selfId) {
+        const attacker = this.combatants.get(attackerId);
+        if (attacker && (isFreeForAllMode(this.opts.mode) || attacker.team !== this.opts.team)) {
+          attacker.kills += 1;
+          this.awardLocalBounty(attackerId, this.selfId, bountyCandidates);
+          this.checkWin();
+        }
       }
     }
   }

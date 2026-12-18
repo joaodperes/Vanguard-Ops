@@ -576,7 +576,8 @@ function spawnBots(room: Room) {
     // progression weapon and advances on each kill. Their loadout's
     // weaponId is overridden to the first tier of the per-match weapon list.
     const gungameWeaponId = room.mode === "gungame" ? (room.gungameWeapons[0] ?? GUN_GAME_TYPE_PROGRESSION_FALLBACK[0]) : (room.mode==="frontier"&&loadout.emptyPrimary?(loadout.secondaryWeaponId??"pistol_side"):loadout.weaponId);
-    ai.ammoInMag = botMagazineCapacity(gungameWeaponId,botActiveAttachments(loadout.weaponId,gungameWeaponId,loadout.attachments??emptyBotAttachments(),loadout.secondaryWeaponId,loadout.secondaryAttachments));
+    const gungameKit = room.mode === "gungame" ? room.gungameAttachments[gungameWeaponId] : undefined;
+    ai.ammoInMag = botMagazineCapacity(gungameWeaponId,gungameKit ?? botActiveAttachments(loadout.weaponId,gungameWeaponId,loadout.attachments??emptyBotAttachments(),loadout.secondaryWeaponId,loadout.secondaryAttachments));
     if(room.mode==="frontier"){const mag=ai.ammoInMag;ai.frontierAmmoRemaining=mag+frontierReserveAmmo(mag*3);}
     const bot: PlayerNet & { ai: BotAI; loadout: LoadoutWire } = {
       id, name: "Bot-" + id.slice(4, 8).toUpperCase(), team: team as any, isBot: true,
@@ -1139,6 +1140,9 @@ function snapshot(room: Room): S2C {
   // progression. This guarantees ALL players see the same weapon tiers.
   if (room.mode === "gungame" && room.gungameWeapons.length > 0) {
     (base as any).gungameWeapons = room.gungameWeapons;
+    // The kit is shared match state too; late joiners must not miss it when
+    // they did not receive the original matchStarted packet.
+    (base as any).gungameAttachments = room.gungameAttachments;
   }
   return base;
 }
@@ -2264,6 +2268,11 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
     }
   }
   if (killed) {
+    // Capture the leaderboard before death, assists, or any bounty payout can
+    // change it. Only living combatants participate in the catch-up snapshot.
+    const bountyCandidates = room.mode === "bounty" ? allCombatants(room).map(p => ({
+      id: p.id, score: room.scores.get(p.id) ?? 0, alive: p.alive,
+    })) : undefined;
     const poison=room.poison.get(victim.id);
     if(poison?.weaponId==="wonder_corrosion"&&room.loadouts.get(poison.attackerId)?.wonderModuleId==="spore_relay"){
       const owner=room.players.get(poison.attackerId)??room.bots.get(poison.attackerId);
@@ -2296,7 +2305,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
         // In objective modes, score is exclusively captures (CTF) or tags
         // (Kill Confirmed). Assists remain stats, never counterfeit objective
         // points in the HUD / standings.
-        if (room.mode !== "ctf" && room.mode !== "killconfirmed")
+        if (room.mode !== "ctf" && room.mode !== "killconfirmed" && room.mode !== "bounty")
           room.scores.set(id,(room.scores.get(id)??0)+1); }
     room.damageContributions.delete(victim.id);
     // Every elimination (including the Bulwark P-9) reduces an active
@@ -2418,7 +2427,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
         // mark pays an accelerating bonus, and dropping the mark pays its full
         // value. `mostWantedOnly` pays the mark's kills alone.
         const bountyNow = Date.now();
-        const award = bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard");
+        const award = bountyAward(room.bounty ?? createBountyState(), attackerId, victim.id, bountyNow, room.config.bountyRules ?? "standard", bountyCandidates);
         room.bounty = award.state;
         room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + award.points);
       } else if (room.mode !== "killconfirmed" && room.mode !== "ctf") {
@@ -2488,12 +2497,19 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
           const newIdx = Math.min(last, idx + 1);
           room.gungameProgress.set(attackerId, newIdx);
           const newWeaponId = room.gungameWeapons[newIdx];
+          const wasAiming = room.adsStartedAt.has(attackerId);
           attacker.weaponId = newWeaponId;
+          // A tier is a new weapon runtime, not a continuation of the old
+          // gun's heat, emitter lockout, or ADS charge clock.
+          room.specialHeat.delete(attackerId);
+          room.precisionChargeLockedUntil.delete(attackerId);
+          room.adsStartedAt.delete(attackerId);
+          if (wasAiming) room.adsStartedAt.set(attackerId, Date.now());
           if(isThrowingKnife(newWeaponId)){
             room.throwingKnives.set(attackerId,fullThrowingKnives());
             syncThrowingKnifeAmmo(room,attacker,Date.now());
           }
-          if (attacker.isBot && room.bots.has(attacker.id)) { const botAI = room.bots.get(attacker.id)!.ai; botAI.ammoInMag = weaponById(newWeaponId).stats.magSize; botAI.reloadingUntil = 0; }
+          if (attacker.isBot && room.bots.has(attacker.id)) { const botAI = room.bots.get(attacker.id)!.ai; botAI.ammoInMag = botMagazineCapacity(newWeaponId, room.gungameAttachments[newWeaponId]); botAI.reloadingUntil = 0; }
           io.to(room.id).emit("message", {
             t: "gungameProgress", playerId: attackerId, weaponIndex: newIdx, weaponId: newWeaponId,
           } as S2C);
@@ -2804,6 +2820,7 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
           won: playerWon,
           placement,
           participants: standings.length,
+          mapId: room.map.id,
           survivalWaves: room.mode === "survival" ? survivalWavesCleared(room.wave, room.waveActive) : 0,
         })
       : undefined;
@@ -5373,6 +5390,7 @@ function hasLineOfSight(room: Room, from: Vec3, to: Vec3, ignoreOperationCart=fa
 }
 
 function attachmentForActiveWeapon(room:Room,p:PlayerNet,weaponId:string){
+  if (room.mode === "gungame") return room.gungameAttachments[weaponId] ?? null;
   const kit=room.loadouts.get(p.id);
   if(!kit)return null;
   const atts=weaponId===kit.secondaryWeaponId?kit.secondaryAttachments:
@@ -5736,8 +5754,10 @@ async function handle(socket: any, msg: C2S) {
       room.lastMotionAt.set(socket.id,moveNow);
       const canAds=!isTaserAdsBlocked(room.equipmentAdsBlockedUntil.get(socket.id)??0,moveNow);
       const aimLoadout=room.loadouts.get(socket.id);
-      const aimGrip=aimLoadout?.secondaryWeaponId===p.weaponId
-        ? aimLoadout.secondaryAttachments?.grip : aimLoadout?.attachments?.grip;
+      const aimGrip=room.mode === "gungame"
+        ? room.gungameAttachments[p.weaponId]?.grip
+        : aimLoadout?.secondaryWeaponId===p.weaponId
+          ? aimLoadout.secondaryAttachments?.grip : aimLoadout?.attachments?.grip;
       const aiming=canAds && !!msg.aiming && !msg.sprinting &&
         !(room.mode!=="gungame" && isFanHammer(p.weaponId,aimGrip));
       if(aiming){if(!room.adsStartedAt.has(socket.id))room.adsStartedAt.set(socket.id,moveNow);}else room.adsStartedAt.delete(socket.id);

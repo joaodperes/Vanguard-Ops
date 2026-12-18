@@ -16,6 +16,7 @@ import { parseWeaponSetups } from "./weapon-setups";
 import { wonderFinishById, wonderKillEffectById, validWonderModule } from "./wonder-expansion";
 import { PERKS } from "./perks";
 import { normalizeSurvivalTier, survivalRecordMode, type SurvivalTier, type SurvivalProgress } from "./survival";
+import { canonicalMatchMapId } from "./game-protocol";
 import { sanitizeOwnedAttachments } from "./loadout-security";
 import { parseSavedLoadouts, type SavedLoadout } from "./saved-loadouts";
 import { OPERATOR_CONTRACTS, armoryChallengeProgress, allSkinChallengesForWeapon, weaponChallengeProgress, weaponMasteryProgress, parseWeaponConditionStats, emptyWeaponConditionStats, type WeaponConditionStats, type ArmoryChallengeView } from "./armory-challenges";
@@ -56,7 +57,7 @@ export interface MatchResultInput {
   headshots: number;
   assists?: number;
   won: boolean;
-  mode: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
+  mode: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier" | "bounty";
   score: number;
   // Personal Kill Confirmed objective stats (separate from kills).
   confirmations?: number;
@@ -818,6 +819,9 @@ export async function getSurvivalProgress(playerKey:string):Promise<SurvivalProg
 }
 
 export async function applyMatchResult(input: MatchResultInput): Promise<AwardResult> {
+  // Completion callers may still send a legacy edition ID. Canonicalize only
+  // IDs that resolve to a shipped map; missing/unknown telemetry stays absent.
+  input = { ...input, mapId: canonicalMatchMapId(input.mapId) };
   await ensureMatchModeStatsColumn();
   const survivalTier = normalizeSurvivalTier(input.survivalTier);
   const survivalProgressBefore = input.mode === "survival" ? await getSurvivalProgress(input.playerKey) : null;
@@ -938,7 +942,7 @@ export async function applyMatchResult(input: MatchResultInput): Promise<AwardRe
   // Only ordinary combat modes count toward PvP combat achievements.
   // Survival-specific records may use suffixed mode IDs, so positively list
   // the non-Survival modes rather than subtracting just "survival".
-  const combatModes = ["ffa","tdm","gungame","killconfirmed","ctf"];
+  const combatModes = ["ffa","tdm","gungame","killconfirmed","ctf","bounty"];
   const combatAgg = await db.matchRecord.aggregate({
     where:{playerId:player.id,mode:{in:combatModes}},
     _sum:{kills:true,headshots:true},_count:{_all:true},
@@ -1497,7 +1501,7 @@ export async function getAchievementsView(playerKey: string): Promise<Achievemen
   await grantOperationAchievements(player.id,campaignProgress);
   const earned = await db.playerAchievement.findMany({ where: { playerId: player.id } });
   const earnedMap = new Map(earned.map((a) => [a.achievementId, a.earnedAt]));
-  const combatModes=["ffa","tdm","gungame","killconfirmed","ctf"];
+  const combatModes=["ffa","tdm","gungame","killconfirmed","ctf","bounty"];
   const combatAgg=await db.matchRecord.aggregate({
     where:{playerId:player.id,mode:{in:combatModes}},
     _sum:{kills:true,headshots:true},_count:{_all:true},

@@ -170,6 +170,8 @@ export interface SignedOnlineMatchPayload {
   placement: number;
   survivalWaves: number;
   participants: number;
+  /** Signed map identity for contextual quest credit. */
+  mapId?: string;
   exp: number;
 }
 

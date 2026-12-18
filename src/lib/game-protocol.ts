@@ -18,6 +18,7 @@ import { FOREST_SPAWNS, FOREST_WARFARE_COVER, FOREST_REGIONS, FOREST_HALF_EXTENT
 import type { CtfFlags } from "./ctf-rules";
 
 import { BOUNTY_DEFAULT_SCORE_LIMIT, type BountyScoring } from "./bounty-rules";
+import { MAP_EDITION_ALIASES as EDITION_ALIASES, canonicalMapEditionId } from "./map-edition";
 
 export type Vec3 = [number, number, number];
 /** Modes where every other operative is hostile and team-mate rules do not
@@ -1412,10 +1413,16 @@ export type GunGameAttachmentKits = Record<string, {
 /** Afterlight City ships once. Day and Night are a room setting
  * (RoomSummary.timeOfDay), so the neon edition is the *same geometry* with a
  * different default atmosphere — an alias, not a second map in the picker. */
-export const MAP_EDITION_ALIASES: Readonly<Record<string, MapId>> = { arena_neon: "terminal" };
+export const MAP_EDITION_ALIASES: Readonly<Record<string, MapId>> = EDITION_ALIASES as Readonly<Record<string, MapId>>;
 /** Resolve any stored/legacy map id to the arena that represents it. */
 export function canonicalMapId(id: MapId | string): MapId {
-  return (MAP_EDITION_ALIASES[id] ?? id) as MapId;
+  return canonicalMapEditionId(id) as MapId;
+}
+/** Validate completion telemetry and return its canonical shipped map ID. */
+export function canonicalMatchMapId(id: unknown): MapId | undefined {
+  if (typeof id !== "string") return undefined;
+  const canonical = canonicalMapId(id);
+  return Object.prototype.hasOwnProperty.call(MAPS, canonical) ? canonical : undefined;
 }
 /** The rotation players choose from: one entry per arena. */
 export const MAP_LIST: MapDef[] = Object.values(MAPS)
