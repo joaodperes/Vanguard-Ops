@@ -16,7 +16,6 @@ import { Button } from "@/components/ui/button";
 import { InGameMenu, type InGameMenuPage } from "./InGameMenu";
 import { escapeMenuAction, ignorePointerLockRelease, initialPointerLockMenuState, pointerLockMenuTransition } from "@/lib/in-game-menu-controls";
 import { isPrimaryWeaponCategory } from "@/lib/game-data";
-import { frontierLoadoutForPreset } from "@/lib/frontier-loadouts";
 
 interface Props {
   loadout: LoadoutWire;
@@ -54,8 +53,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPage, setMenuPage] = useState<InGameMenuPage>("main");
-  const [queuedPresetId, setQueuedPresetId] = useState<string | null>(mode==="frontier"?"frontier:scout":null);
-  const frontierLoadoutPromptShown = useRef(false);
+  const [queuedPresetId, setQueuedPresetId] = useState<string | null>(null);
   const menuOpenRef = useRef(false);
   const upgradePendingRef = useRef(false);
   const menuPageRef = useRef<InGameMenuPage>("main");
@@ -77,7 +75,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
     let engine: FPSEngine;
     try {
       engine = new FPSEngine(containerRef.current, {
-      mode, botCount, online, firingRange, previewMap, loadout: mode==="frontier"?frontierLoadoutForPreset(loadout,"scout"):loadout, playerName, playerKey, team: "ffa", socketPort: 3003,
+      mode, botCount, online, firingRange, previewMap, loadout, playerName, playerKey, team: "ffa", socketPort: 3003,
       mapId,
       timeOfDay,
       gungamePreset: roomConnect?.config?.gungamePreset,
@@ -182,17 +180,6 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
 
   const showStartOverlay = ready && isTouch && !touchStarted;
   const lobbyActive = !!lobby?.active;
-  useEffect(() => {
-    if (mode !== "frontier" || !ready || lobbyActive || hud?.matchEnding ||
-        (online && !socketConnected) || frontierLoadoutPromptShown.current) return;
-    frontierLoadoutPromptShown.current = true;
-    pointerLockMenuStateRef.current = ignorePointerLockRelease(pointerLockMenuStateRef.current);
-    menuOpenRef.current = true;
-    menuPageRef.current = "loadout";
-    setMenuPage("loadout");
-    setMenuOpen(true);
-    engineRef.current?.setInputSuspended(true);
-  }, [mode,ready,lobbyActive,hud?.matchEnding,online,socketConnected]);
   const upgradePending=mode==="survival" && !hud?.operation && !!hud?.survivalUpgradeOffer &&
     !lobbyActive && !menuOpen && !hud?.matchEnding;
   const upgradeWaiting=mode==="survival" && !hud?.operation && !hud?.survivalUpgradeOffer &&
@@ -274,12 +261,6 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
     };
     engineRef.current?.queueLoadout(wire);
     setQueuedPresetId(presetId);
-  };
-  const queueFrontierLoadout = (presetId: import("@/lib/game-mode-rules").FrontierLoadoutPresetId) => {
-    if(mode!=="frontier")return;
-    const wire=frontierLoadoutForPreset(loadout,presetId);
-    engineRef.current?.queueFrontierLoadout(presetId,wire);
-    setQueuedPresetId(`frontier:${presetId}`);
   };
 
   const changeMenuPage = (page: InGameMenuPage) => {
@@ -467,7 +448,7 @@ export function GameCanvas({ loadout, mode, botCount, botDifficulty, operationId
       )}
       {menuOpen && !lobbyActive && !hud?.matchEnding && (
         <InGameMenu page={menuPage} onPageChange={changeMenuPage} onResume={resumeGame}
-          onQuit={handleExit} onLoadoutSaved={queueSavedLoadout} onFrontierLoadoutSelected={queueFrontierLoadout} queuedPresetId={queuedPresetId} online={online} mode={mode} />
+          onQuit={handleExit} onLoadoutSaved={queueSavedLoadout} queuedPresetId={queuedPresetId} online={online} mode={mode} />
       )}
       {/* Failsafe exit button while lobby overlay is somehow missing but the
           engine is still in lobby (e.g. before the first lobbySnapshot arrives). */}

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MAPS, mapAllowedForMode } from "../src/lib/game-protocol";
 import { CTF_LAYOUTS } from "../src/lib/ctf-layouts";
-import { FRONTIER_LOADOUTS } from "../src/lib/frontier-loadouts";
 import { EQUIPMENT, equipmentById, SMOKE_GRENADE_DURATION_MS, STIM_HEAL_AMOUNT, STIM_BOOST_MS, STIM_SPEED_MULTIPLIER } from "../src/lib/equipment";
 import { PERKS, explosiveDamageMultiplier, tacticalDebuffMultiplier, isExplosiveDamageSource } from "../src/lib/perks";
 import { wonderModulesFor } from "../src/lib/wonder-expansion";
@@ -14,18 +13,15 @@ import { WEAPONS, ATTACHMENTS, ELITE_QUESTS, DAILY_CHALLENGE_POOL, WEEKLY_CHALLE
 import weaponsJson from "../src/data/catalogs/weapons.json";
 
 describe("content expansion invariants", () => {
-  test("active S&D and Hardpoint coverage excludes temporarily disabled content", () => {
+  test("active S&D and Hardpoint coverage spans the shipped arenas", () => {
     const allMaps = Object.values(MAPS);
     const sdMaps = allMaps.filter((m) => mapAllowedForMode("searchdestroy", m.id)).map((m) => m.id);
     const hpMaps = allMaps.filter((m) => mapAllowedForMode("hardpoint", m.id)).map((m) => m.id);
 
     expect(sdMaps.length).toBeGreaterThanOrEqual(6);
     expect(hpMaps.length).toBeGreaterThanOrEqual(6);
-    expect(allMaps.filter((m) => mapAllowedForMode("frontier", m.id))).toHaveLength(0);
     expect(Object.keys(CTF_LAYOUTS)).toContain("orbital_nexus");
     expect(Object.keys(CTF_LAYOUTS)).toContain("floodgate");
-    expect(mapAllowedForMode("tdm", "dustwater")).toBe(false);
-    expect(mapAllowedForMode("hardpoint", "dustwater")).toBe(false);
     expect(mapAllowedForMode("tdm", "emberhold")).toBe(true);
     expect(mapAllowedForMode("searchdestroy", "emberhold")).toBe(true);
     expect(mapAllowedForMode("hardpoint", "emberhold")).toBe(true);
@@ -67,30 +63,6 @@ describe("content expansion invariants", () => {
     expect(isExplosiveDamageSource("rifle_ar", false)).toBe(false);
   });
 
-  test("Frontier has six symmetric old-school presets with zero modern tech", () => {
-    expect(FRONTIER_LOADOUTS.length).toBe(6);
-    const forbiddenTech = new Set([
-      "sight_laser", "sight_red_dot", "sight_holo", "sight_acog", "sight_thermal",
-      "sight_nvg", "sight_compact_reflex", "sight_rangefinder", "sight_threat_reflex",
-      "sight_hybrid", "grip_laser", "barrel_cdp", "barrel_mgl_falcon", "barrel_smoke_launcher",
-    ]);
-    for (const kit of FRONTIER_LOADOUTS) {
-      for (const att of [...Object.values(kit.primaryAttachments), ...Object.values(kit.secondaryAttachments)]) {
-        if (att) expect(forbiddenTech.has(att)).toBe(false);
-      }
-    }
-    const breacher = FRONTIER_LOADOUTS.find((l) => l.id === "breacher");
-    const marshal = FRONTIER_LOADOUTS.find((l) => l.id === "marshal");
-    const outlaw = FRONTIER_LOADOUTS.find((l) => l.id === "outlaw");
-    expect(breacher?.primaryAttachments.barrel).toBe("barrel_choke");
-    expect(breacher?.primaryAttachments.magazine).toBe("mag_shell_carrier");
-    expect(breacher?.secondaryAttachments.sight).toBeNull();
-    expect(marshal?.primary).toBe("dmr_scout");
-    expect(marshal?.secondary).toBe("pistol_magnum");
-    expect(outlaw?.primary).toBe("dmr_heavy");
-    expect(outlaw?.secondary).toBe("pistol_bastion");
-  });
-
   test("Harbinger has three modules and shop descriptions have no placeholders", () => {
     const modules = wonderModulesFor("wonder_harbinger");
     expect(modules.length).toBe(3);
@@ -127,7 +99,7 @@ describe("content expansion invariants", () => {
     expect(defaultTimeOfDayForMap("arena_neon")).toBe("night");
     expect(normalizeTimeOfDay("night", "compound")).toBe("night");
     expect(normalizeTimeOfDay("day", "arena_neon")).toBe("day");
-    expect(normalizeTimeOfDay(undefined, "dustwater")).toBe("day");
+    expect(normalizeTimeOfDay(undefined, "compound")).toBe("day");
     expect(timeOfDayBotVisionMultiplier("day")).toBe(1);
     expect(timeOfDayBotVisionMultiplier("night")).toBe(NIGHT_BOT_VISION_MULTIPLIER);
     expect(NIGHT_BOT_VISION_MULTIPLIER).toBeLessThan(1);

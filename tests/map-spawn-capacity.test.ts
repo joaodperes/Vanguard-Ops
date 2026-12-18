@@ -77,8 +77,6 @@ describe("map team-size ladders and spawn capacity", () => {
     expect(roomCapacity("tdm", 24)).toBe(48);
     expect(roomCapacity("ffa", 24)).toBe(48);
     // Objective modes keep their authored five-a-side geometry.
-    expect(teamSizesForMap("dustwater", "searchdestroy")).toEqual([3, 4, 5]);
-    expect(teamSizesForMap("dustwater", "hardpoint")).toEqual([3, 4, 5]);
   });
 
   test("ladders are monotonic subsets of the global size list", () => {

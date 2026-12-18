@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
   const deaths = Math.max(0, Math.min(200, Math.floor(rawDeaths ?? 0)));
   const headshots = Math.max(0, Math.min(kills, Math.floor(input.headshots ?? 0)));
   const mode: MatchResultInput["mode"] =
-    rawMode === "searchdestroy" || rawMode === "hardpoint" || rawMode === "frontier" || rawMode === "ctf" || rawMode === "tdm" || rawMode === "killconfirmed" || rawMode === "survival" || rawMode === "gungame" ? rawMode : "ffa";
+    rawMode === "searchdestroy" || rawMode === "hardpoint" || rawMode === "ctf" || rawMode === "tdm" || rawMode === "killconfirmed" || rawMode === "survival" || rawMode === "gungame" ? rawMode : "ffa";
   const rawModeStats=input.modeStats??{};
   const modeStats:MatchResultInput["modeStats"]={
     ...(mode==="searchdestroy"&&rawModeStats.searchDestroy?{searchDestroy:{
@@ -76,7 +76,6 @@ export async function POST(req: NextRequest) {
       blueScore:Math.max(0,Math.min(200,Math.floor(rawModeStats.hardpoint.blueScore||0))),
       playerObjectiveSeconds:Math.max(0,Math.min(600,Math.floor(rawModeStats.hardpoint.playerObjectiveSeconds||0))),
     }}:{}),
-    ...(mode==="frontier"&&rawModeStats.frontier?{frontier:{ammoRemaining:Math.max(0,Math.min(2000,Math.floor(rawModeStats.frontier.ammoRemaining||0)))}}:{}),
   };
   // Per-weapon kill/headshot tallies (gungame). Sanitize: keep only entries with
   // numeric kills/headshots, cap each at the sanity-capped total kill count, and

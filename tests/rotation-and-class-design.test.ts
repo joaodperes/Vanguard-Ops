@@ -20,7 +20,6 @@ describe("map rotation", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(canonicalMapId("arena_neon")).toBe("terminal");
     expect(canonicalMapId("terminal")).toBe("terminal");
-    expect(canonicalMapId("dustwater")).toBe("dustwater");
     // The alias must still be a real arena, or a stored room id would break.
     expect(MAPS.arena_neon).toBeDefined();
     expect(isAfterlightCityMap(canonicalMapId("arena_neon"))).toBe(true);

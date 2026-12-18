@@ -17,7 +17,7 @@ texture request is made at runtime.
 
 ## Accessibility and density pass
 
-Afterlight City (Day/Night) now rotates generated building fronts toward an unobstructed playable street; the actual shared entrance collision and visible doorway use the same quarter-turn. Dustwater's church bell tower is aligned to a dedicated roof opening and has shared ladder-rung, mid-ring and top-ring collision, so the roof stairs lead to a climbable shaft rather than a decorative inaccessible tower. Breakwater's crane-side landing extends past the ladder crest, and tilted freight containers keep their climbable ramp treads while adding solid steel flanks. The player remains horizontally attached to a ladder until the last 0.8 m, where the top-step exit is free.
+Afterlight City (Day/Night) now rotates generated building fronts toward an unobstructed playable street; the actual shared entrance collision and visible doorway use the same quarter-turn. Breakwater's crane-side landing extends past the ladder crest, and tilted freight containers keep their climbable ramp treads while adding solid steel flanks. The player remains horizontally attached to a ladder until the last 0.8 m, where the top-step exit is free.
 
 Verdant Ruins' deterministic jungle infill is denser outside the central combat plaza (199 rendered props, including 108 trees). Forest Warfare has 28 additional flank-biased trees; its small-tree foliage tiers overlap the trunk and preserve the taller emergent crowns. All generated ground scenery retains spawn, ladder and stair clearance, and Forest's static meshes remain batch-merged.
 
@@ -175,7 +175,7 @@ proves reachability rather than balance.
 ## Search & Destroy
 
 Bomb sites are placed beside meaningful cover or inside building interiors, rather
-than exposed open-ground positions. Dustwater uses the saloon and depot interiors;
+than exposed open-ground positions.
 Verdant Ruins uses covered quarry/ruin positions; Ridgefall separates the sites
 into the west furnace/forge area and east loading/storage area. This reduces
 long sightlines that let one operator camp both objectives simultaneously.
@@ -191,7 +191,7 @@ builder — must let a player stand at full height on **every** tread. Geometry
 that hangs lower than that (a roof slab, a mezzanine, a deck, a catwalk or a
 railing) caps the flight: the player walks into its underside and can never
 climb out. This was reported as "the stairs in buildings are unusable" on
-Afterlight and Dustwater, but the rule is global and lives in one place:
+Afterlight, but the rule is global and lives in one place:
 
 `src/lib/stair-design.ts`
 
@@ -247,7 +247,7 @@ climbing corridor is intruded on:
 a body overhanging the flight is split around it (keeping its `ballisticId`
 suffixes and its far edge), and a body entirely inside the corridor is removed —
 a post inside a staircase is unreachable geometry nobody can stand next to.
-Dustwater's water-tower flight, Compound's service stair and Bunker's mezzanine
+Compound’s service stair and Bunker’s mezzanine
 hatch were all walled in by their own cover before this pass existed.
 
 ### Ladders: climb volumes, and agents that use them
@@ -277,8 +277,8 @@ by the climb, and only when the route actually changes level
 hanging, sliding, landings, mid-air refusal) and climbs the shipyard crane
 end-to-end on real geometry. `tests/bot-traversal-parity.test.ts` requires every
 ladder column to lead somewhere a walking agent can stand, and every
-ladder-served deck to be reachable. Today that is 10 columns — Forest Warfare's
-eight tree ladders, Breakwater's crane and Dustwater's church tower — and the canopy above them
+ladder-served deck to be reachable. Today that is 9 columns — Forest Warfare's
+eight tree ladders and Breakwater’s crane — and the canopy above them
 (180 elevated surfaces) is fully walkable by agents once they are up.
 
 One support rule matters here: a floor that is already level with a bot's feet

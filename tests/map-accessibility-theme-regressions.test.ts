@@ -4,7 +4,7 @@ import {describe,expect,test} from "bun:test";
 import {MAPS,type CoverBox,type MapProp} from "../src/lib/game-protocol";
 import {MAP_BLUEPRINTS,insideRegions} from "../src/lib/map-blueprints";
 import {
-  MAP_VISUAL_THEMES,cityBuildingBoxes,cityChurchTowerBoxes,cityEntranceDirection,mapProps,propColliders,
+  MAP_VISUAL_THEMES,cityBuildingBoxes,cityEntranceDirection,mapProps,propColliders,
 } from "../src/lib/map-visuals";
 import {MAP_SURFACE_PATTERNS} from "../src/lib/map-theme-contract";
 import {botLadderAt,botLadderCrest,botLadderLanding,botMoveBlocked,botPositionEmbedded} from "../src/lib/bot-physics";
@@ -42,37 +42,6 @@ describe("Map accessibility and art-direction regressions",()=>{
           });
         }
       }
-    }
-  });
-
-  test("Dustwater church roof opens into a real tower ladder shaft and top landing",()=>{
-    const map=MAPS.dustwater;
-    const church=(map.props??[]).find(p=>p.kind==="building"&&p.use==="church");
-    expect(church).toBeDefined();
-    const ladder=map.cover.filter(c=>c.ladder&&Math.abs(c.pos[0]-(church!.x+1.0))<.1&&Math.abs(c.pos[2]-church!.z)<.1);
-    const tower=cityChurchTowerBoxes(church!);
-    const hidden=hiddenCityColliderKeys(map.props??[]);
-    expect(tower.length).toBeGreaterThan(ladder.length);
-    expect(tower.every(c=>hidden.has(cityCoverKey(c)))).toBe(true);
-    // Use only the centered, built-in bell tower: a second offset set of
-    // authored walls/platforms created a disconnected pseudo-tower and blocked
-    // movement inside the church.
-    expect(MAP_BLUEPRINTS.maps.dustwater.features.some(f=>f.id.startsWith("church-tower-"))).toBe(false);
-    expect(church!.text).toBe("CHURCH");
-    const expectedTop=(church!.y??0)+(church!.h??6.2)+8.8;
-    expect(ladder.length).toBe(Math.ceil(8.8/.42));
-    const ladderX=church!.x+1.0;
-    const first=botLadderAt(map.cover,ladderX,church!.z,church!.h??6.2);
-    expect(first).not.toBeNull();
-    expect(botLadderCrest(map.cover,first!)).toBeCloseTo(expectedTop,6);
-    const landing=botLadderLanding(map.cover,ladderX,church!.z,church!.h??6.2);
-    expect(landing).not.toBeNull();
-    expect(landing![1]).toBeCloseTo(expectedTop,6);
-    // The ladder stays clear through both ring levels; it is mounted beside the
-    // wall and the side landing tongue does not cross its body column.
-    for(let y=(church!.h??6.2);y<expectedTop+.5;y+=.4){
-      const blockers=map.cover.filter(c=>!c.ladder&&bodyIntersects(c,ladderX,y,church!.z,.35,1.8));
-      expect({y,blockers:blockers.length}).toEqual({y,blockers:0});
     }
   });
 

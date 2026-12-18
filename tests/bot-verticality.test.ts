@@ -51,7 +51,7 @@ describe("high ground exists on every map", () => {
     }
     // The maps with real verticality must show it, and the perches must be
     // high enough that standing on one is worth the climb.
-    for (const id of ["emberhold", "shipyard", "dustwater", "forest_warfare"]) {
+    for (const id of ["emberhold", "shipyard", "forest_warfare"]) {
       const tallest = Math.max(...goals(id).map(g => g.roof[1]));
       expect(`${id} tallest >= 10m: ${tallest >= 10}`).toBe(`${id} tallest >= 10m: true`);
     }

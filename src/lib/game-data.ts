@@ -455,7 +455,7 @@ export function burstAlignedMagSize(capacity: number, burst: number | undefined)
 
 export function computeEffectiveStats(weapon: WeaponDef, atts?: Partial<Record<AttachmentSlot, string | null>> | null): EffectiveStats {
   // Bot/legacy loadouts may omit attachment maps. Normalize to a complete empty
-  // map so stat computation cannot crash match startup (notably Frontier bots).
+  // map so stat computation cannot crash match startup (notably bot loadouts).
   const attachments: Record<AttachmentSlot, string | null> = {
     sight: atts?.sight ?? null, barrel: atts?.barrel ?? null,
     grip: atts?.grip ?? null, magazine: atts?.magazine ?? null,
@@ -760,7 +760,7 @@ export const ACHIEVEMENT_TIER_COLORS: Record<string, string> = achievementColors
 // MATCH SETTINGS — configurable per-match options.
 // ============================================================================
 export interface MatchModeConfig {
-  id: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
+  id: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "bounty";
   label: string;
   description: string;
   icon: string;

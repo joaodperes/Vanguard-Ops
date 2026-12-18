@@ -21,7 +21,7 @@ export function Minimap({ radar, compact, objective, intel, bomb, hardpoint, mod
   const bombX = bomb ? clamp(50 + 50 * bomb.x / Math.max(1,radar.size)) : undefined;
   const bombZ = bomb ? clamp(50 + 50 * bomb.z / Math.max(1,radar.size)) : undefined;
   const heading = 180 - radar.yaw * (180 / Math.PI);
-  const showAllies = ["tdm", "ctf", "hardpoint", "searchdestroy", "frontier", "survival"].includes(mode);
+  const showAllies = ["tdm", "ctf", "hardpoint", "searchdestroy", "survival"].includes(mode);
   const showPoint = !!objective || !!intel || !!hardpoint;
   const showBomb = mode === "searchdestroy" && !!bomb;
   // Same palette the world-space ring uses (TEAM_IDENTITIES): teal Alpha,

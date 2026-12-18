@@ -214,7 +214,7 @@ model MatchRecord {
   durationSec  Int
   weaponId     String   @default("rifle_ar")
   waves        Int      @default(0)   // survival: highest wave reached
-  modeStats    String   @default("{}") // objective-mode summary for Search & Destroy, Hardpoint and Frontier
+  modeStats    String   @default("{}") // objective-mode summary for Search & Destroy and Hardpoint
   playedAt     DateTime @default(now())
   player       Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
 

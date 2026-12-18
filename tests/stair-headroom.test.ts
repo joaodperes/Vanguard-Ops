@@ -92,7 +92,7 @@ describe("stair design limits", () => {
   });
 
   test("the repair pass is deterministic and idempotent", () => {
-    for (const id of ["dustwater", "emberhold", "shipyard", "forest_warfare"]) {
+    for (const id of ["emberhold", "shipyard", "forest_warfare", "whiteout_depot"]) {
       const cover = MAPS[id as keyof typeof MAPS].cover;
       const once = openStairWells(cover);
       expect(openStairWells(cover)).toEqual(once);

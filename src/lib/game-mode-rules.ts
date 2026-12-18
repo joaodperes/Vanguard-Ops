@@ -14,28 +14,6 @@ export const HARDPOINT_RULES = Object.freeze({
   matchSeconds: 600, scoreLimit: 200, zoneCount: 5, rotationSeconds: 60,
   transitionSeconds: 10, captureRadius: 5.5,
 });
-export const FRONTIER_RULES = Object.freeze({
-  reserveAmmoMultiplier: 0.65, reloadTimeMultiplier: 1.12,
-  allowedCategories: ["sniper", "dmr", "pistol", "shotgun"] as const,
-  allowedWeaponIds: ["sniper_scout", "sniper_lr", "dmr_scout", "pistol_magnum", "shotgun_br", "shotgun_combat", "pistol_bastion", "pistol_side", "pistol_ghost", "crossbow_reclaimer"] as const,
-  disabledEquipment: true, disabledExplosives: true,
-});
-export type FrontierLoadoutPresetId = "scout" | "breacher" | "hunter" | "gunslinger" | "marshal" | "outlaw";
-export type FrontierWeaponCategory = typeof FRONTIER_RULES.allowedCategories[number];
-export function frontierWeaponAllowed(category: string): category is FrontierWeaponCategory {
-  return (FRONTIER_RULES.allowedCategories as readonly string[]).includes(category);
-}
-export function frontierWeaponIdAllowed(weaponId: string): boolean {
-  return (FRONTIER_RULES.allowedWeaponIds as readonly string[]).includes(weaponId);
-}
-/** Frontier uses the same movement speed as every other standard mode. */
-export function frontierMovementSpeed(baseSpeed: number, _sprinting: boolean): number {
-  return baseSpeed;
-}
-export function frontierReserveAmmo(baseReserve: number): number {
-  return Math.max(1, Math.floor(baseReserve * FRONTIER_RULES.reserveAmmoMultiplier));
-}
-
 /** Stable, evenly-spaced objective positions prevent bots stacking on one coordinate. */
 export function distributedObjectivePosition(anchor: ModeVec3, actorId: string, radius = 3.2): [number, number, number] {
   let hash = 2166136261;
@@ -82,7 +60,6 @@ export function insideSearchDestroySite(
 export function searchDestroySitesForMap(mapId: string, mapSize: number): SearchDestroySite[] {
   // Site locations are deliberately tucked beside authored cover/buildings,
   // rather than on exposed open-ground points that can be watched together.
-  if (mapId === "dustwater") return [{id:"A",pos:[-12,0,-15],radius:8},{id:"B",pos:[15,0,25],radius:8}];
   if (mapId === "compound") return [{id:"A",pos:[-78,0,50],radius:8},{id:"B",pos:[108,0,50],radius:8}];
   if (mapId === "skybridge") return [{id:"A",pos:[-110,0,15],radius:8},{id:"B",pos:[100,0,30],radius:8}];
   if (mapId === "bunker") return [{id:"A",pos:[-12,0,-24],radius:7},{id:"B",pos:[10,0,24],radius:7}];

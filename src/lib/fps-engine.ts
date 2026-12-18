@@ -3,11 +3,7 @@ import { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
 import { canRequestRespawn, resolveRespawnPromptState, resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { accumulateDamageContribution, isAssistContributionEligible } from "./combat-assists";
-import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
 import { resolveBotPursuitSpeed } from "./bot-movement-rules";
-import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
-import { frontierLoadoutForPreset } from "./frontier-loadouts";
-import { FRONTIER_LOADOUTS } from "./frontier-loadouts";
 import {squadIntent} from "./squad-coordination";
 import { operationById, createOperationState, tickOperation, operationEncounter, operationConfigValid, operationTarget, operationSite, operationAwarenessMultiplier, operationFeedbackEvents, syncOperationCartCollider, type OperationState } from "./operations";
 import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, survivalObjectiveSite, survivalObjectiveText, SURVIVAL_ROLE_INFO, type SurvivalRole, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
@@ -145,7 +141,7 @@ import { dragonBreathIgnition,dragonBreathVisualUntil } from "./incendiary-statu
 import { corrosionImpactDamage, corrosionTickDamage, corrosionImpactDistance, CORROSION_DURATION_MS, CORROSION_TICK_MS } from "./corrosion-damage";
 import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineInReach, stormEnemy, stormTargetPoint, nextStormChainTarget, STORM_MINE_TRIGGER_RADIUS, STORM_MINE_ARM_MS, STORM_MINE_LIFETIME_MS, STORM_MAX_MINES_PER_OWNER, STORM_MINE_TARGET_COOLDOWN_MS, STORM_MAX_DIRECT_HITS_PER_TARGET, STORM_DIRECT_DAMAGE, STORM_MINE_DAMAGE, STORM_CHAIN_JUMPS, STORM_MINE_JUMPS, STORM_CHAIN_DECAY, STORM_MINE_CHAIN_RADIUS, type StormVictim } from "./stormweaver";
 import { advanceKillChain, type KillChainState } from "./kill-chain";
-import { frontierWeaponIdAllowed, frontierReserveAmmo, searchDestroySitesForMap, insideSearchDestroySite, SEARCH_DESTROY_RULES, hardpointZonesForMap } from "./game-mode-rules";
+import { searchDestroySitesForMap, insideSearchDestroySite, SEARCH_DESTROY_RULES, hardpointZonesForMap } from "./game-mode-rules";
 import { isFlagDefenseKill, largestScoreDeficit } from "./match-bonus-tracking";
 import { advanceIncrementalReload } from "./incremental-reload";
 import { botReloadDurationMs, incrementalReloadStepMs, shouldBotSmartReload, weaponReloadDurationMs } from "./weapon-reload-rules";
@@ -157,7 +153,7 @@ import { chooseSurvivalUpgrade, generateSurvivalUpgradeChoices, survivalUpgradeD
 import { botCombatDecision, botPatrolSprint, botShotSpread } from "./bot-combat-posture";
 import { scoreBotTarget } from "./bot-target-selection";
 import { botRememberSighting, botInvestigation, botCanHearNoise, botRememberNoise, botRememberHit, botAlertInvestigation, type BotNoise, type BotAlert, type BotSighting } from "./bot-awareness";
-import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, FRONTIER_BOT_PRESET_BY_ARCHETYPE, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
+import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
 import { MOVEMENT, SPRINT_STAMINA, BAYONET_CHARGE_TURN_LIMIT, BAYONET_CHARGE_COOLDOWN_MS, clampBayonetChargeYaw, shouldTouchAutoSprint, responsiveHorizontalVelocity, canUseBufferedJump, runJumpTakeoffVelocity, sprintRecoverySpreadMultiplier, sprintRecoveryAdsRate } from "@/lib/movement-rules";
 import { FOREST_OBJECTS, FOREST_PERIMETER, FOREST_BASE_COVER, FOREST_TREE_PARAPETS,
   FOREST_CANOPY_OBSTACLES, FOREST_CANOPY_SUPPORTS, FOREST_CANOPY_TREE_COVER,
@@ -387,7 +383,6 @@ export interface HudState {
   searchDestroyCarrierName?: string;
   searchDestroyBombDistance?: number;
   isBombCarrier?: boolean;
-  frontierAmmoRemaining?: number;
   orbitalCharge?: number;
   orbitalKillsRequired?:number;
   orbitalReaper?: boolean;
@@ -461,12 +456,10 @@ export interface HudState {
   // blocked until stamina regens above a small threshold.
   stamina: number;
   staminaCooldownMs: number;
-  weaponPickupPrompt?: string;
   // Equipped weapon slot. Drives the HUD's weapon-slot indicator (1/2/3).
   weaponSlot: WeaponSlot;
   // Per-slot weapon names (so the HUD can show all three slots' weapons).
   primaryName: string;
-  emptyPrimary?: boolean;
   secondaryName: string;
   meleeName: string;
   wonderName?: string;
@@ -586,7 +579,6 @@ export interface MatchEndResult {
   modeStats?: {
     searchDestroy?: { redRounds: number; blueRounds: number; roundsPlayed: number; playerRoundsWon?:number; plants?:number; defuses?:number };
     hardpoint?: { redObjectiveSeconds: number; blueObjectiveSeconds: number; contestedSeconds: number; redScore: number; blueScore: number; playerObjectiveSeconds?:number };
-    frontier?: { ammoRemaining: number };
   };
   confirmations?: number;
   denials?: number;
@@ -644,7 +636,6 @@ interface BotAI {
   archetype: BotArchetype;
   secondaryWeaponId?:string;
   primaryWeaponId?:string;
-  frontierPresetId?: import("./game-mode-rules").FrontierLoadoutPresetId;
   secondaryAmmoInMag?:number;
   nextWeaponSwitchAt?:number;
   wonderEquippedUntil?:number;
@@ -1064,19 +1055,7 @@ export class FPSEngine {
   }
   private refillCurrentAkimboAmmo(){
     const capacity=akimboHandCapacity(this.eff.magSize);
-    if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
-      // Frontier ammo is a total-round pool. Reload transfers reserve into the
-      // cylinders; it must never manufacture rounds or refill already-full hands.
-      let reserve=Math.max(0,this.frontierAmmoRemaining-this.akimboAmmo.left-this.akimboAmmo.right);
-      for(const hand of ["left","right"] as const){
-        const missing=Math.max(0,capacity-this.akimboAmmo[hand]);
-        const loaded=Math.min(missing,reserve);
-        this.akimboAmmo[hand]+=loaded;reserve-=loaded;
-      }
-      this.ammoInMag=this.akimboAmmo.left+this.akimboAmmo.right;
-    }else{
-      this.akimboAmmo.left=capacity;this.akimboAmmo.right=capacity;
-    }
+    this.akimboAmmo.left=capacity;this.akimboAmmo.right=capacity;
     this.akimboPending.left=this.akimboPending.right=-Infinity;
   }
   private isAkimboActive():boolean{
@@ -1127,7 +1106,6 @@ export class FPSEngine {
   private heatStates = new Map<string, HeatState>();
   private boltCharges = 0;
   private boltPickups = new Map<string, { mesh: THREE.Object3D; ownerId: string; pos: Vec3; expiresAt: number; retryAt: number }>();
-  private droppedWeaponMeshes = new Map<string,THREE.Object3D>();
   private localBoltSequence = 0;
   private boltFlights = new Map<string, { start: THREE.Vector3; end: THREE.Vector3; born: number; duration: number }>();
   private poisonByVictim = new Map<string, { expiresAt: number; tickAt: number; weaponId: string; damagePerTick?: number; ownerId?:string }>();
@@ -1316,7 +1294,6 @@ export class FPSEngine {
   private searchDestroyDefuses=0;
   private searchDestroyRoundNotice?: {text:string;at:number};
   private searchDestroyRoundFinaleStartedAt = 0;
-  private frontierAmmoRemaining?:number;
   private modeInteractHeld=false;
   private modeInteractSentAt=0;
   private ctfFlagMeshes: Record<FlagTeam, THREE.Group> | null = null;
@@ -1728,24 +1705,15 @@ export class FPSEngine {
     // Primary comes from loadout.weaponId. Secondary/melee fall back to defaults.
     const requestedPrimary = opts.loadout.weaponId;
     const requestedSecondary = opts.loadout.secondaryWeaponId ?? "pistol_side";
-    // Match the server's Frontier-safe fallback in offline and online play.
-    // The mode has no unrestricted default loadout: use a legal rifle and
-    // revolver when the saved account loadout contains disallowed weapons.
-    const primaryAllowed = frontierWeaponIdAllowed(requestedPrimary) &&
-      !weaponById(requestedPrimary).disabled && !weaponById(requestedPrimary).wonder;
-    const secondaryAllowed = frontierWeaponIdAllowed(requestedSecondary) &&
-      !weaponById(requestedSecondary).disabled && !weaponById(requestedSecondary).wonder;
-    this.primaryWeaponId = opts.mode === "frontier" && !primaryAllowed
-      ? "sniper_scout" : weaponById(requestedPrimary).disabled ? "rifle_ar" : requestedPrimary;
-    this.secondaryWeaponId = opts.mode === "frontier" && !secondaryAllowed
-      ? "pistol_magnum" : weaponById(requestedSecondary).disabled
-        ? "pistol_side" : requestedSecondary;
+    this.primaryWeaponId = weaponById(requestedPrimary).disabled ? "rifle_ar" : requestedPrimary;
+    this.secondaryWeaponId = weaponById(requestedSecondary).disabled
+      ? "pistol_side" : requestedSecondary;
     this.meleeWeaponId = opts.loadout.meleeWeaponId ?? "knife_tactical";
     this.wonderModuleId=opts.loadout.wonderModuleId??"";
     this.wonderSkinId=opts.loadout.wonderSkinId??"";
     this.wonderKillEffectId=opts.loadout.wonderKillEffectId??"";
     this.wonderWeaponId = opts.mode !== "gungame" && opts.loadout.perkId === "wonder_weapon" && !!WEAPONS.find(w=>w.id===opts.loadout.wonderWeaponId && w.wonder&&!w.disabled) ? opts.loadout.wonderWeaponId! : "";
-    this.currentSlot = opts.mode==="frontier"&&opts.loadout.emptyPrimary?"secondary":"primary";
+    this.currentSlot = "primary";
     // Gun Game: the local player starts on the FIRST progression weapon,
     // regardless of their equipped loadout. The list is resolved BEFORE the
     // active weapon is built, so the first tier is built from its own kit — the
@@ -1790,14 +1758,14 @@ export class FPSEngine {
     // Active slot = primary by default; Gun Game's tier is a primary too.
     const activeId = opts.mode === "gungame"
       ? this.gungameWeapons[0]
-      : opts.mode==="frontier"&&opts.loadout.emptyPrimary ? this.secondaryWeaponId : this.primaryWeaponId;
+      : this.primaryWeaponId;
     this.equipped = equippedWeapon({
       id: activeId,
       // Gun Game uses the shared per-match kit, exactly like getCurrentAttachments.
       attachments: opts.mode === "gungame"
         ? (this.gungameAttachments[activeId] ?? NO_ATTACHMENTS)
-        : this.currentSlot === "secondary" ? secAtts : attachmentMap(opts.loadout.attachments),
-      slot: this.currentSlot === "secondary" ? "secondary" : "primary",
+        : attachmentMap(opts.loadout.attachments),
+      slot: "primary",
       // A magazine starts full; throwing knives are spent from a pouch.
       ammoInMag: isThrowingKnife(activeId) ? this.throwingKnifeState.charges : undefined,
     });
@@ -2129,7 +2097,7 @@ export class FPSEngine {
     const cityBatch=this.map.biome==="city"||this.map.biome==="city_day";
     // Keep every physics collider, but never ALSO draw a proxy for a box that a
     // detailed model already fills (city furniture, columns, shops, Breakwater
-    // containers, Dustwater interiors, tree trunks, rocks). Coplanar proxy and
+    // containers, city interiors, tree trunks, rocks). Coplanar proxy and
     // model faces are what made the freight containers flicker all match.
     const hiddenBoxes = hiddenCityColliderKeys(
       this.map.props ?? [],
@@ -2678,7 +2646,6 @@ export class FPSEngine {
     if(!elimination.eliminated)return;
     victim.alive=elimination.alive;victim.deaths=elimination.deaths;
 
-    this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     attacker.kills++;
     this.recordOrbitalKill(victim.pos,attacker.pos);
@@ -2761,7 +2728,6 @@ export class FPSEngine {
       recent&&isAssistContributionEligible(recent,performance.now()))this.assists++;
     this.offlineAssistDamage.delete(victim.id);
     victim.alive=false;victim.deaths+=1;
-    this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     if(attacker.team!==victim.team)this.recordOrbitalKill(victim.pos,attacker.pos);
     this.releaseOrbitalBotWeapon(victim);
@@ -4093,7 +4059,6 @@ export class FPSEngine {
   private eliminateBotByEnvironment(bot: Combatant, weapon: string, now: number): void {
     bot.alive = false; bot.health = 0; bot.deaths++;
 
-    this.dropOfflineFrontierLoadout(bot);
     if (this.opts.mode === "ctf") this.dropOfflineCtfCarrier(bot.id, [...bot.pos]);
     bot.deathAnimAt = now; bot.deathAnimDur = 900;
     const entry: KillFeedEntry = { killer: "Environment", victim: bot.name, weapon,
@@ -5986,7 +5951,6 @@ export class FPSEngine {
       if (code === "KeyR" && !this.mechActive) this.startReload();
       if (code === "KeyE" && !e.repeat && (this.pointerLocked||this.touchMode)) {
         if(this.opts.mode==="searchdestroy"){e.preventDefault();this.modeInteractHeld=true;}
-        else if(this.opts.mode==="frontier"){e.preventDefault();this.tryPickupNearbyWeapon();}
         else this.enterNearbyMech();
       }
       if(code==="KeyB"&&!e.repeat&&this.opts.mode==="searchdestroy"&&
@@ -6074,7 +6038,6 @@ export class FPSEngine {
   /** Touch interaction mirrors keyboard/controller mode actions. */
   setTouchInteract(held:boolean){
     if(this.opts.mode==="searchdestroy"){this.setModeInteractHeld(held);return;}
-    if(this.opts.mode==="frontier"){if(held)this.tryPickupNearbyWeapon();return;}
     if(held)this.touchInteract();
   }
 
@@ -6116,13 +6079,6 @@ export class FPSEngine {
     } else this.pendingLoadout = next;
   }
 
-  queueFrontierLoadout(presetId: import("./game-mode-rules").FrontierLoadoutPresetId, next: LoadoutWire) {
-    if (this.opts.mode !== "frontier" || this.disposed) return;
-    if (this.opts.online) {
-      if (this.socket?.connected) this.socket.emit("message", { t: "queueFrontierLoadout", presetId });
-    } else this.pendingLoadout = next;
-  }
-
   /** Apply queued kit only at spawn, never refill/change mid-life. */
   private equipQueuedLoadout() {
     const next = this.pendingLoadout;
@@ -6146,7 +6102,7 @@ export class FPSEngine {
     this.secondarySight = sightDefForType(this.secondaryEff.sightType);
     this.meleeSight = sightDefForType(this.meleeEff.sightType);
     this.wonderSight = sightDefForType(this.wonderEff.sightType);
-    this.currentSlot = next.emptyPrimary ? "secondary" : "primary"; this.lastSlot = this.currentSlot==="secondary"?"primary":"secondary";
+    this.currentSlot = "primary"; this.lastSlot = "secondary";
     // Gun Game: a queued or picked-up kit refreshes the slot caches above, but it
     // must not replace the progression weapon the player is actually on. Before
     // this guard a loadout packet at spawn handed the player their own rifle
@@ -6158,13 +6114,11 @@ export class FPSEngine {
         ammoInMag: isThrowingKnife(tierId) ? this.throwingKnifeState.charges : undefined,
       }));
     } else {
-      const activeSlot = next.emptyPrimary ? "secondary" : "primary";
       this.equipWeapon(equippedWeapon({
-        id: activeSlot === "secondary" ? this.secondaryWeaponId : this.primaryWeaponId,
-        attachments: activeSlot === "secondary"
-          ? attachmentMap(next.secondaryAttachments) : attachmentMap(next.attachments),
-        slot: activeSlot,
-        ammoInMag: activeSlot === "secondary" ? this.secondaryEff.magSize : this.primaryEff.magSize,
+        id: this.primaryWeaponId,
+        attachments: attachmentMap(next.attachments),
+        slot: "primary",
+        ammoInMag: this.primaryEff.magSize,
       }));
     }
     // Every loadout change starts its selected Wonder completely drained.
@@ -6181,7 +6135,7 @@ export class FPSEngine {
     this.throwingKnifeState=fullThrowingKnives();
     this.meleeAmmoInMag = isThrowingKnife(this.meleeWeaponId)?this.throwingKnifeState.charges:this.meleeEff.magSize;
     this.wonderAmmoInMag = this.wonderEff.magSize;
-    this.ammoInMag = next.emptyPrimary ? this.secondaryAmmoInMag : this.primaryAmmoInMag;
+    this.ammoInMag = this.primaryAmmoInMag;
     this.aiming = false; this.adsProgress = 0; this.manualAiming = false;
     this.reloading = false; this.equipmentAction = null;
     // A swap carries the remaining stock over (equipment.ts owns the rule); the
@@ -6312,7 +6266,7 @@ export class FPSEngine {
     this.yaw-=look[0]*sensitivity;this.pitch-=look[1]*sensitivity*(this.invertY?-1:1);this.pitch=Math.max(-Math.PI/2+.05,Math.min(Math.PI/2-.05,this.pitch));
     if(edge(0))this.touchJump();if(edge(2))this.touchReload();if(edge(3))this.swapWeapon(quickSwapTarget(this.currentSlot,this.lastSlot));
     if(this.opts.mode==="searchdestroy")this.setModeInteractHeld(!!buttons[1]);
-    else if(edge(1)){if(this.opts.mode==="frontier")this.tryPickupNearbyWeapon();else this.touchInteract();}
+    else if(edge(1))this.touchInteract();
     if(edge(11))this.touchQuickMelee();if(edge(5))this.touchUseEquipment();if(edge(15))this.touchSpecialAction();
     if(edge(4))this.touchSwap("wonder");if(edge(12))this.touchSwap("primary");if(edge(13))this.touchSwap("secondary");if(edge(14))this.touchSwap("melee");
   }
@@ -6523,7 +6477,7 @@ export class FPSEngine {
     const now = performance.now();
     if (this.disposed || this.inputSuspended || !this.alive || this.survivalDowned ||
         this.matchEnded || this.lobbyActive || this.preMatchCountdown > 0 ||
-        this.opts.mode === "gungame" || this.opts.mode === "frontier" || this.equipmentAction ||
+        this.opts.mode === "gungame" || this.equipmentAction ||
         this.reloading ||
         (!this.pointerLocked && !(this.touchMode||this.controllerActive) && !this.controllerActive) || this.equipmentCharges <= 0 ||
         (this.opts.online && !this.socket?.connected)) return;
@@ -7290,7 +7244,6 @@ export class FPSEngine {
     if (this.equipmentAction || this.survivalDowned) return;
     if (this.opts.mode === "gungame") return;  // gungame auto-advances; no manual swap
 
-    if (this.opts.mode === "frontier" && this.opts.loadout.emptyPrimary && slot === "primary") return;
     if (this.currentSlot === slot) return;
     if (slot === "wonder" && !this.wonderWeaponId) return;
     if (!this.alive) return;
@@ -7933,25 +7886,15 @@ export class FPSEngine {
       const sp = this.pickSpawn(team);
       const teamSlot = team === "ffa" ? i : Math.floor(i/2);
       const archetype = botArchetypeForSlot(teamSlot);
-      const perk=this.opts.mode==="frontier"?undefined:botPerkForMode(this.opts.mode,1,Math.random,archetype);
-      const baseWid = isGungame ? this.gungameWeapons[0] : botArchetypeWeapon(archetype,Math.floor(Math.random()*botArchetypeWeapons(archetype).length));
-      const baseAttachments=botAttachmentsForMode(this.opts.mode,archetype,baseWid);
-      const frontierKit=this.opts.mode==="frontier"?frontierLoadoutForPreset({
-        weaponId:baseWid,weaponSkinId:"default",playerSkinId:botOperativeSkinId(i,skinRotation),
-        attachments:baseAttachments,
-      },FRONTIER_BOT_PRESET_BY_ARCHETYPE[archetype]):undefined;
-      const wid=frontierKit?(frontierKit.emptyPrimary?(frontierKit.secondaryWeaponId??"pistol_side"):frontierKit.weaponId):baseWid;
+      const perk=botPerkForMode(this.opts.mode,1,Math.random,archetype);
+      const wid = isGungame ? this.gungameWeapons[0] : botArchetypeWeapon(archetype,Math.floor(Math.random()*botArchetypeWeapons(archetype).length));
+      const baseAttachments=botAttachmentsForMode(this.opts.mode,archetype,wid);
       const ai=this.makeBotAI(sp,undefined,archetype);
       ai.moveSpeed*=botMovementPerkMultiplier(perk);
-      ai.primaryWeaponId=frontierKit?.weaponId??wid;
-      ai.primaryAttachments=frontierKit?.attachments??baseAttachments;
-      ai.attachments=frontierKit?.emptyPrimary?(frontierKit.secondaryAttachments??emptyBotAttachments()):ai.primaryAttachments;
-      if(frontierKit){
-        ai.secondaryWeaponId=frontierKit.secondaryWeaponId;
-        ai.secondaryAttachments=frontierKit.secondaryAttachments??emptyBotAttachments();
-        ai.secondaryAmmoInMag=frontierKit.emptyPrimary?0:botMagazineCapacity(frontierKit.secondaryWeaponId??"pistol_side",frontierKit.secondaryAttachments);
-        ai.frontierPresetId=frontierKit.frontierPresetId;
-      }else if(perk==="well_prepared"){
+      ai.primaryWeaponId=wid;
+      ai.primaryAttachments=baseAttachments;
+      ai.attachments=ai.primaryAttachments;
+      if(perk==="well_prepared"){
         ai.secondaryWeaponId=botSecondaryPrimary(wid,Math.random,archetype);
         ai.secondaryAttachments=botAttachmentsForMode(this.opts.mode,archetype,ai.secondaryWeaponId);
         ai.secondaryAmmoInMag=botMagazineCapacity(ai.secondaryWeaponId,ai.secondaryAttachments);
@@ -8890,11 +8833,6 @@ export class FPSEngine {
         this.onlineBurning.set(msg.victimId,Date.now()+Math.max(0,msg.durationMs));
         break;
       case "snapshot": {
-        if(msg.droppedWeapons){
-          const live=new Set(msg.droppedWeapons.map(d=>d.id));
-          for(const drop of msg.droppedWeapons)this.addDroppedWeapon(drop.id,drop.weaponId,drop.pos,drop.loadout,drop.expiresAt);
-          for(const id of this.droppedWeaponMeshes.keys())if(!live.has(id))this.removeDroppedWeapon(id);
-        }
         if(msg.deployedCovers)this.reconcileDeployCovers(msg.deployedCovers);
         for(const volley of msg.clusterVolleys??[])this.addClusterVolley({...volley,launchedAt:msg.serverNow?gravityClientTime(volley.launchedAt,msg.serverNow,Date.now()):volley.launchedAt},false);
         // Authoritative poison status is sent to everyone, not just the
@@ -9067,7 +9005,6 @@ export class FPSEngine {
             this.sound.play("countdown_tick",{volume:Math.min(1,.78+(10-seconds)*.022)});
           }
         }else this.lastSearchDestroyBombTickSecond=-1;
-        if(msg.frontierAmmoRemaining)this.frontierAmmoRemaining=msg.frontierAmmoRemaining[this.selfId];
         this.trackScoreDeficit();
         if(this.opts.mode==="bounty")this.bountyPoints=msg.scores?.[this.selfId]??this.bountyPoints;
         if(this.opts.mode==="ctf")this.ctfCaptures=msg.scores[this.selfId]??this.ctfCaptures;
@@ -9527,50 +9464,6 @@ export class FPSEngine {
         break;
       case "scavengerDrop":
         if (this.activePerkId === "scavenger") this.spawnScavengerPickup(msg.id, msg.pos, msg.expiresAt);
-        break;
-      case "weaponPickup":
-        this.removeDroppedWeapon(msg.id);
-        if(msg.playerId===this.selfId){
-          if(msg.loadout){
-            this.pendingLoadout=msg.loadout;
-            this.equipQueuedLoadout();
-            this.frontierAmmoRemaining=msg.ammoRemaining;
-            this.sound.play("swap",{volume:.65});
-            break;
-          }
-          const receivedAttachments=msg.attachments??{};
-          const attachments={sight:receivedAttachments.sight??null,barrel:receivedAttachments.barrel??null,
-            grip:receivedAttachments.grip??null,magazine:receivedAttachments.magazine??null};
-          const weapon=weaponById(msg.weaponId);
-          const effective=computeEffectiveStats(weapon,attachments);
-          if(msg.slot==="primary"){
-            this.primaryWeaponId=msg.weaponId;this.opts.loadout.weaponId=msg.weaponId;
-            this.opts.loadout.weaponSkinId=msg.skinId;this.opts.loadout.attachments=attachments;
-            this.primaryEff=effective;this.primarySight=sightDefForType(effective.sightType);
-            this.primaryAmmoInMag=Math.min(effective.magSize,msg.ammoRemaining);
-          }else{
-            this.secondaryWeaponId=msg.weaponId;this.opts.loadout.secondaryWeaponId=msg.weaponId;
-            this.opts.loadout.secondaryWeaponSkinId=msg.skinId;this.opts.loadout.secondaryAttachments=attachments;
-            this.secondaryEff=effective;this.secondarySight=sightDefForType(effective.sightType);
-            this.secondaryAmmoInMag=Math.min(effective.magSize,msg.ammoRemaining);
-          }
-          if(this.currentSlot===msg.slot){
-            this.equipWeapon(equippedWeapon({
-              id: msg.weaponId, attachments, slot: msg.slot === "secondary" ? "secondary" : "primary",
-              ammoInMag: Math.min(effective.magSize, msg.ammoRemaining),
-            }));
-            this.startWeaponSwapVisual(0);
-          }
-          if(usesBoltCharges(msg.weaponId)){
-            // A picked-up crossbow is a fresh chamber, even when it replaces
-            // another crossbow: discard stale cocking state.
-            this.boltCharges=0;
-            if(this.currentSlot===msg.slot){this.reloading=false;this.reloadEndsAt=0;this.reloadStartedAt=0;}
-          }
-          // Frontier reserve is a player-level pool, including pickups for the inactive slot.
-          this.frontierAmmoRemaining=msg.ammoRemaining;
-          this.sound.play("swap",{volume:.65});
-        }
         break;
       case "scavengerRemove":
         this.removeScavengerPickup(msg.id);
@@ -10534,89 +10427,6 @@ export class FPSEngine {
     this.sound.play("reload", { volume: 0.28 });
   }
 
-  private dropOfflineFrontierLoadout(victim:Combatant):void {
-    if(this.opts.mode!=="frontier"||this.opts.online||!victim.isBot||!victim.ai)return;
-    const ai=victim.ai;
-    const primaryId=ai.primaryWeaponId??victim.weaponId;
-    const secondaryId=ai.secondaryWeaponId??(primaryId==="pistol_side"?"pistol_bastion":"pistol_side");
-    const toWire=(a?:BotAttachmentMap)=>({sight:a?.sight??null,barrel:a?.barrel??null,grip:a?.grip??null,magazine:a?.magazine??null});
-    const loadout:LoadoutWire=cloneFrontierLoadout({
-      frontierPresetId:ai.frontierPresetId,emptyPrimary:ai.frontierPresetId==="gunslinger",
-      weaponId:primaryId,secondaryWeaponId:secondaryId,meleeWeaponId:"knife_tactical",
-      weaponSkinId:victim.weaponSkinId||"default",secondaryWeaponSkinId:"default",meleeWeaponSkinId:"default",
-      playerSkinId:victim.playerSkinId||"default",attachments:toWire(ai.primaryAttachments??ai.attachments),
-      secondaryAttachments:toWire(ai.secondaryAttachments??emptyBotAttachments()),
-      nameplateId:victim.nameplateId??"standard",primaryCharmId:victim.charmId??"none",
-      secondaryCharmId:"none",meleeCharmId:"none",
-    });
-    const dropped=frontierDropWeapon(loadout,victim.weaponId);
-    this.addDroppedWeapon("offline_loadout_"+victim.id+"_"+Date.now(),dropped.weaponId,[...victim.pos] as Vec3,loadout,Date.now()+45000);
-  }
-
-  private dropOfflineFrontierPlayerLoadout():void {
-    if(this.opts.mode!=="frontier"||this.opts.online)return;
-    const copy=cloneFrontierLoadout(this.opts.loadout);
-    const dropped=frontierDropWeapon(copy,this.weaponId);
-    this.addDroppedWeapon("offline_loadout_"+this.selfId+"_"+Date.now(),dropped.weaponId,[this.pos.x,this.pos.y,this.pos.z],copy,Date.now()+45000);
-  }
-
-  private tryPickupNearbyWeapon():boolean {
-    if(this.opts.mode!=="frontier"||!this.alive)return false;
-    if(this.opts.online&&!this.socket?.connected)return false;
-    let closest:string|undefined,best=2.25;
-    for(const [id,mesh] of this.droppedWeaponMeshes){
-      if((mesh.userData.expiresAt??Infinity)<=Date.now()){this.removeDroppedWeapon(id);continue;}
-      const distance=Math.hypot(this.pos.x-mesh.position.x,this.pos.z-mesh.position.z);
-      if(distance<best){best=distance;closest=id;}
-    }
-    if(!closest)return false;
-    if(this.opts.online){
-      this.socket!.emit("message",{t:"pickupWeapon",dropId:closest} as C2S);
-      return true;
-    }
-    const drop=this.droppedWeaponMeshes.get(closest);
-    const droppedLoadout=drop?.userData.loadout as LoadoutWire|undefined;
-    if(!droppedLoadout)return false;
-    const loadout=cloneFrontierLoadout(droppedLoadout);
-    this.pendingLoadout=loadout;
-    this.equipQueuedLoadout();
-    const primaryMag=loadout.emptyPrimary?0:this.primaryEff.magSize;
-    this.frontierAmmoRemaining=primaryMag+this.secondaryEff.magSize+
-      frontierReserveAmmo(Math.max(primaryMag,this.secondaryEff.magSize)*3);
-    this.removeDroppedWeapon(closest);
-    this.sound.play("swap",{volume:.65});
-    return true;
-  }
-
-  private addDroppedWeapon(id:string,weaponId:string,position:Vec3,loadout?:LoadoutWire,expiresAt?:number){
-    if(this.droppedWeaponMeshes.has(id))return;
-    const group=new THREE.Group();
-    const body=new THREE.Mesh(new THREE.BoxGeometry(.82,.12,.16),
-      new THREE.MeshStandardMaterial({color:0x64748b,metalness:.72,roughness:.3,emissive:0x172554,emissiveIntensity:.28}));
-    body.position.y=.18;group.add(body);
-    const stock=new THREE.Mesh(new THREE.BoxGeometry(.25,.1,.13),
-      new THREE.MeshStandardMaterial({color:0x334155,roughness:.75}));
-    stock.position.set(-.48,.16,0);group.add(stock);
-    const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,.42,7),
-      new THREE.MeshStandardMaterial({color:0x94a3b8,metalness:.8,roughness:.25}));
-    barrel.rotation.z=Math.PI/2;barrel.position.set(.55,.19,0);group.add(barrel);
-    const glow=new THREE.Mesh(new THREE.TorusGeometry(.22,.018,5,20),
-      new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:.75}));
-    glow.rotation.x=Math.PI/2;glow.position.y=.08;group.add(glow);
-    group.position.set(position[0],Math.max(.12,position[1]),position[2]);
-    group.userData.weaponId=weaponId;
-    if(loadout)group.userData.loadout=loadout;
-    if(expiresAt)group.userData.expiresAt=expiresAt;
-    group.rotation.y=weaponId.length*.17;
-    this.scene.add(group);this.droppedWeaponMeshes.set(id,group);
-  }
-
-  private removeDroppedWeapon(id:string){
-    const mesh=this.droppedWeaponMeshes.get(id);if(!mesh)return;
-    this.scene.remove(mesh);
-    mesh.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>m.dispose());}});
-    this.droppedWeaponMeshes.delete(id);
-  }
 
   private spawnBoltPickup(id: string, ownerId: string, position: Vec3, expiresAt: number) {
     if (this.boltPickups.has(id)) return;
@@ -11652,9 +11462,6 @@ export class FPSEngine {
     if (usesWonderCharges(w)) this.ammoInMag = this.wonderStates.get(w.id)!.charges;
     else if (special?.kind !== "heat") {
       this.ammoInMag--;
-      if (this.opts.mode === "frontier" && this.frontierAmmoRemaining !== undefined) {
-        this.frontierAmmoRemaining = Math.max(0, this.frontierAmmoRemaining - 1);
-      }
     }
     // Round 19o: Keep per-slot ammo in sync so swapping preserves the correct count.
     this.saveAmmoToSlot(this.currentSlot);
@@ -12297,7 +12104,6 @@ export class FPSEngine {
       if(sourceWeaponId===this.wonderWeaponId && this.wonderKillEffectId)this.showWonderBurst(victim.pos,this.wonderKillEffectId);
       this.offlineAssistDamage.delete(victim.id);
       victim.alive = false;
-      this.dropOfflineFrontierLoadout(victim);
       // Do not resurrect the burn overlay on a respawn or leave it on a
       // falling corpse after Dragon's Breath finishes the target.
       this.localBurning.delete(victim.id);
@@ -12806,7 +12612,7 @@ export class FPSEngine {
     const isFfaStyle = isFreeForAllMode(this.opts.mode);
     if(this.operation)this.operation={...this.operation,status:winnerTeam==="blue" ? "won" : "failed"};
     const won = this.operation ? winnerTeam==="blue" : isSurvival ? (this.survivalTier==="default" && winnerTeam === "blue")
-      : (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" || this.opts.mode === "searchdestroy" || this.opts.mode === "hardpoint" || this.opts.mode === "frontier") ? winnerTeam === this.opts.team
+      : (this.opts.mode === "tdm" || this.opts.mode === "killconfirmed" || this.opts.mode === "ctf" || this.opts.mode === "searchdestroy" || this.opts.mode === "hardpoint") ? winnerTeam === this.opts.team
       : isFfaStyle ? (winnerTeam === "ffa" ? (standings[0]?.id === this.selfId) : (standings[0]?.id === this.selfId))
       : true;
     // End-of-match SFX: victory fanfare or defeat tone.
@@ -12828,7 +12634,6 @@ export class FPSEngine {
           plants:modeStats.searchDestroy.plants??this.searchDestroyPlants,
           defuses:modeStats.searchDestroy.defuses??this.searchDestroyDefuses}}:{}),
         ...(modeStats?.hardpoint?{hardpoint:{...modeStats.hardpoint,playerObjectiveSeconds:modeStats.hardpoint.playerObjectiveSeconds??0}}:{}),
-        ...(this.opts.mode==="frontier"?{frontier:{ammoRemaining:this.frontierAmmoRemaining??0}}:{}),
       },
       confirmations: this.confirmations, denials: this.denials,
       ...(this.operation ? {operation:{...this.operation}} : {}),
@@ -13404,8 +13209,6 @@ export class FPSEngine {
         this.getCurrentAttachments().magazine==="mag_bolt_heavy") return; // scavenged heavy arrows only
     if (this.reloading || this.ammoInMag >= this.eff.magSize || !this.alive ||
         !canStartWeaponReload(weaponById(this.weaponId).stats, this.ammoInMag)) return;
-    if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined&&
-      this.frontierAmmoRemaining<=this.ammoInMag)return;
     if (this.sprinting && this.activePerkId !== "field_loader") return;
     // Melee weapons don't reload.
     if (weaponById(this.weaponId).category === "melee") return;
@@ -13428,21 +13231,14 @@ export class FPSEngine {
       duration = crossbowReloadCycleMs(this.eff.reloadTime, special.quickReloadSeconds, reclaimed) / 1000;
     }
     this.reloadStartedAt = performance.now();
-    // Frontier reloads are deliberately longer, but topping up only one
-    // akimbo cylinder is quicker than servicing both.
-    const frontierAkimboReloadCount: 1 | 2 | undefined = this.opts.mode==="frontier"&&this.isAkimboActive()
-      ? [this.akimboAmmo.left,this.akimboAmmo.right].filter(n=>n<akimboHandCapacity(this.eff.magSize)).length as 1 | 2
-      : undefined;
     this.reloadDurationMs = weaponReloadDurationMs(duration, {
-      frontier: this.opts.mode === "frontier",
       perkMultiplier: reloadDurationMultiplier(this.activePerkId),
       survivalMultiplier: this.opts.mode === "survival"
         ? survivalReloadMultiplier(this.survivalUpgradeRanks,performance.now()-this.survivalLastKillAt) : 1,
-      akimboSingleHand: frontierAkimboReloadCount === 1,
     });
     this.reloadEndsAt = this.reloadStartedAt + this.reloadDurationMs;
     this.sound.play(this.weaponId==="pistol_bastion" ? "revolver_reload" : "reload", { volume: 0.55 });
-    this.socket?.emit("message", { t: "reload", ...(frontierAkimboReloadCount ? {frontierAkimboReloadCount}: {}) });
+    this.socket?.emit("message", { t: "reload" });
   }
 
   private updateOperationBeacons() {
@@ -13855,10 +13651,7 @@ export class FPSEngine {
         this.ammoInMag = this.eff.magSize;
         this.sound.play("reload",{volume:.4});
       }
-      else if(this.opts.mode==="frontier"&&this.frontierAmmoRemaining!==undefined){
-        const reserve=Math.max(0,this.frontierAmmoRemaining-this.ammoInMag);
-        this.ammoInMag=Math.min(this.eff.magSize,this.ammoInMag+reserve);
-      }else this.ammoInMag = this.eff.magSize;
+      else this.ammoInMag = this.eff.magSize;
       if(this.weaponId==="pistol_bastion")this.sound.play("revolver_close",{volume:.54});
       if(this.isAkimboActive())this.refillCurrentAkimboAmmo();
       this.saveAmmoToSlot(this.currentSlot);
@@ -15201,50 +14994,6 @@ export class FPSEngine {
       ai.reloadingUntil=0;
       this.rebuildCombatantMesh(c);
     }
-    // Frontier bots can scavenge a nearby full kit after exhausting both firearms.
-    if(this.opts.mode==="frontier" && weaponById(c.weaponId).category==="melee" &&
-       (ai.secondaryAmmoInMag??0)<=0 && !this.orbitalBotHolders.has(c.id)){
-      const nearby=[...this.droppedWeaponMeshes.entries()].map(([id,mesh])=>({id,mesh,
-        distance:Math.hypot(c.pos[0]-mesh.position.x,c.pos[2]-mesh.position.z)}))
-        .filter(d=>d.distance<=2.25).sort((a,b)=>a.distance-b.distance)[0];
-      const dropped=nearby?.mesh.userData.loadout as LoadoutWire|undefined;
-      if(nearby&&dropped){
-        const kit=cloneFrontierLoadout(dropped);
-        const primaryId=kit.emptyPrimary?(kit.secondaryWeaponId??"pistol_side"):kit.weaponId;
-        const secondaryId=kit.secondaryWeaponId??"pistol_side";
-        const primaryAtt=kit.emptyPrimary?kit.secondaryAttachments:kit.attachments;
-        const secondaryAtt=kit.emptyPrimary?kit.attachments:kit.secondaryAttachments;
-        ai.primaryWeaponId=kit.weaponId;ai.secondaryWeaponId=kit.secondaryWeaponId;ai.frontierPresetId=kit.frontierPresetId;
-        ai.primaryAttachments=primaryAtt??emptyBotAttachments();ai.secondaryAttachments=secondaryAtt??emptyBotAttachments();
-        ai.ammoInMag=botMagazineCapacity(primaryId,primaryAtt??emptyBotAttachments());
-        ai.secondaryAmmoInMag=kit.emptyPrimary?0:botMagazineCapacity(secondaryId,secondaryAtt??emptyBotAttachments());
-        ai.attachments=botActiveAttachments(kit.weaponId,primaryId,kit.attachments??emptyBotAttachments(),kit.secondaryWeaponId,kit.secondaryAttachments);
-        c.weaponId=primaryId;c.weaponSkinId=kit.emptyPrimary?(kit.secondaryWeaponSkinId??"default"):kit.weaponSkinId;
-        c.weaponSkinId=c.weaponSkinId??"default";
-        this.removeDroppedWeapon(nearby.id);this.rebuildCombatantMesh(c);
-        ai.reloadingUntil=0;ai.burstShotsLeft=0;ai.nextShotAt=now+350;
-      }
-    }
-    // The same pure Frontier fallback decision is used by the authoritative server.
-    if(this.opts.mode==="frontier" && !ai.wonderEquippedUntil &&
-       !this.orbitalBotHolders.has(c.id)){
-      const fallback=resolveFrontierBotWeaponFallback({
-        currentWeaponId:c.weaponId,primaryWeaponId:ai.primaryWeaponId??"rifle_ar",
-        secondaryWeaponId:ai.secondaryWeaponId,meleeWeaponId:this.opts.loadout.meleeWeaponId??"knife_tactical",
-        ammoInMag:ai.ammoInMag,inactiveAmmoInMag:ai.secondaryAmmoInMag,
-        meleeMagazineSize:weaponById(this.opts.loadout.meleeWeaponId??"knife_tactical").stats.magSize,
-        now,nextSwitchAt:ai.nextWeaponSwitchAt,
-      });
-      if(fallback){
-        c.weaponId=fallback.weaponId;ai.ammoInMag=fallback.ammoInMag;
-        ai.secondaryAmmoInMag=fallback.inactiveAmmoInMag;
-        ai.attachments=fallback.activeSlot==="melee"?emptyBotAttachments():
-          botActiveAttachments(ai.primaryWeaponId??fallback.weaponId,fallback.weaponId,
-            ai.primaryAttachments??emptyBotAttachments(),ai.secondaryWeaponId,ai.secondaryAttachments);
-        ai.nextWeaponSwitchAt=fallback.nextSwitchAt;
-        ai.reloadingUntil=0;ai.burstShotsLeft=0;this.rebuildCombatantMesh(c);
-      }
-    }
     const flashBlinded=(this.botFlashUntil.get(c.id)??0)>now;
     if(flashBlinded){ai.targetId=null;ai.lastSighting=null;ai.lastAlert=null;}
     else this.hearBotNoise(c,now);
@@ -15698,11 +15447,11 @@ export class FPSEngine {
       const enemyVisible = dist < 35;
       const wantSmartReload = shouldBotSmartReload(ai.ammoInMag, eff.magSize, enemyVisible,
         ai.skill, canStartWeaponReload(w.stats, ai.ammoInMag), Math.random());
-      if (this.opts.mode!=="frontier" && !isThrowingKnife(w.id) && (!ai.sprinting || perk==="field_loader") && (ai.ammoInMag <= 0 || wantSmartReload) && now > ai.reloadingUntil) {
+      if (!isThrowingKnife(w.id) && (!ai.sprinting || perk==="field_loader") && (ai.ammoInMag <= 0 || wantSmartReload) && now > ai.reloadingUntil) {
         const durationMs = botReloadDurationMs({
           reloadStyle: w.stats.reloadStyle, reloadPerRound: w.stats.reloadPerRound,
           effectiveReloadTime: eff.reloadTime, magazineSize: eff.magSize,
-          weaponReloadTime: w.stats.reloadTime, frontier: false,
+          weaponReloadTime: w.stats.reloadTime,
           perkMultiplier: reloadDurationMultiplier(perk),
         });
         ai.reloadingUntil = now + durationMs;
@@ -15714,13 +15463,8 @@ export class FPSEngine {
       const orderGoal=squadIntent({self:c,allies:[...this.combatants.values(),{id:this.selfId,team:this.opts.team,pos:[this.pos.x,this.pos.y,this.pos.z] as Vec3,alive:this.alive,health:this.health}],mode:this.opts.mode,now,critical:this.opts.mode==="ctf"&&(!!this.ctfFlags.red.carrierId||!!this.ctfFlags.blue.carrierId||ai.ctfGuarding)});
       if(orderGoal){ai.wanderTarget=[...orderGoal.goal];ai.highGroundPatrol=null;}
       const patrolGoal=ai.highGroundPatrol;
-      const scavengerDrop=this.opts.mode==="frontier"&&weaponById(c.weaponId).category==="melee"&&(ai.secondaryAmmoInMag??0)<=0
-        ?[...this.droppedWeaponMeshes.entries()].map(([id,mesh])=>({id,mesh,distance:Math.hypot(c.pos[0]-mesh.position.x,c.pos[2]-mesh.position.z)}))
-          .filter(item=>item.distance<=35).sort((x,y)=>x.distance-y.distance)[0]
-        :undefined;
-      const scavengerPoint=scavengerDrop?[scavengerDrop.mesh.position.x,scavengerDrop.mesh.position.y,scavengerDrop.mesh.position.z] as Vec3:undefined;
-      const patrolPoint=scavengerPoint??(patrolGoal?cityHighGroundStep(c.pos,patrolGoal,
-        this.coverNear(c.pos[0],c.pos[2],35)):ai.wanderTarget);
+      const patrolPoint=patrolGoal?cityHighGroundStep(c.pos,patrolGoal,
+        this.coverNear(c.pos[0],c.pos[2],35)):ai.wanderTarget;
       const navPoint=botMapRouteGoal(this.map.id,c.pos,patrolPoint);
       const dx=navPoint[0]-c.pos[0],dz=navPoint[2]-c.pos[2];
       const d=Math.hypot(dx,dz);
@@ -16061,7 +15805,6 @@ export class FPSEngine {
     if(!elimination.eliminated)return;
     victim.alive=elimination.alive;victim.deaths=elimination.deaths;
 
-    this.dropOfflineFrontierLoadout(victim);
     victim.deathAnimAt=performance.now();victim.deathAnimDur=900;
     this.offlineAssistDamage.delete(victim.id);
     if(this.opts.mode==="ffa"||attacker.team!==victim.team)this.recordOrbitalKill(victim.pos,attacker.pos);
@@ -16277,7 +16020,6 @@ export class FPSEngine {
           this.offlineAssistDamage.delete(nearest.victim.id);
           nearest.victim.alive = false; nearest.victim.deaths += 1;
 
-          this.dropOfflineFrontierLoadout(nearest.victim);
           nearest.victim.deathAnimAt = performance.now(); nearest.victim.deathAnimDur = 900;
           if(isFreeForAllMode(this.opts.mode)||attacker.team!==nearest.victim.team)
             this.recordOrbitalKill(nearest.victim.pos,attacker.pos);
@@ -16363,7 +16105,6 @@ export class FPSEngine {
         this.sound.play("death",{volume:.7});
         return;
       }
-      this.dropOfflineFrontierPlayerLoadout();
       this.health = 0; this.alive = false; this.deaths += 1;
       this.offlineCdpHits=0;
       for (const mine of [...this.offlineMines]) if (mine.ownerId === this.selfId) this.removeOfflineMine(mine);
@@ -16481,16 +16222,6 @@ export class FPSEngine {
         isBot: false, isSelf: true, isBombCarrier: this.opts.mode==="searchdestroy"&&this.opts.team===this.searchDestroyState?.attackerTeam&&this.selfId===this.searchDestroyState?.bomb.carrierId });
     }
     scoreboard.sort((a, b) => b.score - a.score || b.kills - a.kills);
-    const nearbyWeapon=[...this.droppedWeaponMeshes.entries()]
-      .map(([id,mesh])=>({id,weaponId:String(mesh.userData.weaponId??""),distance:Math.hypot(this.pos.x-mesh.position.x,this.pos.z-mesh.position.z)}))
-      .filter(drop=>drop.distance<=2.25).sort((a,b)=>a.distance-b.distance)[0];
-    const nearbyDropLoadout=nearbyWeapon
-      ?this.droppedWeaponMeshes.get(nearbyWeapon.id)?.userData.loadout as LoadoutWire|undefined:undefined;
-    const nearbyPreset=FRONTIER_LOADOUTS.find(p=>p.id===nearbyDropLoadout?.frontierPresetId)??
-      FRONTIER_LOADOUTS.find(p=>p.primary===nearbyDropLoadout?.weaponId&&p.secondary===nearbyDropLoadout?.secondaryWeaponId);
-    const nearbyKitName=nearbyPreset?.name??(nearbyWeapon?.weaponId?weaponById(nearbyWeapon.weaponId).name:"weapon");
-    const weaponPickupPrompt=this.opts.mode==="frontier"&&this.alive&&nearbyWeapon
-      ?(this.opts.online?(nearbyKitName.toUpperCase()+" KIT · PRESS E TO PICK UP"):(nearbyKitName.toUpperCase()+" KIT · LOADOUT DROP")):undefined;
     const hardpointZones = this.opts.mode === "hardpoint" && this.hardpointState
       ? hardpointZonesForMap(this.map.id) : [];
     const activeHardpointZone = this.hardpointState
@@ -16538,16 +16269,16 @@ export class FPSEngine {
             Math.hypot(this.pos.x - p.pos[0], this.pos.z - p.pos[2]) <= 45).length : 0,
       matchEnding: this.matchFinishingLabel ?? undefined,
       quickMeleeAt: this.quickMeleeFeedbackAt,
-      equipmentName: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? undefined : equipmentById(this.opts.loadout.equipmentId).name,
-      equipmentCharges: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? 0 : this.equipmentCharges,
+      equipmentName: this.opts.mode === "gungame" ? undefined : equipmentById(this.opts.loadout.equipmentId).name,
+      equipmentCharges: this.opts.mode === "gungame" ? 0 : this.equipmentCharges,
       equipmentRechargeMs:Math.max(0,this.equipmentNextRechargeAt-now),
-      equipmentRechargeProgress:this.opts.mode==="gungame"||this.opts.mode==="frontier"?undefined:tacticianRechargeProgress(
+      equipmentRechargeProgress:this.opts.mode==="gungame"?undefined:tacticianRechargeProgress(
         {charges:this.equipmentCharges,nextAt:this.equipmentNextRechargeAt},now,
         this.activePerkId,equipmentById(this.opts.loadout.equipmentId).charges),
       flashRemainingMs: Math.max(0,this.equipmentFlashUntil-now),
       taserRemainingMs: Math.max(0,this.equipmentAdsBlockedUntil-now),
       suppressionRemainingMs:Math.max(0,this.localSuppressionUntil-now),
-      equipmentId: this.opts.mode === "gungame" || this.opts.mode === "frontier" ? undefined : equipmentById(this.opts.loadout.equipmentId).id,
+      equipmentId: this.opts.mode === "gungame" ? undefined : equipmentById(this.opts.loadout.equipmentId).id,
       // Only attachments the player triggers with V belong in the V cluster.
       // The Flash Breacher (auto on ADS) and the Suppression System (passive)
       // deliberately have NO HUD entry: their state is read from the world —
@@ -16618,8 +16349,6 @@ export class FPSEngine {
       searchDestroyBombDistance: this.searchDestroyState?.bomb.status==="dropped"
         ? Math.round(Math.hypot(this.pos.x-this.searchDestroyState.bomb.pos[0],this.pos.z-this.searchDestroyState.bomb.pos[2]))
         : undefined,
-      frontierAmmoRemaining: this.frontierAmmoRemaining,
-      weaponPickupPrompt,
       orbitalKillsRequired:reactorObjective(this.map)?.killsRequired,
       orbitalCharge:reactorObjective(this.map)?this.orbitalCharge:undefined,
       orbitalReaper:reactorObjective(this.map)?this.orbitalWeaponActive:undefined,
@@ -16748,8 +16477,7 @@ export class FPSEngine {
         : 0,
       // Equipped weapon slot + per-slot weapon names (for the HUD slot strip).
       weaponSlot: this.currentSlot,
-      primaryName: this.opts.loadout.emptyPrimary ? "Empty" : weaponById(this.primaryWeaponId).name,
-      emptyPrimary: this.opts.mode==="frontier"&&!!this.opts.loadout.emptyPrimary,
+      primaryName: weaponById(this.primaryWeaponId).name,
       secondaryName: weaponById(this.secondaryWeaponId).name,
       meleeName: weaponById(this.meleeWeaponId).name,
       ...(this.wonderWeaponId ? {wonderName:weaponById(this.wonderWeaponId).name,wonderWeaponId:this.wonderWeaponId} : {}),

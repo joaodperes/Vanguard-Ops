@@ -299,12 +299,12 @@ describe("Detailed prop models never z-fight their physics proxies",()=>{
     const shipyard=hiddenCityColliderKeys(MAPS.shipyard.props??[]);
     for(const p of MAPS.shipyard.props??[])if(p.kind==="container")
       for(const box of propColliders([p],[]))expect(shipyard.has(cityCoverKey(box))).toBe(true);
-    // Dustwater's diner/library/office/workshop interiors are drawn by the prop
-    // model; their furniture proxies must be hidden like Afterlight's.
-    const dustwater=hiddenCityColliderKeys(MAPS.dustwater.props??[]);
-    const buildings=(MAPS.dustwater.props??[]).filter(p=>p.kind==="building");
+    // Authored city interiors (Afterlight's diner/library/office/workshop) are
+    // drawn by the prop model; their furniture proxies must stay hidden.
+    const afterlight=hiddenCityColliderKeys(MAPS.terminal.props??[]);
+    const buildings=(MAPS.terminal.props??[]).filter(p=>p.kind==="building");
     expect(buildings.length).toBeGreaterThanOrEqual(3);
-    expect(dustwater.size).toBeGreaterThan(20);
+    expect(afterlight.size).toBeGreaterThan(20);
     // Jungle trunks and rocks: proxies hidden everywhere.
     const compound=hiddenDetailedPropColliderKeys(MAPS.compound.props??[]);
     expect(compound.size).toBeGreaterThan(10);

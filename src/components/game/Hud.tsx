@@ -130,10 +130,6 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
   const healthPct = hud.health / hud.maxHealth;
   const ammoPct = hud.magSize > 0 ? hud.ammo / hud.magSize : 0;
   const lowAmmo = ammoPct < 0.25 && hud.ammo > 0;
-  const frontierCurrentMagazine = hud.akimbo
-    ? (hud.akimboLeftAmmo ?? 0) + (hud.akimboRightAmmo ?? 0)
-    : hud.ammo;
-  const frontierReserve = Math.max(0,(hud.frontierAmmoRemaining ?? (hud.magSize + Math.max(1,Math.floor(hud.magSize*3*0.65)))) - frontierCurrentMagazine);
   const clockText = formatMatchClock(hud);
   const searchDestroyTimerEnd = hud.searchDestroy?.phase === "planted" ? hud.searchDestroy.bomb.detonatesAt :
     hud.searchDestroy?.phase === "preparation" ? hud.searchDestroy.preparationEndsAt : hud.searchDestroy?.roundEndsAt;
@@ -494,7 +490,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                     <span className={`text-amber-200 font-black tabular-nums ${isTouch ? "text-xs" : "text-sm"}`}>#{ranking.rank}<span className="text-white/40 font-normal">/{ranking.players}</span></span>
                   </div>
                 </>
-              ) : mode === "tdm" || mode === "hardpoint" || mode === "frontier" ? (
+              ) : mode === "tdm" || mode === "hardpoint" ? (
                 <>
                   <div className={`bg-black/65 backdrop-blur rounded-lg border border-white/10 flex items-center ${isTouch ? "gap-1.5 px-2 py-1" : "gap-2 px-3 py-1.5"}`}>
                     <span className="font-bold text-[9px] tracking-wide" style={{color: TEAM_IDENTITIES.red.hex}}>A</span>
@@ -765,8 +761,6 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
         </div>
       )}
 
-      {mode==="frontier"&&hud.weaponPickupPrompt&&<div className="absolute bottom-[22%] left-1/2 z-30 -translate-x-1/2 rounded-lg border border-cyan-300/50 bg-black/80 px-4 py-2 text-center text-xs font-black tracking-wider text-cyan-100 shadow-xl" role="status" aria-live="polite">{hud.weaponPickupPrompt}</div>}
-
       {/* bottom right: ammo + weapon + slot indicator (desktop only — mobile
           uses the centered bottom cluster below). */}
       {!isTouch && !hud.spectatorTargetName && hud.mechArmor===undefined && (
@@ -797,34 +791,17 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             <span className="text-[11px] text-white/55">{hud.ammo} deployment charge · Fire to plant</span>
           </div>
         ) : hud.akimbo ? (
-          mode === "frontier" ? (
-            <div className="flex flex-col items-end">
-              <span className="mb-0.5 text-[9px] font-bold tracking-widest text-amber-300/65">MAG / RESERVE</span>
-              <div className="flex items-end justify-end gap-1">
-                <span className="text-4xl font-bold tabular-nums text-white">{frontierCurrentMagazine}</span>
-                <span className="text-white/40 text-lg mb-1">/ {frontierReserve}</span>
-              </div>
-              <div className="mt-1 flex gap-2 text-[10px] text-white/55 tabular-nums">
-                <span>LEFT <b className="text-white/85">{hud.akimboLeftAmmo ?? 0}/{hud.akimboHandMagSize ?? 0}</b></span>
-                <span>RIGHT <b className="text-white/85">{hud.akimboRightAmmo ?? 0}/{hud.akimboHandMagSize ?? 0}</b></span>
-              </div>
+          <div className="flex flex-col items-end">
+            <div className="flex items-end gap-3">
+              <span className="text-xs text-white/60">{isTouch ? "LEFT" : "LMB · LEFT"} <b className="text-white text-2xl tabular-nums">{hud.akimboLeftAmmo ?? 0}</b><span className="text-white/40">/{hud.akimboHandMagSize ?? 6}</span></span>
+              <span className="text-xs text-white/60">{isTouch ? "RIGHT" : "RMB · RIGHT"} <b className="text-white text-2xl tabular-nums">{hud.akimboRightAmmo ?? 0}</b><span className="text-white/40">/{hud.akimboHandMagSize ?? 6}</span></span>
             </div>
-          ) : (
-            <div className="flex flex-col items-end">
-              <div className="flex items-end gap-3">
-                <span className="text-xs text-white/60">{isTouch ? "LEFT" : "LMB · LEFT"} <b className="text-white text-2xl tabular-nums">{hud.akimboLeftAmmo ?? 0}</b><span className="text-white/40">/{hud.akimboHandMagSize ?? 6}</span></span>
-                <span className="text-xs text-white/60">{isTouch ? "RIGHT" : "RMB · RIGHT"} <b className="text-white text-2xl tabular-nums">{hud.akimboRightAmmo ?? 0}</b><span className="text-white/40">/{hud.akimboHandMagSize ?? 6}</span></span>
-              </div>
-            </div>
-          )
+          </div>
         ) : (
           <div className="flex flex-col items-end">
-            {mode === "frontier" && <span className="mb-0.5 text-[9px] font-bold tracking-widest text-amber-300/65">MAG / RESERVE</span>}
             <div className="flex items-end justify-end gap-1">
               <span className={`text-4xl font-bold tabular-nums ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{hud.ammo}</span>
-              <span className="text-white/40 text-lg mb-1">/ {mode === "frontier"
-                ? Math.max(0,(hud.frontierAmmoRemaining ?? (hud.magSize + Math.max(1,Math.floor(hud.magSize*3*0.65)))) - hud.ammo)
-                : hud.magSize}</span>
+              <span className="text-white/40 text-lg mb-1">/ {hud.magSize}</span>
             </div>
           </div>
         )}
@@ -841,7 +818,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             : hud.riotShieldRaised?"FRONT COVER · P-9 LOWERED":"LEFT COVER · HOLD ADS TO BRACE"}
         </div>}
         {hud.wonderRechargeMs !== undefined && <div className="text-violet-300 text-[11px] mt-1">{hud.wonderRechargeMs > 0 ? `CHARGING · ${(hud.wonderRechargeMs / 1000).toFixed(1)}s` : hud.weaponId === "wonder_turret" ? "PLANT WITH FIRE" : "WONDER CHARGE READY"} · {hud.weaponId === "wonder_turret" ? "Placed turret lasts 25s" : "No reserve ammo"}</div>}
-        {mode !== "gungame" && mode !== "frontier" &&
+        {mode !== "gungame" &&
           (hud.specialActionId || hud.specialAttachmentName || hud.equipmentName) && (
           <div className="mt-1 flex flex-wrap items-start justify-end gap-x-4 gap-y-1">
             <SpecialActionReadout hud={hud} isTouch={isTouch} />
@@ -870,7 +847,7 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
             <SlotPip n={1} name={hud.weaponName} active color="violet" weaponId={hud.weaponId} />
           ) : (
             <>
-              <SlotPip n={1} name={hud.emptyPrimary ? "Empty" : hud.primaryName} active={slotNum === 1} color="emerald" weaponId={hud.emptyPrimary ? undefined : hud.primaryWeaponId} />
+              <SlotPip n={1} name={hud.primaryName} active={slotNum === 1} color="emerald" weaponId={hud.primaryWeaponId} />
               <SlotPip n={2} name={hud.secondaryName} active={slotNum === 2} color="amber" weaponId={hud.secondaryWeaponId} />
               <SlotPip n={3} name={hud.meleeName} active={slotNum === 3} color="rose" weaponId={hud.meleeWeaponId} />
               {hud.wonderWeaponId && <SlotPip n={4} name={hud.wonderName??"Wonder"} active={slotNum===4} color="violet" weaponId={hud.wonderWeaponId} status={wonderSlotStatus} chargeProgress={wonderSlotProgress} />}
@@ -909,9 +886,9 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
                 {hud.turretDeployPending ? "PLANTING…" : hud.turretDeployFailed ? "RETRY PLANT" : hud.ammo > 0 ? "PLANT READY" : "RECHARGING"}
               </span>
             ) : (
-              <>{mode === "frontier" && <span className="text-amber-300/70 text-[8px] font-bold">MAG/RES</span>}<span className={`tabular-nums font-bold text-xs ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{mode === "frontier" ? frontierCurrentMagazine : hud.ammo}</span><span className="text-white/40 text-[9px]">/{mode === "frontier" ? frontierReserve : hud.magSize}</span></>
+              <><span className={`tabular-nums font-bold text-xs ${lowAmmo ? "text-rose-400 animate-pulse" : ammoPct < 0.5 ? "text-amber-300" : "text-white"}`}>{hud.ammo}</span><span className="text-white/40 text-[9px]">/{hud.magSize}</span></>
             )}
-            {hud.equipmentName && mode !== "gungame" && mode !== "frontier" &&
+            {hud.equipmentName && mode !== "gungame" &&
               <span className="inline-flex items-center gap-0.5 text-[9px]"><EquipmentIcon id={hud.equipmentId} className="h-2.5 w-2.5" dim={!hud.equipmentCharges}/><span className="tabular-nums font-black text-cyan-300">{hud.equipmentCharges ?? 0}</span></span>}
             {hud.meleeWeaponId==="baton" && hud.weaponId!=="baton" && mode!=="gungame" &&
               <span className="text-amber-300 text-[9px]">F {hud.meleeKnifeCharges ?? 1}/1</span>}
@@ -1089,13 +1066,13 @@ export function Hud({ hud, onExit, onExitMech, onSpectatorCycle, onDropBomb, onR
           (Red / Blue) so friendlies and enemies are visually grouped. In all
           other modes (ffa / gungame / survival) it remains a single flat table. */}
       {(showScoreboard||hud.controllerScoreboard) && hud.alive !== undefined && (hud.pointerLocked || !!hud.matchEnding) && (
-        (mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "searchdestroy" || mode === "hardpoint" || mode === "frontier") ? (
+        (mode === "tdm" || mode === "killconfirmed" || mode === "ctf" || mode === "searchdestroy" || mode === "hardpoint") ? (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] max-w-[94vw]">
             <div className="bg-black/80 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden">
               {/* header bar */}
               <div className="px-4 py-2.5 bg-white/5 border-b border-white/10 flex items-center gap-2">
                 <Users className="w-4 h-4 text-white/70" />
-                <span className="text-white font-bold tracking-wider uppercase text-sm">{mode === "ctf" ? "Capture the Flag · Captures" : mode === "killconfirmed" ? "Kill Confirmed · Points" : mode === "searchdestroy" ? "Search & Destroy · Eliminations" : mode === "hardpoint" ? "Hardpoint · Objective Time" : mode === "frontier" ? "Frontier · Eliminations" : "Team Deathmatch · Kills"}</span>
+                <span className="text-white font-bold tracking-wider uppercase text-sm">{mode === "ctf" ? "Capture the Flag · Captures" : mode === "killconfirmed" ? "Kill Confirmed · Points" : mode === "searchdestroy" ? "Search & Destroy · Eliminations" : mode === "hardpoint" ? "Hardpoint · Objective Time" : "Team Deathmatch · Kills"}</span>
                 <span className="ml-auto text-white/40 text-xs">Hold TAB</span>
               </div>
               <div className="px-4 py-2 border-b border-white/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/65">

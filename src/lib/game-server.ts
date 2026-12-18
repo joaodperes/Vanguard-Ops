@@ -2,9 +2,7 @@ import {squadIntent} from "./squad-coordination";
 import { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
 import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
-import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
 import { resolveBotPursuitSpeed } from "./bot-movement-rules";
-import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
 import { operationById, nextOperation, createOperationState, tickOperation, damageOperationEscort, operationSite, operationEncounter, operationConfigValid, operationAwarenessMultiplier, type OperationState } from "./operations";
 import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, SURVIVAL_ROLE_INFO, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
 import { survivalPauseActive, survivalFirstChoiceDeadline, remainingSurvivalUpgradeSeconds } from "./survival-pause";
@@ -32,9 +30,8 @@ import { roomMapCandidates, roomTeamSizeForMap, winningRoomMap } from "./room-fl
 import { recommendedTeamSize, type RoomStatus, isValidKillConfirmedTagLifetimeMs, killConfirmedTagExpiresAt } from "./game-protocol";
 import {ORBITAL_REAPER_ID,orbitalRecordKill,orbitalCanClaim,orbitalGravity,orbitalBotShouldContest,orbitalBotDeckGoal,ORBITAL_RULES_VERSION,ORBITAL_PULSE_DAMAGE,ORBITAL_PULSE_RADIUS,orbitalPulseTargets,orbitalReaperEquipped,ORBITAL_REAPER_SPEED_MULTIPLIER} from "./orbital-reactor";
 import { advanceMatchElapsed } from "./match-clock";
-import { insideSearchDestroySite, createHardpointState, tickHardpoint, hardpointObjectiveContributors, hardpointZonesForMap, createSearchDestroyState, beginNextSearchDestroyRound, tickSearchDestroy, applySearchDestroyAction, dropSearchDestroyBomb, releaseSearchDestroyPlayer, frontierWeaponIdAllowed, frontierReserveAmmo, distributedObjectivePosition, selectSearchDestroyCarrier, selectSearchDestroyCarrierOrAny, searchDestroySitesForMap, SEARCH_DESTROY_RULES, type HardpointState, type SearchDestroyState, type SearchDestroySite } from "./game-mode-rules";
+import { insideSearchDestroySite, createHardpointState, tickHardpoint, hardpointObjectiveContributors, hardpointZonesForMap, createSearchDestroyState, beginNextSearchDestroyRound, tickSearchDestroy, applySearchDestroyAction, dropSearchDestroyBomb, releaseSearchDestroyPlayer, distributedObjectivePosition, selectSearchDestroyCarrier, selectSearchDestroyCarrierOrAny, searchDestroySitesForMap, SEARCH_DESTROY_RULES, type HardpointState, type SearchDestroyState, type SearchDestroySite } from "./game-mode-rules";
 import { fullWonderCharges, drainedWonderCharges, tickWonderCharges, spendWonderCharge, spendHellfireFuelOnShot, accelerateWonderCharge, refundWonderCharge, type WonderChargeState } from "./wonder-charge";
-import { frontierLoadoutForPreset, isFrontierLoadoutPresetId } from "./frontier-loadouts";
 import { selectSmartTarget, selectSmartTargets, SMART_MAX_TAGS, SMART_TAG_MS, HELLFIRE_FUEL_STEP_MS, inFlameCone, sludgeMovementFactor } from "./wonder-tech";
 import { corrosionImpactDamage, corrosionTickDamage, corrosionImpactDistance, CORROSION_DURATION_MS, CORROSION_TICK_MS } from "./corrosion-damage";
 import { stormPelletDirections, traceStormPellet, stormMinePosition, stormMineInReach, stormEnemy, stormTargetPoint, nextStormChainTarget, STORM_MINE_ARM_MS, STORM_MINE_LIFETIME_MS, STORM_MINE_TARGET_COOLDOWN_MS, STORM_MAX_MINES_PER_OWNER, STORM_MAX_DIRECT_HITS_PER_TARGET, STORM_DIRECT_DAMAGE, STORM_MINE_DAMAGE, STORM_CHAIN_JUMPS, STORM_MINE_JUMPS, STORM_CHAIN_DECAY, STORM_MINE_CHAIN_RADIUS, type StormVictim } from "./stormweaver";
@@ -67,7 +64,7 @@ import { dragonBreathIgnition,dragonBreathVisualUntil } from "./incendiary-statu
 import { botCombatDecision, botPatrolSprint, botShotSpread } from "./bot-combat-posture";
 import { shotgunPelletDirection } from "./shotgun-pattern";
 import { botRememberSighting, botInvestigation, botCanHearNoise, botRememberNoise, botRememberHit, botAlertInvestigation, type BotNoise, type BotAlert, type BotSighting } from "./bot-awareness";
-import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, FRONTIER_BOT_PRESET_BY_ARCHETYPE, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
+import { botArchetypeForSlot, botArchetypeForCategory, botArchetypeWeapon, botArchetypeWeapons, BOT_ELIGIBLE_WEAPONS, botPersonality, botArchetypeHighGroundChance, type BotArchetype } from "./bot-archetypes";
 import { botTactics, botDetectionRange, botWantsCombatJump, botCornerScan } from "./bot-difficulty";
 import { botAirStep, botHasJumpClearance } from "./bot-physics";
 import { botMoveMultiplier, botTurnLerp, botDecisionDelay, botReactionDelay, botAimDriftMultiplier } from "./bot-difficulty";
@@ -160,7 +157,6 @@ interface BotAI {
   nextShotAt: number;
   nextDecisionAt: number;
   ammoInMag: number;
-  frontierAmmoRemaining?: number;
   reloadingUntil: number;
   strafeDir: number;
   moveSpeed: number;
@@ -221,8 +217,6 @@ interface Room {
   hardpointPlayerObjectiveMs: Map<string, number>;
   searchDestroyState?: SearchDestroyState;
   searchDestroyPlayerActions: Map<string,{plants:number;defuses:number}>;
-  frontierAmmoRemaining?: Map<string,number>;
-  droppedWeapons: Map<string,{id:string;ownerId:string;weaponId:string;slot:"primary"|"secondary";skinId:string;attachments:Record<string,string|null>;ammoRemaining:number;pos:Vec3;expiresAt:number;loadout:LoadoutWire}>;
   cleanupTimer?: ReturnType<typeof setTimeout>;
   id: string;
   mode: GameMode;
@@ -540,12 +534,7 @@ function spawnBots(room: Room) {
     const sp = pickSpawn(team, room);
     const teamSlot = [...room.bots.values()].filter(b => b.team === team).length;
     const archetype = botArchetypeForSlot(teamSlot);
-    const rawLoadout = botLoadout(archetype,Math.floor(Math.random()*botArchetypeWeapons(archetype).length),room.mode);
-    // Keep Frontier bots on the same four curated kits available to players.
-    const frontierPreset = FRONTIER_BOT_PRESET_BY_ARCHETYPE[archetype];
-    const loadout = room.mode==="frontier"
-      ? frontierSafeLoadout(frontierLoadoutForPreset(rawLoadout,frontierPreset))
-      : rawLoadout;
+    const loadout = botLoadout(archetype,Math.floor(Math.random()*botArchetypeWeapons(archetype).length),room.mode);
     loadout.playerSkinId = botOperativeSkinId(room.bots.size, skinRotation);
     const difficulty = resolveBotDifficulty(room);
     const ai = makeBotAI(sp, loadout.weaponId, difficulty, 0, archetype);
@@ -558,15 +547,14 @@ function spawnBots(room: Room) {
       const reserveSlotAttachments=loadout.secondaryAttachments;
 
 
-      ai.secondaryAmmoInMag=loadout.emptyPrimary?0:botMagazineCapacity(reserveSlotWeapon,reserveSlotAttachments);
+      ai.secondaryAmmoInMag=botMagazineCapacity(reserveSlotWeapon,reserveSlotAttachments);
 
     }
     // In gungame, every combatant (including bots) starts on the first
     // progression weapon and advances on each kill. Their loadout's
     // weaponId is overridden to the first tier of the per-match weapon list.
-    const gungameWeaponId = room.mode === "gungame" ? (room.gungameWeapons[0] ?? GUN_GAME_TYPE_PROGRESSION_FALLBACK[0]) : (room.mode==="frontier"&&loadout.emptyPrimary?(loadout.secondaryWeaponId??"pistol_side"):loadout.weaponId);
+    const gungameWeaponId = room.mode === "gungame" ? (room.gungameWeapons[0] ?? GUN_GAME_TYPE_PROGRESSION_FALLBACK[0]) : loadout.weaponId;
     ai.ammoInMag = botMagazineCapacity(gungameWeaponId,botActiveAttachments(loadout.weaponId,gungameWeaponId,loadout.attachments??emptyBotAttachments(),loadout.secondaryWeaponId,loadout.secondaryAttachments));
-    if(room.mode==="frontier"){const mag=ai.ammoInMag;ai.frontierAmmoRemaining=mag+frontierReserveAmmo(mag*3);}
     const bot: PlayerNet & { ai: BotAI; loadout: LoadoutWire } = {
       id, name: "Bot-" + id.slice(4, 8).toUpperCase(), team: team as any, isBot: true,
       pos: sp, yaw: 0, pitch: 0, health: MAX_HEALTH, alive: true,
@@ -682,27 +670,7 @@ function replaceBotOnTeam(room: Room, team: string): boolean {
 // Add a human player to a room, replacing a bot on their team if the room is
 // bot-filled and at capacity. Returns the assigned team. `requested` lets the
 // joining player pick red/blue/auto for TDM.
-function frontierSafeLoadout(loadout:LoadoutWire):LoadoutWire {
-  const allowed=(id:string|undefined)=>!!id&&frontierWeaponIdAllowed(id)&&!weaponById(id).disabled&&!weaponById(id).wonder;
-  // Stable defaults must not depend on the weapon catalog's display order.
-  const fallback="sniper_scout";
-  const pistol="pistol_magnum";
-  const weaponId=allowed(loadout.weaponId)?loadout.weaponId:fallback;
-  const secondaryWeaponId=allowed(loadout.secondaryWeaponId)?loadout.secondaryWeaponId:pistol;
-  const emptyPrimary=loadout.emptyPrimary===true&&loadout.weaponId==="pistol_side"&&secondaryWeaponId==="pistol_bastion";
-  return {...loadout,weaponId,secondaryWeaponId,emptyPrimary,
-    meleeWeaponId:"knife_tactical",equipmentId:undefined,
-    perkId:loadout.perkId==="wonder_weapon"||loadout.perkId==="explonando"?undefined:loadout.perkId,
-    wonderWeaponId:undefined,wonderModuleId:undefined,
-    attachments:loadout.attachments??emptyBotAttachments(),
-    secondaryAttachments:loadout.secondaryAttachments??emptyBotAttachments()};
-}
-
 function addHumanToRoom(room: Room, socketId: string, p: PlayerNet, loadout: LoadoutWire, requested?: "red" | "blue" | "auto"): string {
-  if(room.mode==="frontier"){
-    loadout=frontierLoadoutForPreset(frontierSafeLoadout(loadout),"scout");
-    p.weaponId=loadout.weaponId;
-  }
   const team = assignTeam(room.mode, room, requested);
   p.team = team as any;
   // If the room is bot-filled and this team is full, replace a bot with the human.
@@ -757,7 +725,6 @@ function createLobbyRoom(
 ): Room {
   const id = genId("match");
   const mode = cfg.mode;
-  if(mode==="frontier")loadout=frontierSafeLoadout(loadout);
   const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":"compound",mode));
   const teamSize = cfg.teamSize;
   const capacity = roomCapacity(mode, teamSize, cfg.survivalPlayers === 2 ? 2 : 1);
@@ -813,7 +780,7 @@ function createLobbyRoom(
     environmentWalls: new Map((map.environment ?? []).filter(o => o.type === "destructible_wall").map(o => [o.id, o.type === "destructible_wall" ? o.hp : 0])),
     materialCoverHp: new Map(), materialCoverDestroyed: new Set(),
     environmentCooldown: new Map(),
-    specialHeat: new Map(), cdpHits: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), droppedWeapons:new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), precisionChargeLockedUntil: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
+    specialHeat: new Map(), cdpHits: new Map(), wonderCharges: new Map(), chronoAnchors:new Map(),phantomDecoys:new Map(),cryoSlowUntil:new Map(),mechDrops:new Map(),playerMechs:new Map(), clusterVolleys: new Map(), adsStartedAt: new Map(), lastMotionAt: new Map(), stormMines: new Map(), stormMineCooldown: new Map(), smartTags: new Map(), hellfireUntil: new Map(), wonderFields: new Map(), deathBombs: new Map(), turrets: new Map(), harbingerDrones: new Map(), gravityWells: new Map(), boltReadyAt: new Map(), boltCharges: new Map(), droppedBolts: new Map(), poison: new Map(), burning: new Map(), equipmentCharges: new Map(), equipmentLastAt: new Map(), equipmentBotNextAt: new Map(), equipmentMines: new Map(), equipmentRechargeAt: new Map(), deployedCovers: new Map(), equipmentFlashUntil: new Map(), specialAmmo: new Map(), specialFlashAt: new Map(), suppressionProgress: new Map(), suppressionUntil: new Map(), smokeClouds: new Map(), bayonetChargeAt: new Map(), precisionChargeLockedUntil: new Map(), bayonetCharges: new Map(), equipmentAdsBlockedUntil: new Map(), quickMeleeAt: new Map(), throwingKnives: new Map(), reloadingPlayers: new Map(), akimboLastHandShot:new Map(), autoBloom: new Map(), shotPosture: new Map(), lastDamagedAt: new Map(), scavengerDrops: new Map(),
     burstState: new Map(),
   };
   room.map = {...room.map, cover:[...room.map.cover]}; // isolate per-room barricades from map catalog
@@ -869,7 +836,7 @@ function launchRoomRound(old: Room, socketId: string, advanceOperation=false): b
   for (const [id, p] of old.players) {
     const loadout = old.pendingLoadouts.get(id) ?? old.loadouts.get(id)!;
     const fresh: PlayerNet = { ...p, kills: 0, deaths: 0, health: MAX_HEALTH, alive: true,
-      weaponId: loadout.emptyPrimary?(loadout.secondaryWeaponId??"pistol_side"):loadout.weaponId, weaponSkinId: loadout.weaponSkinId, lastShotAt: 0,
+      weaponId: loadout.weaponId, weaponSkinId: loadout.weaponSkinId, lastShotAt: 0,
       spawnProtectedUntil: Date.now() + 8000, pos: [0,0,0] };
     next.players.set(id, fresh); next.loadouts.set(id, loadout); next.sockets.set(id,id); next.scores.set(id,0);
     next.playerKeys.set(id, old.playerKeys.get(id)!);
@@ -966,9 +933,6 @@ function startMatchInRoom(room: Room, socketId: string): boolean {
       p.weaponSkinId = "default";
     }
   }
-  // Frontier is always a bot-filled mode. Keep the server authoritative so
-  // rooms created by older clients or direct socket requests still populate.
-  if (room.mode === "frontier") room.fillWithBots = true;
   // Spawn bots to fill empty slots (survival spawns per-wave instead).
   if (room.fillWithBots && room.mode !== "survival") spawnBots(room);
   if(room.mode==="searchdestroy"){
@@ -1041,7 +1005,6 @@ function joinLobbyRoom(
 }
 
 function snapshot(room: Room): S2C {
-  if(room.mode==="frontier")for(const [id,drop] of room.droppedWeapons)if(Date.now()>=drop.expiresAt)room.droppedWeapons.delete(id);
   const players: SnapshotPlayer[] = [];
   for (const p of room.players.values()) {
     players.push({ ...toSnap(p,room.loadouts.get(p.id)), perkId: room.loadouts.get(p.id)?.perkId, downed: room.downed.has(p.id) });
@@ -1083,12 +1046,6 @@ function snapshot(room: Room): S2C {
       ctfBases: {red:ctfBase("red",room.map),blue:ctfBase("blue",room.map)}, ctfRulesVersion: 2 } : {}),
     ...(room.hardpointState ? { hardpoint: room.hardpointState } : {}),
     ...(room.searchDestroyState ? { searchDestroy: room.searchDestroyState } : {}),
-    ...(room.mode==="frontier" ? { droppedWeapons:[...room.droppedWeapons.values()], frontierAmmoRemaining: Object.fromEntries([...room.players.values()].map(player=>{
-      const loadout=room.loadouts.get(player.id);
-      const attachments=loadout?.secondaryWeaponId===player.weaponId?loadout.secondaryAttachments:loadout?.attachments;
-      const mag=computeEffectiveStats(weaponById(player.weaponId),attachments).magSize;
-      return [player.id,room.frontierAmmoRemaining?.get(player.id)??(mag+frontierReserveAmmo(mag*3))] as const;
-    })) } : {}),
     ...(reactorObjective(room.map)?{
       orbitalCharge:room.orbitalCharge,
       orbitalHolders:[...room.orbitalHolders],orbitalRulesVersion:ORBITAL_RULES_VERSION,
@@ -2303,18 +2260,6 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
         if (rules) room.wonderCharges.set(key, accelerateWonderCharge(state,{...rules,rechargeMs:rules.rechargeMs*wonderModuleEffects(wid,room.loadouts.get(attackerId)?.wonderModuleId).rechargeMul},Date.now()));
       }
     }
-    if(room.mode==="frontier"){
-      const kit=room.loadouts.get(victim.id);
-      if(kit){
-        const dropped=frontierDropWeapon(kit,victim.weaponId);
-        const mag=computeEffectiveStats(weaponById(dropped.weaponId),dropped.attachments).magSize;
-        const id=genId("loadout");
-        const pos:Vec3=[victim.pos[0],Math.max(.35,victim.pos[1]+.12),victim.pos[2]];
-        const expiresAt=Date.now()+45000;
-        const droppedLoadout=cloneFrontierLoadout(kit);
-        room.droppedWeapons.set(id,{id,ownerId:victim.id,weaponId:dropped.weaponId,slot:dropped.slot,skinId:dropped.skinId,attachments:{...dropped.attachments},ammoRemaining:mag+frontierReserveAmmo(mag*3),pos,expiresAt,loadout:droppedLoadout});
-      }
-    }
     const elimination=resolveEliminationState(victim.alive,victim.deaths);
     if(!elimination.eliminated)return;
     victim.alive=elimination.alive;
@@ -2412,7 +2357,7 @@ function applyDamage(room: Room, attackerId: string, victim: PlayerNet, damage: 
       } else if (room.mode !== "killconfirmed" && room.mode !== "ctf") {
         room.scores.set(attackerId, (room.scores.get(attackerId) ?? 0) + 1);
       }
-      if (room.mode === "tdm" || room.mode === "frontier") {
+      if (room.mode === "tdm") {
         room.teamScores[attacker.team as "red" | "blue"] += 1;
       }
     }
@@ -2515,15 +2460,7 @@ function applyQueuedLoadout(room: Room, p: PlayerNet) {
     room.equipmentRechargeAt.set(p.id, 0);
     syncServerTactical(room, p.id);
   }
-  p.weaponId = queued.emptyPrimary?(queued.secondaryWeaponId??"pistol_side"):queued.weaponId;
-  if(room.mode==="frontier"){
-    room.frontierAmmoRemaining??=new Map();
-    const atts=queued.secondaryWeaponId===p.weaponId?queued.secondaryAttachments:queued.attachments;
-    const capacity=computeEffectiveStats(weaponById(p.weaponId),atts).magSize;
-    const baseTotal = capacity + frontierReserveAmmo(capacity * 3);
-    const existing = room.frontierAmmoRemaining.get(p.id) ?? 0;
-    room.frontierAmmoRemaining.set(p.id, Math.max(existing, baseTotal));
-  }
+  p.weaponId = queued.weaponId;
   p.weaponSkinId = queued.weaponSkinId;
   p.playerSkinId = queued.playerSkinId;
   p.charmId = queued.primaryCharmId ?? "none";
@@ -2742,7 +2679,7 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
   })).sort((a, b) => b.score - a.score || b.kills - a.kills);
   let winnerTeam: string | null = winnerOverride ?? null;
   if(!winnerOverride){
-    if(room.mode==="tdm"||room.mode==="killconfirmed"||room.mode==="ctf"||room.mode==="hardpoint"||room.mode==="frontier")
+    if(room.mode==="tdm"||room.mode==="killconfirmed"||room.mode==="ctf"||room.mode==="hardpoint")
       winnerTeam=room.teamScores.red>room.teamScores.blue?"red":room.teamScores.blue>room.teamScores.red?"blue":null;
     else if(room.mode==="searchdestroy")winnerTeam=room.searchDestroyState?(room.searchDestroyState.roundWins.red>room.searchDestroyState.roundWins.blue?"red":"blue"):null;
     else if(room.operation)winnerTeam=room.operation.status==="won"?"blue":null;
@@ -3573,7 +3510,6 @@ function roomHighGroundGoals(room:Room):HighGroundGoal[]{
  */
 function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void {
       if (!room) return;
-      if(room.mode==="frontier"&&!frontierWeaponIdAllowed(msg.weaponId))return;
       // No shooting in lobby state.
       if (room.state !== "playing") return;
       // No shooting during the pre-match countdown (bots are frozen, but
@@ -3824,7 +3760,6 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
             quickReloadSeconds:weapon.special.quickReloadSeconds,
             bolt:true,boltCharges:0,
             modifiers:{
-              frontier:room.mode==="frontier",
               perkMultiplier:reloadDurationMultiplier(cadenceLoadout?.perkId),
               survivalMultiplier:room.mode === "survival" ? survivalReloadMultiplier(
                 room.survivalRanks.get(p.id) ?? {}, now - (room.survivalLastKillAt.get(p.id) ?? -Infinity)
@@ -3838,13 +3773,6 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
         const last=room.akimboLastHandShot.get(key)??{left:-Infinity,right:-Infinity};
         last[acceptedHand]=now;
         room.akimboLastHandShot.set(key,last);
-      }
-      if(room.mode==="frontier"){
-        room.frontierAmmoRemaining??=new Map();
-        const mag=weapon.stats.magSize;
-        const remaining=room.frontierAmmoRemaining.get(p.id)??(mag+frontierReserveAmmo(mag*3));
-        if(remaining<=0)return;
-        room.frontierAmmoRemaining.set(p.id,remaining-1);
       }
       p.lastShotAt = now;
       clearSpawnProtection(room, p); // accepted shot immediately removes visual shield + immunity
@@ -4417,71 +4345,6 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     bot.weaponId=next;ai.nextWeaponSwitchAt=now+1800;ai.nextShotAt=now+450;
     ai.reloadingUntil=0;
   }
-  // Scavenge a nearby full kit once the bot has exhausted both firearms.
-  if(room.mode==="frontier" && weaponById(bot.weaponId).category==="melee" &&
-     (ai.secondaryAmmoInMag??0)<=0 && !room.orbitalHolders.has(bot.id)){
-    const nearby=[...room.droppedWeapons.values()].map(drop=>({drop,
-      distance:Math.hypot(bot.pos[0]-drop.pos[0],bot.pos[2]-drop.pos[2])}))
-      .filter(item=>item.distance<=2.25 && Date.now()<item.drop.expiresAt)
-      .sort((a,b)=>a.distance-b.distance)[0]?.drop;
-    if(nearby){
-      const kit=cloneFrontierLoadout(nearby.loadout);
-      const primaryId=kit.emptyPrimary?(kit.secondaryWeaponId??"pistol_side"):kit.weaponId;
-      const secondaryId=kit.secondaryWeaponId??"pistol_side";
-      const primaryAtt=kit.emptyPrimary?kit.secondaryAttachments:kit.attachments;
-      const secondaryAtt=kit.emptyPrimary?kit.attachments:kit.secondaryAttachments;
-      bot.loadout=kit;room.loadouts.set(bot.id,kit);
-      ai.ammoInMag=botMagazineCapacity(primaryId,primaryAtt??emptyBotAttachments());
-      ai.secondaryAmmoInMag=kit.emptyPrimary?0:botMagazineCapacity(secondaryId,secondaryAtt??emptyBotAttachments());
-      bot.weaponId=primaryId;bot.weaponSkinId=kit.emptyPrimary?(kit.secondaryWeaponSkinId??"default"):kit.weaponSkinId;
-      ai.frontierAmmoRemaining=ai.ammoInMag+ai.secondaryAmmoInMag+frontierReserveAmmo(Math.max(ai.ammoInMag,ai.secondaryAmmoInMag)*3);
-      room.droppedWeapons.delete(nearby.id);ai.reloadingUntil=0;ai.burstShotsLeft=0;ai.nextShotAt=now+350;
-    }
-  }
-  // Frontier bots fall back to their sidearm when their current magazine is
-  // empty, then to their configured melee weapon when both firearms are dry.
-  // Keep Frontier's empty-magazine fallback identical to the offline bot simulation.
-  if(room.mode==="frontier" && !ai.wonderEquippedUntil && !room.orbitalHolders.has(bot.id)){
-    const kit=bot.loadout;
-    const melee=kit.meleeWeaponId??"knife_tactical";
-    const fallback=resolveFrontierBotWeaponFallback({
-      currentWeaponId:bot.weaponId,primaryWeaponId:kit.weaponId,
-      secondaryWeaponId:kit.secondaryWeaponId,meleeWeaponId:melee,
-      ammoInMag:ai.ammoInMag,inactiveAmmoInMag:ai.secondaryAmmoInMag,
-      totalAmmoRemaining:ai.frontierAmmoRemaining,
-      meleeMagazineSize:weaponById(melee).stats.magSize,now,nextSwitchAt:ai.nextWeaponSwitchAt,
-    });
-    if(fallback){
-      bot.weaponId=fallback.weaponId;ai.ammoInMag=fallback.ammoInMag;
-      ai.secondaryAmmoInMag=fallback.inactiveAmmoInMag;
-      ai.nextWeaponSwitchAt=fallback.nextSwitchAt;
-      ai.reloadingUntil=0;ai.burstShotsLeft=0;
-    }
-  }
-  // Frontier crossbow bots retrieve their own recoverable bolts just as
-  // human crossbow users can. Keep ownership and radius checks server-side.
-  if(room.mode==="frontier"){
-    const boltWeapon=weaponById("crossbow_reclaimer");
-    const boltSpecial=boltWeapon.special;
-    const boltIsPrimary=bot.loadout.weaponId==="crossbow_reclaimer";
-    const boltIsSecondary=bot.loadout.secondaryWeaponId==="crossbow_reclaimer";
-    const boltAttachments=boltIsSecondary?bot.loadout.secondaryAttachments:bot.loadout.attachments;
-    const boltEquipped=boltIsPrimary||boltIsSecondary;
-    const boltIsActive=bot.weaponId==="crossbow_reclaimer";
-    const pickupRadius=boltSpecial?.kind==="bolt"?boltSpecial.pickupRadius:0;
-    if(boltEquipped && boltAttachments?.magazine!=="mag_bolt_quiver" && pickupRadius>0){
-      for(const bolt of room.droppedBolts.values()){
-        if(bolt.ownerId!==bot.id || now>=bolt.expiresAt)continue;
-        if(Math.hypot(bot.pos[0]-bolt.pos[0],bot.pos[2]-bolt.pos[2])>pickupRadius)continue;
-        const capacity=botMagazineCapacity("crossbow_reclaimer",boltAttachments);
-        if(boltIsActive)ai.ammoInMag=Math.min(capacity,ai.ammoInMag+1);
-        else ai.secondaryAmmoInMag=Math.min(capacity,(ai.secondaryAmmoInMag??0)+1);
-        room.droppedBolts.delete(bolt.id);
-        io.to(room.id).emit("message",{t:"boltRemoved",id:bolt.id} as S2C);
-        break;
-      }
-    }
-  }
   const flashBlinded=(room.equipmentFlashUntil.get(bot.id)??0)>now;
   if(flashBlinded){ai.targetId=null;ai.lastSighting=null;ai.lastAlert=null;}
   else hearBotNoise(room,bot,now);
@@ -4675,7 +4538,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   else if(ai.targetId){ai.targetId=null;ai.nextDecisionAt=0;}
   // Tactical use follows actual target acquisition and ballistics; normal gun
   // aim and movement remain in the existing AI pipeline below.
-  if(target && !ai.boss && room.mode!=="gungame" && room.mode!=="frontier" &&
+  if(target && !ai.boss && room.mode!=="gungame" &&
       now >= (room.equipmentBotNextAt.get(bot.id)??Infinity)){
     const def=equipmentById(bot.loadout.equipmentId);
     const dist=Math.hypot(target.pos[0]-bot.pos[0],target.pos[2]-bot.pos[2]);
@@ -4940,7 +4803,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
 
     if(meleeInRange)ai.sprinting=false;
 
-    if (!ai.sprinting && (clearShot||meleeInRange) && reacted && now > ai.nextShotAt && ai.ammoInMag > 0 && (room.mode!=="frontier"||weapon.category==="melee"||(ai.frontierAmmoRemaining??0)>0) && now > ai.reloadingUntil && !burstPaused && (weapon.id!==ORBITAL_REAPER_ID||dist<=ORBITAL_PULSE_RADIUS)) {
+    if (!ai.sprinting && (clearShot||meleeInRange) && reacted && now > ai.nextShotAt && ai.ammoInMag > 0 && now > ai.reloadingUntil && !burstPaused && (weapon.id!==ORBITAL_REAPER_ID||dist<=ORBITAL_PULSE_RADIUS)) {
       const aimYaw = bot.yaw + ai.sprayDriftYaw + (Math.random() - 0.5) * (baseAimJitter + distSpread + missSpread);
       const aimPitch = bot.pitch + ai.sprayDriftPitch + (Math.random() - 0.5) * (baseAimJitter + distSpread + missSpread);
       const dir = dirFromYawPitch(aimYaw, aimPitch);
@@ -4984,7 +4847,6 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
           suppressed:activeAttachments.barrel==="barrel_suppressor"});
       }
       if(weapon.category!=="melee")ai.ammoInMag--;
-      if(room.mode==="frontier"&&weapon.category!=="melee")ai.frontierAmmoRemaining=Math.max(0,(ai.frontierAmmoRemaining??0)-1);
       clearSpawnProtection(room, bot); // bot firing also cancels its protective shield
       ai.lastFiredAt = now;
       // Accumulate spray drift from this shot.
@@ -5016,7 +4878,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       const durationMs = botReloadDurationMs({
         reloadStyle: weapon.stats.reloadStyle, reloadPerRound: weapon.stats.reloadPerRound,
         effectiveReloadTime: eff.reloadTime, magazineSize: eff.magSize,
-        weaponReloadTime: weapon.stats.reloadTime, frontier: room.mode === "frontier",
+        weaponReloadTime: weapon.stats.reloadTime,
         perkMultiplier: reloadDurationMultiplier(perk),
       });
       ai.reloadingUntil = now + durationMs;
@@ -5030,11 +4892,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     const orderGoal=squadIntent({self:bot,allies:allCombatants(room),mode:room.mode,now,critical:room.mode==="ctf"&&(!!room.flags.red.carrierId||!!room.flags.blue.carrierId||ai.ctfGuarding)});
     if(orderGoal){ai.wanderTarget=[...orderGoal.goal];ai.highGroundPatrol=null;}
     const patrolGoal=ai.highGroundPatrol;
-    const scavengerDrop=room.mode==="frontier"&&weapon.category==="melee"&&(ai.secondaryAmmoInMag??0)<=0
-      ?[...room.droppedWeapons.values()].map(drop=>({drop,distance:Math.hypot(bot.pos[0]-drop.pos[0],bot.pos[2]-drop.pos[2])}))
-        .filter(item=>item.distance<=35&&Date.now()<item.drop.expiresAt).sort((x,y)=>x.distance-y.distance)[0]?.drop
-      :undefined;
-    const patrolPoint=scavengerDrop?scavengerDrop.pos:patrolGoal?cityHighGroundStep(bot.pos,patrolGoal,
+    const patrolPoint=patrolGoal?cityHighGroundStep(bot.pos,patrolGoal,
       roomCoverNear(room,bot.pos[0],bot.pos[2],35)):ai.wanderTarget;
     const navPoint=botMapRouteGoal(room.map.id,bot.pos,patrolPoint);
     const dx=navPoint[0]-bot.pos[0],dz=navPoint[2]-bot.pos[2];
@@ -5439,7 +5297,6 @@ function purgePlayerStateFromRoom(room: Room, playerId: string): void {
   room.burstState.delete(playerId);
   room.hardpointPlayerObjectiveMs.delete(playerId);
   room.searchDestroyPlayerActions.delete(playerId);
-  room.frontierAmmoRemaining?.delete(playerId);
   playerStepByRoom.get(room)?.delete(playerId);
   const keyPrefix = playerId + ":";
   for (const key of [...room.wonderCharges.keys()]) {
@@ -5725,7 +5582,6 @@ async function handle(socket: any, msg: C2S) {
     case "useEquipment": {
       const room = rooms.get(socketToRoom.get(socket.id) ?? "");
       if (!room || !room.players.has(socket.id)) return;
-      if(room.mode==="frontier"){socket.emit("message",{t:"equipmentRejected",reason:"Frontier rules disable tactical equipment."} as S2C);return;}
       const left = serverUseEquipment(room, socket.id);
       // A rejected intent also corrects the client's predicted ammo count.
       const remaining = left ?? (room.equipmentCharges.get(socket.id) ??
@@ -5939,7 +5795,6 @@ async function handle(socket: any, msg: C2S) {
       const room=rooms.get(socketToRoom.get(socket.id)??"");
       const player=room?.players.get(socket.id);
       if(!room||!player)return;
-      if(room.mode==="frontier"&&!frontierWeaponIdAllowed(msg.weaponId))return;
       fireServerShot(room,player,msg);
       break;
     }
@@ -6020,12 +5875,9 @@ async function handle(socket: any, msg: C2S) {
         bolt: special?.kind === "bolt",
         boltCharges: room.boltCharges.get(socket.id) ?? 0,
         modifiers: {
-          frontier: room.mode === "frontier",
           perkMultiplier: reloadDurationMultiplier(loadout?.perkId),
           survivalMultiplier: room.mode === "survival"
             ? survivalReloadMultiplier(room.survivalRanks.get(socket.id)??{},Date.now()-(room.survivalLastKillAt.get(socket.id)??-Infinity)) : 1,
-          akimboSingleHand: msg.frontierAkimboReloadCount === 1 &&
-            room.mode === "frontier" && isAkimboWeapon(player.weaponId,reloadAtts?.grip),
         },
       });
       const reloadMs = reloadWindow.ms;
@@ -6038,32 +5890,6 @@ async function handle(socket: any, msg: C2S) {
       room.reloadingPlayers.set(socket.id,Date.now()+reloadMs);
       io.to(room.id).emit("message", { t: "reloadFx", playerId: socket.id } as S2C);
       break;
-    }
-    case "pickupWeapon": {
-      const room=rooms.get(socketToRoom.get(socket.id)??"");
-      if(!room||room.mode!=="frontier"||room.state!=="playing")return;
-      const player=room.players.get(socket.id),drop=room.droppedWeapons.get(msg.dropId);
-      if(!player?.alive||!drop||Date.now()>=drop.expiresAt||
-        Math.hypot(player.pos[0]-drop.pos[0],player.pos[2]-drop.pos[2])>2.25)return;
-      const received=cloneFrontierLoadout(drop.loadout);
-       room.loadouts.set(socket.id,received);
-       const activeSlot=received.emptyPrimary?"secondary":"primary";
-       const activeId=activeSlot==="secondary"?(received.secondaryWeaponId??"pistol_side"):received.weaponId;
-       const activeAttachments=activeSlot==="secondary"?received.secondaryAttachments:received.attachments;
-       player.weaponId=activeId;
-       player.weaponSkinId=activeSlot==="secondary"?(received.secondaryWeaponSkinId??received.weaponSkinId):received.weaponSkinId;
-       player.playerSkinId=received.playerSkinId??player.playerSkinId;
-       player.charmId=activeSlot==="secondary"?(received.secondaryCharmId??"none"):(received.primaryCharmId??"none");
-       player.nameplateId=received.nameplateId??"standard";
-       const primaryMag=received.emptyPrimary?0:computeEffectiveStats(weaponById(received.weaponId),received.attachments).magSize;
-       const secondaryMag=computeEffectiveStats(weaponById(received.secondaryWeaponId??"pistol_side"),received.secondaryAttachments??{sight:null,barrel:null,grip:null,magazine:null}).magSize;
-       room.frontierAmmoRemaining??=new Map();
-       const ammoRemaining=primaryMag+secondaryMag+frontierReserveAmmo(Math.max(primaryMag,secondaryMag)*3);
-       room.frontierAmmoRemaining.set(socket.id,ammoRemaining);
-       room.boltReadyAt.delete(socket.id);room.boltCharges.set(socket.id,0);
-       room.droppedWeapons.delete(drop.id);
-       io.to(room.id).emit("message",{t:"weaponPickup",id:drop.id,playerId:socket.id,weaponId:activeId,slot:activeSlot,skinId:player.weaponSkinId,attachments:activeAttachments,ammoRemaining,loadout:received} as S2C);
-       break;
     }
     case "recoverBolt": {
       const room = rooms.get(socketToRoom.get(socket.id) ?? "");
@@ -6094,37 +5920,9 @@ async function handle(socket: any, msg: C2S) {
       io.to(room.id).emit("message", { t: "boltRecovered", id: bolt.id, ownerId: socket.id } as S2C);
       break;
     }
-    case "queueFrontierLoadout": {
-      const room=rooms.get(socketToRoom.get(socket.id)??"");
-      if(!room||room.mode!=="frontier"||room.state!=="playing"||room.ended||!room.players.has(socket.id)||!isFrontierLoadoutPresetId(msg.presetId))return;
-      const current=room.loadouts.get(socket.id);
-      if(!current)return;
-      const loadout=frontierSafeLoadout(frontierLoadoutForPreset(current,msg.presetId));
-      const player=room.players.get(socket.id);
-      // The join-time selector chooses the kit for this first life. Later
-      // changes remain queued and are committed at the next respawn.
-      const applyImmediately=!!player&&player.kills===0&&player.deaths===0;
-      if(applyImmediately){
-        room.pendingLoadouts.delete(socket.id);
-        room.loadouts.set(socket.id,loadout);
-        player.weaponId=loadout.emptyPrimary?(loadout.secondaryWeaponId??"pistol_side"):loadout.weaponId;
-        player.weaponSkinId=loadout.weaponSkinId;
-        player.playerSkinId=loadout.playerSkinId;
-        player.charmId=loadout.primaryCharmId??"none";
-        player.nameplateId=loadout.nameplateId??"standard";
-        room.frontierAmmoRemaining??=new Map();
-        const atts=loadout.secondaryWeaponId===player.weaponId?loadout.secondaryAttachments:loadout.attachments;
-        const mag=computeEffectiveStats(weaponById(player.weaponId),atts).magSize;
-        room.frontierAmmoRemaining.set(player.id,mag+frontierReserveAmmo(mag*3));
-      }else{
-        room.pendingLoadouts.set(socket.id,loadout);
-      }
-      socket.emit("message",{t:"loadoutQueued",loadout,applyImmediately} as S2C);
-      break;
-    }
     case "queueLoadout": {
       const room = rooms.get(socketToRoom.get(socket.id) ?? "");
-      if (!room || room.state !== "playing" || room.ended || room.mode === "gungame" || room.mode === "frontier") return;
+      if (!room || room.state !== "playing" || room.ended || room.mode === "gungame") return;
       const playerKey = room.playerKeys.get(socket.id);
       if (!room.players.has(socket.id) || !playerKey) return;
       // The packet is untrusted: check ownership, perks, skins and attachments
@@ -6152,7 +5950,6 @@ async function handle(socket: any, msg: C2S) {
       if (!loadout) return;
       let newWeaponId = p.weaponId;
       if (msg.slot === "primary") {
-        if(loadout.emptyPrimary)return;
         newWeaponId = loadout.weaponId;
       }
       else if (msg.slot === "secondary") {
@@ -6169,14 +5966,10 @@ async function handle(socket: any, msg: C2S) {
         if(!selected?.wonder || selected.disabled)return;
         newWeaponId=selected.id;
       }
-      // Validate the weapon exists and remains within the Frontier weapon set.
-      if(room.mode==="frontier"&&msg.slot!=="melee"&&!frontierWeaponIdAllowed(newWeaponId))return;
-
       const w = weaponById(newWeaponId);
 
       if (!w) return;
 
-      if(room.mode==="frontier"&&msg.slot==="melee"&&w.category!=="melee")return;
       p.weaponId = newWeaponId;
       p.riotShieldRaised=false;
       room.reloadingPlayers.delete(socket.id);
@@ -6230,10 +6023,6 @@ async function handle(socket: any, msg: C2S) {
       const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const cfg = msg.config;
-      if(cfg.mode==="frontier"||cfg.mapId==="dustwater"){
-        socket.emit("message",{t:"roomError",message:"Frontier mode and Dustwater are temporarily disabled."} as S2C);
-        break;
-      }
       if(cfg.operationId!==undefined&&!operationConfigValid(cfg)){
         socket.emit("message",{t:"roomError",message:"Invalid Operations mission or map selection."} as S2C);break;
       }
