@@ -62,8 +62,7 @@ describe("shared weapon firing cadence", () => {
     expect(hit!.distance).toBeGreaterThan(0);
   });
 
-  test("Frontier is temporarily absent from the published mode catalog", () => {
-    expect(MATCH_MODES.frontier).toBeUndefined();
+  test("TDM keeps its default score limit", () => {
     expect(MATCH_MODES.tdm.defaultScoreLimit).toBe(60);
   });
 });

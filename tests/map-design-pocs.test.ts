@@ -113,11 +113,8 @@ import {CTF_LAYOUTS} from "../src/lib/ctf-layouts";
 
 describe("Search & Destroy objective locations",()=>{
   test("sites are distributed into covered map areas rather than a shared open lane",()=>{
-    const dustwater=searchDestroySitesForMap("dustwater",112);
     const verdant=searchDestroySitesForMap("compound",148);
     const ridgefall=searchDestroySitesForMap("skybridge",140);
-    expect(dustwater[0].pos).toEqual([-12,0,-15]);
-    expect(dustwater[1].pos).toEqual([15,0,25]);
     expect(verdant[0].pos).toEqual([-78,0,50]);
     expect(verdant[1].pos).toEqual([108,0,50]);
     expect(ridgefall[0].pos).toEqual([-110,0,15]);
@@ -128,7 +125,7 @@ describe("Search & Destroy objective locations",()=>{
         Math.max(0,Math.abs(site.pos[0]-box.pos[0])-box.size[0]),
         Math.max(0,Math.abs(site.pos[2]-box.pos[2])-box.size[2]),
       )));
-    for(const [sites,map] of [[dustwater,MAPS.dustwater],[verdant,MAPS.compound],[ridgefall,MAPS.skybridge]] as const)
+    for(const [sites,map] of [[verdant,MAPS.compound],[ridgefall,MAPS.skybridge]] as const)
       for(const site of sites)expect(covered(site,map)).toBeLessThanOrEqual(25);
 
     // Forest Warfare uses both halves of its own map: one site on the valley
@@ -150,7 +147,7 @@ describe("Search & Destroy objective locations",()=>{
     expect(insideSearchDestroySite(canopySite,at(canopySite.pos[0],canopySite.pos[1],canopySite.pos[2]))).toBe(true);
     expect(insideSearchDestroySite(floorSite,at(floorSite.pos[0],canopySite.pos[1],floorSite.pos[2]))).toBe(false);
 
-    // Expanded S&D, Hardpoint, Frontier, CTF, and mode-parity maps all have clear, walkable objective sites & spawns.
+    // Expanded S&D, Hardpoint, CTF, and mode-parity maps all have clear, walkable objective sites & spawns.
     for(const mapId of ["compound","skybridge","bunker","shipyard","whiteout_depot","emberhold"] as const){
       expect(mapAllowedForMode("searchdestroy",mapId)).toBe(true);
       const sites=searchDestroySitesForMap(mapId,MAPS[mapId].size);

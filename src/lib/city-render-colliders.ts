@@ -61,8 +61,8 @@ export function hiddenCityColliderKeys(
     }
   }
   // Interior furniture, bandstand columns and fully modelled solid props apply
-  // to every biome: Dustwater's diner/library/workshop use the same building
-  // grammar as Afterlight and used to draw stone proxies over their fixtures.
+  // to every biome: Afterlight's diner/library/workshop use the same building
+  // grammar and used to draw stone proxies over their fixtures.
   for (const key of hiddenDetailedPropColliderKeys(props, authoredFeatures)) hidden.add(key);
   return hidden;
 }

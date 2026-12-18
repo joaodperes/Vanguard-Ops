@@ -76,7 +76,7 @@ Notes that matter when changing it:
   changed, which is what keeps that tick free.
 - **It is deliberately map-agnostic.** `mapAllowedForMode` short-circuits to true
   for this mode: it asks nothing of a map beyond two spawn pools, so a layout
-  pass cannot orphan it. Disabled maps (currently Dustwater) stay disabled.
+  pass cannot orphan it.
 - **The mark is a body, not a label.** A chevron-and-ring marker hangs over the
   marked operative; it is hidden when the local player carries the mark and
   whenever the target is dead. The radar shows nobody as friendly: contacts

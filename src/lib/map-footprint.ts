@@ -16,7 +16,6 @@ import { openStairCorridors, openStairWells } from "./stair-design";
 export type MapPace = "compact" | "balanced" | "tactical";
 export const MAP_FOOTPRINT: Record<MapId, { scale: number; pace: MapPace; description: string }> = {
   emberhold: {scale:1,pace:"balanced",description:"A stone keep with four crossings over a lethal lava moat"},
-  dustwater: {scale:1,pace:"balanced",description:"A western boomtown with connected interiors, rooftop routes and a water-tower overlook"},
   whiteout_depot: {scale:1,pace:"balanced",description:"Snowbound freight sheds, covered rail platforms and a sheltered service gallery"},
   floodgate: {scale:1,pace:"tactical",description:"16v16 CTF · covered turbine hall, spillway pressure purges and maintenance-yard flanks"},
   orbital_nexus: {scale:1,pace:"balanced",description:"Mirrored flag vaults, reactor deck, jet launch pads and three assault lanes"},
@@ -84,10 +83,10 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // pre-district layouts) used to silently delete authored props placed metres
   // away from them; the spawn balancer already refuses anchors that a compiled
   // prop body covers, so prop placement no longer has to work around them.
-  const fullyAuthored=base.id==="dustwater"||base.id==="shipyard"||base.id==="skybridge"||
+  const fullyAuthored=base.id==="shipyard"||base.id==="skybridge"||
     base.id==="whiteout_depot"||base.id==="bunker"||base.id==="floodgate";
   const activeLegacySpawns={
-    // Dustwater, Breakwater and Ridgefall are fully authored: their obsolete
+    // Breakwater and Ridgefall are fully authored: their obsolete
     // arena spawns must not clear props around the old coordinate set, which
     // silently deleted a third of the freight in the container yard.
     ffa:fullyAuthored?[]:isAfterlight?scaledBase.spawns.ffa.slice(-6):scaledBase.spawns.ffa,
@@ -116,13 +115,13 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // Preserve the source outer-ring entries as the final entries for diagnostics.
   const addSpawns=(team:"ffa"|"red"|"blue")=>{
     const old=scaledBase.spawns[team], outerLen=team==="ffa"?6:3;
-    if(base.id==="skybridge"||base.id==="dustwater")return plan.spawns[team].map(p=>[...p] as Vec3);
+    if(base.id==="skybridge")return plan.spawns[team].map(p=>[...p] as Vec3);
     if(isAfterlight)return [...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
     return [...old.slice(0,-outerLen),...plan.spawns[team].map(p=>[...p] as Vec3),...old.slice(-outerLen)];
   };
   // Breakwater is now fully authored in its JSON document. Retire the old
   // legacy pile of broad stairs, loose planks and generic container boxes.
-  const legacyCoverSource=(base.id==="dustwater"||base.id==="shipyard"?[]:scaledBase.cover).filter(c=>{
+  const legacyCoverSource=(base.id==="shipyard"?[]:scaledBase.cover).filter(c=>{
     if(base.id!=="shipyard"||c.kind!=="cover")return true;
     const stairs=scaledBase.cover.filter(b=>b.kind==="stair"&&
       (Math.abs(b.pos[0])>24||Math.abs(b.pos[2])>24));
@@ -146,7 +145,7 @@ export function applyMapFootprint(base:MapDef,draft?:{blueprint:MapBlueprint;the
   // Ridgefall replaces the old skybridge arena. The inherited breakable wall
   // at (0,-28) sat inside the new central staircase, could absorb shots and
   // was not a usable doorway. Keep only authored factory hazards instead.
-  const legacyEnvironmentSource=(base.id==="dustwater"||base.id==="shipyard")?[]:base.id==="skybridge"
+  const legacyEnvironmentSource=(base.id==="shipyard")?[]:base.id==="skybridge"
     ?(scaledBase.environment??[]).filter(o=>o.id!=="skybridge_wall")
     :scaledBase.environment??[];
   const legacyEnvironment=compileVisibleLegacyBoxes(

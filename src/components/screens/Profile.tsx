@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ArrowLeft, Trophy, Target, Skull, Zap, Coins, TrendingUp, Award, Crown, Star, Clock, Crosshair, Flame, Swords, Shield, Users, Sparkles, Calendar, LogOut, UserCircle, GraduationCap } from "lucide-react";
 
 interface MatchRecordView {
-  id: string; mode: string; modeStats?: { searchDestroy?: { playerRoundsWon?: number; redRounds:number; blueRounds:number }; hardpoint?: { playerObjectiveSeconds?: number }; frontier?: { ammoRemaining:number } }; online: boolean; kills: number; deaths: number;
+  id: string; mode: string; modeStats?: { searchDestroy?: { playerRoundsWon?: number; redRounds:number; blueRounds:number }; hardpoint?: { playerObjectiveSeconds?: number } }; online: boolean; kills: number; deaths: number;
   headshots: number; score: number; placement: number; won: boolean;
   durationSec: number; weaponId: string; playedAt: string;
 }
@@ -517,7 +517,7 @@ export function Profile() {
                   </thead>
                   <tbody>
                     {matches.map((m) => {
-                      const Icon = m.mode === "tdm" ? Shield : m.mode === "survival" ? Skull : m.mode === "gungame" || m.mode === "frontier" ? Swords : m.mode === "searchdestroy" ? Target : m.mode === "hardpoint" ? Crosshair : Users;
+                      const Icon = m.mode === "tdm" ? Shield : m.mode === "survival" ? Skull : m.mode === "gungame" ? Swords : m.mode === "searchdestroy" ? Target : m.mode === "hardpoint" ? Crosshair : Users;
                       const w = weaponById(m.weaponId);
                       const ago = formatAgo(new Date(m.playedAt));
                       const modeLabel = contentLabel("mode", m.mode);
@@ -529,8 +529,7 @@ export function Profile() {
                               <span className="uppercase text-xs">{modeLabel}</span>
                               {m.modeStats?.searchDestroy&&<span className="text-[9px] text-amber-300">ROUNDS {m.modeStats.searchDestroy.playerRoundsWon??0}</span>}
                               {m.modeStats?.hardpoint&&<span className="text-[9px] text-emerald-300">HILL {m.modeStats.hardpoint.playerObjectiveSeconds??0}s</span>}
-                              {m.modeStats?.frontier&&<span className="text-[9px] text-amber-200">AMMO {m.modeStats.frontier.ammoRemaining}</span>}
-                              {m.online && <span className="text-[9px] text-emerald-400 px-1 rounded bg-emerald-500/10">ONLINE</span>}
+                                                            {m.online && <span className="text-[9px] text-emerald-400 px-1 rounded bg-emerald-500/10">ONLINE</span>}
                             </span>
                           </td>
                           <td className="text-center px-2 py-2">

@@ -54,7 +54,7 @@ describe("crossbow reload/nock parity", () => {
 
   test("server and client compute the identical nock window", () => {
     const stats = computeEffectiveStats(crossbow, { sight: null, barrel: null, grip: null, magazine: null });
-    const modifiers = { frontier: false, perkMultiplier: 0.8, survivalMultiplier: 1 };
+    const modifiers = { perkMultiplier: 0.8, survivalMultiplier: 1 };
     for (const charges of [0, 1, 3]) {
       const reclaimed = charges > 0;
       // Client: crossbowReloadCycleMs in seconds, then the shared modifier pass.

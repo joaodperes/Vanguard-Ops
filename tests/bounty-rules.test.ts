@@ -1,4 +1,4 @@
-/** Most Wanted (`bounty`) — the mode that replaced Frontier.
+/** Most Wanted (`bounty`).
  *
  *  The interesting part of this mode is entirely arithmetic, so the arithmetic
  *  is tested directly: what the mark is worth, what a kill pays, how the marked
@@ -147,8 +147,6 @@ describe("Most Wanted registration", () => {
 
   test("it runs on every enabled map, and the disabled one stays disabled", () => {
     for (const map of MAP_LIST) expect(mapAllowedForMode("bounty", map.id)).toBe(true);
-    expect(mapAllowedForMode("bounty", "dustwater")).toBe(false);
-    expect(MAP_LIST.some(map => map.id === "dustwater")).toBe(false);
   });
 
   test("the scoreboard and countdown name it", () => {

@@ -54,7 +54,7 @@ export interface MatchResultInput {
   headshots: number;
   assists?: number;
   won: boolean;
-  mode: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "frontier";
+  mode: "ffa" | "tdm" | "survival" | "gungame" | "killconfirmed" | "ctf" | "searchdestroy" | "hardpoint" | "bounty";
   score: number;
   // Personal Kill Confirmed objective stats (separate from kills).
   confirmations?: number;
@@ -96,7 +96,6 @@ export interface MatchResultInput {
   modeStats?: {
     searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number; plants?:number; defuses?:number };
     hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number };
-    frontier?: { ammoRemaining:number };
   };
 }
 
@@ -712,8 +711,6 @@ function metricDelta(metric: ChallengeMetric, m: MatchResultInput): number {
     case "hardpoint_objective_seconds": return m.mode === "hardpoint" ? (m.modeStats?.hardpoint?.playerObjectiveSeconds ?? 0) : 0;
     case "hardpoint_kills": return m.mode === "hardpoint" ? m.kills : 0;
     case "hardpoint_wins": return m.mode === "hardpoint" && m.won ? 1 : 0;
-    case "frontier_kills": return m.mode === "frontier" ? m.kills : 0;
-    case "frontier_wins": return m.mode === "frontier" && m.won ? 1 : 0;
     case "headshots": return m.headshots;
     case "wins": return m.won ? 1 : 0;
     case "matches": return 1;

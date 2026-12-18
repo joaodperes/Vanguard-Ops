@@ -59,7 +59,6 @@ export interface ResolvedMapLighting {
 
 const NIGHT_PALETTE_BY_BIOME: Record<string, { sky: string; fog: string; fogNearScale: number; fogFarScale: number }> = {
   city_day:         { sky: "#17223d", fog: "#29385b", fogNearScale: 0.92, fogFarScale: 0.78 },
-  western:          { sky: "#0f1529", fog: "#1e243c", fogNearScale: 0.88, fogFarScale: 0.82 },
   snow_rail:        { sky: "#101b2c", fog: "#20324a", fogNearScale: 0.85, fogFarScale: 0.76 },
   jungle:           { sky: "#0b191f", fog: "#162b30", fogNearScale: 0.85, fogFarScale: 0.72 },
   forest_warfare:   { sky: "#0c1722", fog: "#172736", fogNearScale: 0.80, fogFarScale: 0.72 },
