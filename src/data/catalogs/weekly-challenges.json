@@ -445,32 +445,6 @@
     "eliteEligible": false
   },
   {
-    "id": "wk_frontier_kills_50",
-    "metric": "frontier_kills",
-    "goal": 50,
-    "rewardXp": 1800,
-    "rewardCredits": 600,
-    "title": "High Noon",
-    "description": "Get 50 kills in Frontier",
-    "icon": "Crosshair",
-    "focus": "operations",
-    "category": "weekly",
-    "eliteGoal": 150
-  },
-  {
-    "id": "wk_frontier_wins_5",
-    "metric": "frontier_wins",
-    "goal": 5,
-    "rewardXp": 2000,
-    "rewardCredits": 650,
-    "title": "Frontier Champion",
-    "description": "Win 5 Frontier matches",
-    "icon": "Trophy",
-    "focus": "operations",
-    "category": "weekly",
-    "eliteEligible": false
-  },
-  {
     "id": "wk_map_compound_60",
     "metric": "kills",
     "goal": 60,
@@ -495,20 +469,6 @@
     "icon": "Shield",
     "focus": "operations",
     "mapId": "shipyard",
-    "eliteGoal": 110,
-    "category": "weekly"
-  },
-  {
-    "id": "wk_map_dustwater_60",
-    "metric": "kills",
-    "goal": 60,
-    "rewardXp": 1800,
-    "rewardCredits": 600,
-    "title": "Dustwater Frontier",
-    "description": "Get 60 kills on Dustwater this week",
-    "icon": "Shield",
-    "focus": "operations",
-    "mapId": "dustwater",
     "eliteGoal": 110,
     "category": "weekly"
   },

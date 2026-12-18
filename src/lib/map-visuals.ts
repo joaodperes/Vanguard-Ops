@@ -689,6 +689,11 @@ export function propColliders(props:readonly MapProp[],spawns:readonly Vec3[],au
         for(const side of [-1,1])result.push({kind:"cover",material:"reinforced",
           pos:[x,base+top/2,p.z+side*(depth/2-.12)],size:[halfStep,top/2,.12]});
       }
+      // The sloped shell is approximated by walkable stair slices. Cap its
+      // high end so the axis-aligned slices cannot be entered through the open
+      // end face (the source of the Breakwater container clipping report).
+      result.push({kind:"cover",material:"reinforced",
+        pos:[p.x+width/2-.12,base+h/2,p.z],size:[.12,h/2+.04,depth/2]});
       continue;
     }
     // Tower crane: lattice mast, boom and the hoist rope column. The rope spans

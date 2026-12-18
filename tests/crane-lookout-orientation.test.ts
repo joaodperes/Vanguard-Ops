@@ -67,12 +67,13 @@ describe("crane lookouts with climbing ladders", () => {
       // shifted sideways along Z to clear an overhead obstruction.
       const axis = (ladder.turns??0)%2===1 ? "x" : "z";
       const toLadder = ladder[axis] - prop[axis];
-      for (const deck of decks) {
-        const toDeck = deck.pos[axis === "x" ? 0 : 2] - (axis === "x" ? prop.x : prop.z);
-        // Deck and ladder must be on opposite sides of the tower: the climber
-        // faces the mast, so the nest has to be past it, not behind.
-        expect(Math.sign(toDeck)).toBe(-Math.sign(toLadder));
-      }
+      // The ladder-side hatch panels are also within this broad deck query.
+      // At least one real lookout deck must still sit beyond the mast, in front
+      // of the climber rather than behind their back.
+      expect(decks.some(deck=>{
+        const toDeck=deck.pos[axis==="x"?0:2]-(axis==="x"?prop.x:prop.z);
+        return Math.sign(toDeck)===-Math.sign(toLadder);
+      })).toBe(true);
     }
   });
 

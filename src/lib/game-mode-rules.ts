@@ -271,7 +271,6 @@ export interface HardpointZone { id: string; pos: ModeVec3; radius?: number }
  */
 export function hardpointZonesForMap(mapId: string): HardpointZone[] {
   const layouts: Record<string, readonly ModeVec3[]> = {
-    dustwater: [[-36,0,-28],[36,0,-28],[0,0,0],[-36,0,28],[36,0,28]],
     floodgate: [[-100,0,-20],[-50,0,20],[0,0,-20],[50,0,20],[100,0,-20]],
     whiteout_depot: [[-85,0,-25],[-85,0,25],[0,0,-45],[85,0,-25],[85,0,25]],
     compound: [[16,0,0],[-74,0,46],[96,0,18],[-22,0,-88],[22,0,48]],
@@ -280,7 +279,7 @@ export function hardpointZonesForMap(mapId: string): HardpointZone[] {
     emberhold: [[0,5,-32],[0,5,-76],[0,5,76],[-89,5,-20],[89,5,20]],
     bunker: [[-25,0,-25],[25,0,-25],[0,0,0],[-25,0,25],[25,0,25]],
   };
-  const positions = layouts[mapId] ?? layouts.dustwater;
+  const positions = layouts[mapId] ?? layouts.bunker;
   return positions.map((pos,index)=>({id:String(index),pos,radius:6.25}));
 }
 export interface HardpointState {

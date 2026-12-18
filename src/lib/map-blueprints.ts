@@ -132,6 +132,22 @@ export function regionBoundary(regions: readonly MapRegion[], height = 11): Cove
 
 export function featureBoxes(feature: MapFeature): CoverBox[] {
   const h=Math.max(0.3,feature.h),baseY=feature.y??0;
+  // Breakwater's mast-side ladder rises through a small hatch at the outer edge
+  // of this landing. Split the same authored platform into three solid panels
+  // so the ladder and player capsule can pass the deck, then step west onto it.
+  // Keeping this in featureBoxes means rendering, player/bot collision and
+  // server collision all receive identical geometry.
+  if(feature.id==="bw-crane-ladder-landing"&&feature.kind==="platform"){
+    const left=feature.x-feature.w/2,right=feature.x+feature.w/2;
+    const back=feature.z-feature.d/2,front=feature.z+feature.d/2;
+    const hatchX=13.2,hatchZ0=56.8,hatchZ1=58.8;
+    const y=baseY+h/2,halfY=h/2;
+    return [
+      {pos:[(left+hatchX)/2,y,feature.z],size:[(hatchX-left)/2,halfY,feature.d/2],kind:"platform"},
+      {pos:[(hatchX+right)/2,y,(back+hatchZ0)/2],size:[(right-hatchX)/2,halfY,(hatchZ0-back)/2],kind:"platform"},
+      {pos:[(hatchX+right)/2,y,(hatchZ1+front)/2],size:[(right-hatchX)/2,halfY,(front-hatchZ1)/2],kind:"platform"},
+    ];
+  }
   const main: CoverBox={pos:[feature.x,baseY+h/2,feature.z],size:[feature.w/2,h/2,feature.d/2],kind:feature.kind==="stairs"?"stair":feature.kind,...(feature.kind==="cover"?{material:feature.material??"reinforced",ballisticId:feature.material?feature.id:undefined}:{})};
   if(feature.kind==="stairs")return stairFeatureBoxes(feature);
   if(feature.kind!=="platform"||feature.autoStairs===false)return [main];

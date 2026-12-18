@@ -755,7 +755,7 @@ function createLobbyRoom(
   const id = genId("match");
   const mode = cfg.mode;
   if(mode==="frontier")loadout=frontierSafeLoadout(loadout);
-  const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":mode==="searchdestroy"||mode==="hardpoint"||mode==="frontier"?"dustwater":"compound",mode));
+  const map = makeEnvironmentMap(getMap((operationConfigValid(cfg)||mapAllowedForMode(mode,cfg.mapId))?cfg.mapId:mode==="ctf"?"forest_warfare":"compound",mode));
   const teamSize = cfg.teamSize;
   const capacity = roomCapacity(mode, teamSize, cfg.survivalPlayers === 2 ? 2 : 1);
   const config = DEFAULT_CONFIG(mode, mode === "survival" ? 0 : Math.max(0, capacity - 1));
@@ -3732,13 +3732,13 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
           room.wonderCharges.set(key,next);
         }
       }
-      const heatAtts = equippedLoadout?.secondaryWeaponId === p.weaponId
-        ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments;
-      const heat = effectiveHeatConfig(weapon,room.mode==="gungame"
-        ? {sight:null,barrel:null,grip:null,magazine:null}
-        : (heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null}));
+      const heatAtts = room.mode === "gungame"
+        ? room.gungameAttachments[weapon.id]
+        : (equippedLoadout?.secondaryWeaponId === p.weaponId
+          ? equippedLoadout.secondaryAttachments : equippedLoadout?.attachments);
+      const heat = effectiveHeatConfig(weapon, heatAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
       const heatIsConversion = heat!==null && weapon.special?.kind!=="heat";
-      const precisionChargeActive=room.mode!=="gungame"&&weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
+      const precisionChargeActive=weapon.id==="rifle_electron"&&heatAtts?.grip==="grip_precision_charge"&&room.adsStartedAt.has(p.id);
       const precisionHeldMs=precisionChargeActive?Math.max(0,now-(room.adsStartedAt.get(p.id)??now)):0;
       // Charge and heat are the same number: the held sight lifts this gauge and
       // the shot is worth whatever the gauge reads when it leaves.
@@ -5953,7 +5953,9 @@ async function handle(socket: any, msg: C2S) {
       if (usesWonderCharges(weaponById(player.weaponId)) || isThrowingKnife(player.weaponId)) return; // Never manually reload knives or Wonders.
       if(player.weaponId==="crossbow_reclaimer"&&magazine==="mag_bolt_heavy")
         return; // heavy bolts are never replenished by standard reload
-      const reloadAtts = loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments;
+      const reloadAtts = room.mode === "gungame"
+        ? room.gungameAttachments[player.weaponId]
+        : (loadout?.secondaryWeaponId === player.weaponId ? loadout.secondaryAttachments : loadout?.attachments);
       const special = weaponById(player.weaponId).special;
       const heatConfig = effectiveHeatConfig(weaponById(player.weaponId),reloadAtts ?? {sight:null,barrel:null,grip:null,magazine:null});
       // Heat cannons and heat CONVERSIONS both vent with R; the conversion
@@ -6197,6 +6199,10 @@ async function handle(socket: any, msg: C2S) {
       const loadout = await validatedMatchLoadout(verifiedPlayerKey, msg.loadout);
       if (socket.connected === false) return;
       const cfg = msg.config;
+      if(cfg.mode==="frontier"||cfg.mapId==="dustwater"){
+        socket.emit("message",{t:"roomError",message:"Frontier mode and Dustwater are temporarily disabled."} as S2C);
+        break;
+      }
       if(cfg.operationId!==undefined&&!operationConfigValid(cfg)){
         socket.emit("message",{t:"roomError",message:"Invalid Operations mission or map selection."} as S2C);break;
       }

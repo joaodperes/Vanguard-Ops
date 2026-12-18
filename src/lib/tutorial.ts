@@ -1,10 +1,9 @@
 /** Client-only onboarding state. Each guest/account keeps its own checkpoint. */
 import type { GameMode } from "./game-protocol";
 
-// The PvP briefing must cover every GameMode except Survival. Keep this
-// exhaustive when a new mode is added; tests also compare with the catalog.
+// The PvP briefing covers active modes; temporarily disabled modes are omitted.
 export type CompetitiveModeId = Exclude<GameMode, "survival">;
-export const COMPETITIVE_MODE_IDS = ["ffa", "tdm", "gungame", "killconfirmed", "ctf", "searchdestroy", "hardpoint", "frontier"] as const satisfies readonly CompetitiveModeId[];
+export const COMPETITIVE_MODE_IDS = ["ffa", "tdm", "gungame", "killconfirmed", "ctf", "searchdestroy", "hardpoint"] as const satisfies readonly CompetitiveModeId[];
 export const COMPETITIVE_MODE_GUIDES = {
   ffa: {
     label: "Free-For-All",
@@ -41,18 +40,12 @@ export const COMPETITIVE_MODE_GUIDES = {
     objective: "Capture the active hill and keep it uncontested to earn one point per second. Five hill locations rotate in a randomized order each match; the HUD shows the current hill's status and location, with a countdown during the final ten seconds.",
     tip: "Use the zone label (NW, NE, CENTER, SW or SE) to orient toward the active hill. Rotate before it moves; one teammate should hold the zone while others deny enemy approaches.",
   },
-  frontier: {
-    label: "Frontier",
-    objective: "Frontier is a Dustwater gunfight with hunting rifles, DMRs, revolvers, shotguns and the Reclaimer Crossbow. Choose one of four preset kits (Scout, Breacher, Hunter or Gunslinger); Gunslinger carries dual Bastion revolvers and no primary. Ammo is scarce: your magazine and reserve are one shared supply, so reloading moves rounds from reserve into the active magazine rather than creating ammo.",
-    tip: "Use E to dodge, take advantage of the enhanced sprint and jump, and move between boardwalks and interiors. Gunslinger tracks left and right cylinders separately—fire one gun at a time to conserve rounds and reload when you need to refill.",
-  },
-} as const satisfies Record<CompetitiveModeId, { label: string; objective: string; tip: string }>;
+} as const satisfies Partial<Record<CompetitiveModeId, { label: string; objective: string; tip: string }>>;
 
 
 /** Map briefing shown in the guide. Descriptions live here rather than in the
  * lobby's map cards: the cards stay compact, the guide explains the arena. */
 export const MAP_GUIDES = [
-  { id:"dustwater", label:"Dustwater", pace:"Compact", text:"A western boomtown. Connected interiors, rooftop routes and a water-tower overlook; short lanes favour SMGs and shotguns." },
   { id:"compound", label:"Verdant Ruins", pace:"Balanced", text:"Jungle courtyards around a mossy temple. Mid-range sightlines with rock and wall flanks, and no dominant high ground." },
   { id:"forest_warfare", label:"Greenwood", pace:"Balanced", text:"A long woodland valley with mirrored cover and climbable forest giants. The widest sightlines in rotation; bring reach." },
   { id:"bunker", label:"Blacksite", pace:"Compact", text:"Tight vault rooms and rapid circular flanks. Corners decide fights, so clear rooms with tacticals before you enter." },

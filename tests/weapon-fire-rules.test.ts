@@ -62,9 +62,8 @@ describe("shared weapon firing cadence", () => {
     expect(hit!.distance).toBeGreaterThan(0);
   });
 
-  test("Frontier kill limit is set to 40, lower than TDM (60) for limited-ammo mode", () => {
-    expect(MATCH_MODES.frontier.defaultScoreLimit).toBe(40);
-    expect(MATCH_MODES.frontier.defaultScoreLimit).toBeLessThan(MATCH_MODES.tdm.defaultScoreLimit);
-    expect(DEFAULT_CONFIG("frontier", 4).scoreLimit).toBe(40);
+  test("Frontier is temporarily absent from the published mode catalog", () => {
+    expect(MATCH_MODES.frontier).toBeUndefined();
+    expect(MATCH_MODES.tdm.defaultScoreLimit).toBe(60);
   });
 });

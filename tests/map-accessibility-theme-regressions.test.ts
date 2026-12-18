@@ -7,7 +7,7 @@ import {
   MAP_VISUAL_THEMES,cityBuildingBoxes,cityChurchTowerBoxes,cityEntranceDirection,mapProps,propColliders,
 } from "../src/lib/map-visuals";
 import {MAP_SURFACE_PATTERNS} from "../src/lib/map-theme-contract";
-import {botLadderAt,botLadderCrest,botLadderLanding} from "../src/lib/bot-physics";
+import {botLadderAt,botLadderCrest,botLadderLanding,botMoveBlocked,botPositionEmbedded} from "../src/lib/bot-physics";
 import {cityCoverKey,hiddenCityColliderKeys} from "../src/lib/city-render-colliders";
 import {
   FOREST_OBJECTS,FOREST_SMALL_TREE_TRUNK_HEIGHT,FOREST_PATHWAY_LIP,FOREST_CANOPY_TREES,
@@ -82,15 +82,28 @@ describe("Map accessibility and art-direction regressions",()=>{
     const landing=botLadderLanding(map.cover,ladder!.x,ladder!.z,ladder!.y??0);
     expect(landing).not.toBeNull();
     expect(landing![1]).toBeCloseTo(ladder!.h??0,5);
-    expect(Math.hypot(landing![0]-ladder!.x,landing![2]-ladder!.z)).toBeLessThan(.45);
-    const deck=map.cover.find(c=>c.kind==="platform"&&Math.abs(c.pos[0]-12.145)<.01&&
-      Math.abs(c.pos[2]-ladder!.z)<=c.size[2]+.2);
-    expect(deck).toBeDefined();
-    expect(deck!.pos[0]+deck!.size[0]-ladder!.x).toBeGreaterThan(.35);
-    // The ladder is offset from the crane's low boom chord, so the climber can
-    // crest with full body clearance instead of striking the walk plate.
+    expect(Math.hypot(landing![0]-ladder!.x,landing![2]-ladder!.z)).toBeLessThan(1.2);
+    const deckPanels=map.cover.filter(c=>c.kind==="platform"&&
+      Math.abs(top(c)-landing![1])<.01&&Math.abs(c.pos[0]-12)<3&&Math.abs(c.pos[2]-ladder!.z)<3);
+    expect(deckPanels.length).toBeGreaterThanOrEqual(2);
+    // The mast-side ladder passes through an actual edge hatch rather than
+    // ending under a solid landing slab. The west panel is reachable by stepping
+    // sideways at the crest.
+    for(let y=12.0;y<landing![1]+.2;y+=.2){
+      expect(deckPanels.some(c=>bodyIntersects(c,ladder!.x,y,ladder!.z,.35,1.8))).toBe(false);
+    }
+    expect(deckPanels.some(c=>
+      Math.abs(c.pos[0]-12)<3&&c.pos[0]+c.size[0]>=13.0&&
+      Math.abs(c.pos[2]-ladder!.z)<c.size[2]+.1)).toBe(true);
+    // The mast centre / old ladder position is outside the rung grab volume;
+    // only the designated face-side ladder can be climbed.
+    expect(botLadderAt(map.cover,13,59,0)).toBeNull();
+    expect(botLadderAt(map.cover,ladder!.x,ladder!.z,0)).not.toBeNull();
+    // The ladder is mounted on the mast face but offset from the low boom chord,
+    // giving the climber head clearance at the crest.
     const crestY=landing![1];
-    const headRoom=map.cover.filter(c=>!c.ladder&&bodyIntersects(c,ladder!.x,crestY,ladder!.z,.35,1.8));
+    const headRoom=map.cover.filter(c=>!c.ladder&&c.kind!=="platform"&&
+      bodyIntersects(c,ladder!.x,crestY,ladder!.z,.35,1.8));
     expect(headRoom).toHaveLength(0);
   });
 
@@ -101,12 +114,21 @@ describe("Map accessibility and art-direction regressions",()=>{
     const stairs=boxes.filter(c=>c.kind==="stair");
     const skirts=boxes.filter(c=>c.kind==="cover"&&c.material==="reinforced");
     expect(stairs.length).toBe(Math.ceil((tilted!.h??3)/.42));
-    expect(skirts.length).toBe(stairs.length*2);
+    expect(skirts.length).toBe(stairs.length*2+1);
     const ramp=[...stairs].sort((a,b)=>a.pos[0]-b.pos[0]);
     for(let i=1;i<ramp.length;i++)
       expect(ramp[i-1].pos[0]+ramp[i-1].size[0]+ramp[i].size[0]-ramp[i].pos[0]).toBeGreaterThanOrEqual(.03);
-    expect(skirts.every(c=>c.size[2]===.12)).toBe(true);
+    expect(skirts.filter(c=>c.size[2]===.12)).toHaveLength(stairs.length*2);
     expect(boxes.every(c=>c.material==="reinforced")).toBe(true);
+    const highEnd=boxes.find(c=>c.kind==="cover"&&Math.abs(c.pos[0]-(tilted!.x+(tilted!.w??8)/2-.12))<.01&&
+      Math.abs(c.pos[2]-tilted!.z)<.01)!;
+    expect(highEnd).toBeDefined();
+    // The end cap blocks both a direct bot sweep and an actor already pushed
+    // against the sloped container shell; the same shared cover array is used
+    // by local players, solo bots and authoritative server bots.
+    expect(botPositionEmbedded(boxes,[tilted!.x+(tilted!.w??8)/2,1.5,tilted!.z],1.5)).toBe(true);
+    expect(botMoveBlocked(boxes,[tilted!.x+(tilted!.w??8)/2+1,0,tilted!.z],
+      [tilted!.x+(tilted!.w??8)/2-.02,0,tilted!.z],1.5)).toBe(true);
   });
 
   test("Whiteout, Floodgate and Orbital use unmistakable local wall motifs",()=>{
@@ -167,8 +189,15 @@ describe("Map accessibility and art-direction regressions",()=>{
   });
 
   test("Forest Warfare has more floating-tree hubs and separated, connected decking",()=>{
-    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(8);
-    expect(FOREST_PATHWAY_LIP).toBeGreaterThanOrEqual(.06);
+    expect(FOREST_CANOPY_TREES.length).toBeGreaterThanOrEqual(10);
+    expect(FOREST_PATHWAY_LIP).toBeLessThanOrEqual(.02);
+    const contestedHubs=FOREST_CANOPY_TREES.filter(t=>Math.abs(t.x)<=35&&Math.abs(t.z)>=25);
+    expect(contestedHubs.length).toBeGreaterThanOrEqual(2);
+    expect(contestedHubs.every(t=>Math.abs(t.x)<60&&Math.abs(t.z)<40)).toBe(true);
+    const contestedRoutes=FOREST_CANOPY_BRIDGES.filter(b=>
+      b.ballisticId?.startsWith("forest:path:7:")||b.ballisticId?.startsWith("forest:path:8:"));
+    expect(contestedRoutes.length).toBeGreaterThanOrEqual(7);
+    expect(contestedRoutes.every(b=>Math.abs(b.pos[0])<40&&Math.abs(b.pos[2])<30)).toBe(true);
     for(const hub of FOREST_CANOPY_TREES){
       const touching=FOREST_CANOPY_BRIDGES.filter(b=>
         Math.abs(b.pos[0]-hub.x)<b.size[0]+hub.deckRadius&&

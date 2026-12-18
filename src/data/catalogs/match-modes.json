@@ -152,23 +152,5 @@
     ],
     "teamBased": true,
     "accentColor": "#22c55e"
-  },
-  "frontier": {
-    "id": "frontier",
-    "label": "Frontier",
-    "description": "A fast western gunfight. Rifles, revolvers and shotguns only—with enhanced sprinting, jumping and evasive movement.",
-    "icon": "Swords",
-    "defaultScoreLimit": 40,
-    "scoreOptions": [
-      25,
-      40,
-      60
-    ],
-    "defaultTimeLimit": 10,
-    "timeOptions": [
-      10
-    ],
-    "teamBased": true,
-    "accentColor": "#d6a15e"
   }
 }

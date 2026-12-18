@@ -10370,7 +10370,8 @@ export class FPSEngine {
       }
     }
     for (const [id, state] of this.heatStates) {
-      const heatAtts = id === this.primaryWeaponId ? this.opts.loadout.attachments :
+      const heatAtts = id === this.weaponId ? this.getCurrentAttachments() :
+        id === this.primaryWeaponId ? (this.opts.loadout.attachments ?? {sight:null,barrel:null,grip:null,magazine:null}) :
         id === this.secondaryWeaponId ? (this.opts.loadout.secondaryAttachments ?? {sight:null,barrel:null,grip:null,magazine:null}) :
         {sight:null,barrel:null,grip:null,magazine:null};
       const heat = effectiveHeatConfig(weaponById(id),heatAtts);
