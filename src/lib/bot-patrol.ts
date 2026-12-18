@@ -8,11 +8,16 @@ export function botPatrolDistance(from:readonly number[],to:readonly number[]):n
 
 /** Distant enemy spawns make sensible patrol objectives in TDM.
  * Emberhold's three levels receive deliberate visitation in FFA/Gun Game/PvE.
- * Underground patrols favour returning to the courtyard to avoid camping. */
+ * Underground patrols favour returning to the courtyard to avoid camping.
+ * `extras` are verified walkable anchors beyond the spawn pools (stair
+ * entries, ladder feet, bandstands): with a minority chance they break the
+ * spawn-to-spawn shuttling so bots actually circulate through the middle of
+ * the map instead of hugging the same edges every life. */
 export function chooseBotPatrolPoint(
   team:string,mode:string,position:readonly number[],
   red:readonly (readonly number[])[],blue:readonly (readonly number[])[],
   ffa:readonly (readonly number[])[],random:()=>number=Math.random,mapId?:string,
+  extras?:readonly (readonly number[])[],
 ):Vec3{
   const candidates=mode==="tdm"?(team==="red"?blue:red):ffa;
   let pool=candidates.filter(p=>botPatrolDistance(position,p)>9);
@@ -29,6 +34,11 @@ export function chooseBotPatrolPoint(
         ? (r<.38?dungeon:r<.90?surface:roof)
         : (r<.37?dungeon:r<.52?roof:surface);
     if(preferred.length)pool=preferred;
+  } else if(extras?.length&&mapId!=="emberhold"){
+    // Roam anchors win a minority of picks; Emberhold keeps its authored
+    // three-level visitation instead.
+    const roam=extras.filter(p=>botPatrolDistance(position,p)>9);
+    if(roam.length&&random()<.3)pool=roam;
   }
   const point=pool[Math.min(pool.length-1,Math.floor(random()*pool.length))];
   return [point[0],point[1],point[2]];

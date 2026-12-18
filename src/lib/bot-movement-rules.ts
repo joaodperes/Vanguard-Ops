@@ -1,4 +1,5 @@
 import { MOVEMENT } from "./movement-rules";
+import type { Vec3 } from "./game-protocol";
 
 /** Inputs to the shared bot pursuit-speed calculation (world units/second). */
 export interface BotPursuitSpeedInput {
@@ -28,4 +29,48 @@ export function resolveBotPursuitSpeed(input: BotPursuitSpeedInput): number {
     (input.sprinting ? 1.25 : 1) * perkRatio *
     input.weaponMoveSpeedMultiplier * (input.orbitalMultiplier ?? 1) *
     (input.environmentMultiplier ?? 1);
+}
+
+/** Shortest-arc turn toward a heading. Shared by offline and server bots so
+ *  neither simulation snaps the yaw in a single frame — a snap reads as a
+ *  robotic spin, especially when the desired heading flickers. */
+export function botTurnToward(currentYaw: number, targetYaw: number, rate: number): number {
+  let diff = targetYaw - currentYaw;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return currentYaw + diff * Math.min(1, Math.max(0, rate));
+}
+
+/** Human-like wander facing: turn toward the direction of travel at a
+ *  believable neck rate, and hold the current heading when there is no
+ *  meaningful direction. Deriving a heading from a near-zero delta (a bot
+ *  standing under a raised goal, X/Z aligned with it) fed atan2() numerical
+ *  noise into the turn and made bots spin in place endlessly. */
+export function botFaceTravelYaw(
+  currentYaw: number, dirX: number, dirZ: number, rate = 0.2,
+): number {
+  if (dirX * dirX + dirZ * dirZ < 0.0025) return currentYaw;
+  return botTurnToward(currentYaw, Math.atan2(dirX, dirZ), rate);
+}
+
+/** A bot is only "stuck" when it *meant* to move this tick: walking a route,
+ *  pushing a chase, or trying to reach a goal on another floor. Standing
+ *  still to hold a firing lane or scan from cover is deliberate posture, not
+ *  a jam — treating it as one made bots break off fights every 1.2 s. The
+ *  vertical clause catches the classic jam: X/Z aligned with a perch (e.g.
+ *  the Forest Warfare canopy) that the bot cannot actually reach, where no
+ *  horizontal intent would ever fire the recovery. It only applies while
+ *  patrolling — during a fight the wander target is stale state, not a
+ *  commitment the bot is failing to keep. */
+export function botStuckIntent(args: {
+  climbing: boolean;
+  moving: boolean;
+  engaged: boolean;
+  wanderTarget: Vec3;
+  pos: Vec3;
+}): boolean {
+  if (args.climbing) return false;
+  if (args.moving) return true;
+  if (args.engaged) return false;
+  return Math.abs(args.wanderTarget[1] - args.pos[1]) > 1.5;
 }

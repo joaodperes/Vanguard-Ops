@@ -72,7 +72,7 @@ export function mergeHighGroundGoals(
 }
 
 export function chooseCityHighGroundGoal(
-  from:readonly number[],goals:readonly HighGroundGoal[],variation=0,
+  from:readonly number[],goals:readonly HighGroundGoal[],random:()=>number=Math.random,
 ):HighGroundGoal|null{
   const options=goals.filter(g=>{
     const distance=Math.hypot(g.entry[0]-from[0],g.entry[2]-from[2]);
@@ -83,8 +83,11 @@ export function chooseCityHighGroundGoal(
     return da-db;
   });
   if(!options.length)return null;
-  // Different bots get a chance to explore more than the same closest roof.
-  return options[Math.abs(Math.floor(variation))%Math.min(options.length,3)];
+  // Weigh the nearest few, but pick at random: a deterministic per-bot pick
+  // (the old id-hash) gave every bot one favourite perch, so squads camped a
+  // single structure instead of spreading across the map's high ground.
+  const shortlist=options.slice(0,Math.min(options.length,3));
+  return shortlist[Math.min(shortlist.length-1,Math.floor(random()*shortlist.length))];
 }
 
 /** Next physically staged climbing target. The bot still runs ordinary

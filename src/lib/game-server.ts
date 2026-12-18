@@ -3,7 +3,7 @@ import { isStealthBarrel } from "./weapon-fire-rules";
 import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from "./combat-damage-rules";
 import { resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
-import { resolveBotPursuitSpeed } from "./bot-movement-rules";
+import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent } from "./bot-movement-rules";
 import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
 import { operationById, nextOperation, createOperationState, tickOperation, damageOperationEscort, operationSite, operationEncounter, operationConfigValid, operationAwarenessMultiplier, type OperationState } from "./operations";
 import { survivalRoleForSlot, survivalRoleHealthMultiplier, survivalFrontalArmor, tickSurvivalSpecialists, createSurvivalObjective, tickSurvivalObjective, SURVIVAL_ROLE_INFO, type SurvivalActor, type SurvivalObjective } from "./survival-encounters";
@@ -199,6 +199,17 @@ interface BotAI {
   routeWaypoint?: Vec3 | null;
   /** True while the bot is holding a ladder rung this tick. */
   climbingLadder?: boolean;
+  /** True when this tick computed a non-zero horizontal movement input.
+   *  Stuck detection only fires on a bot that *meant* to move. */
+  moveIntent?: boolean;
+  /** Timestamp of the last health drop; drives dodge-jump decisions. */
+  lastHurtAt?: number;
+  /** Health at the end of the previous tick, to detect incoming damage. */
+  lastKnownHealth?: number;
+  /** Next time a combat jump may be re-rolled (one deliberate roll per window). */
+  nextJumpRollAt?: number;
+  /** After a perch attempt fails, bots explore ground level before trying again. */
+  highGroundCooldownUntil?: number;
   wantsHighGround?:boolean;
   highGroundPatrol?:HighGroundGoal|null;
   highGroundExpiresAt?:number;
@@ -4397,6 +4408,11 @@ function fireServerShot(room:Room,p:PlayerNet,msg:Extract<C2S,{t:"shot"}>):void 
 
 function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutWire }, now: number) {
   const ai = bot.ai;
+  // Any health drop since the last tick means the bot is under fire; it
+  // feeds human-like dodge reactions (e.g. a break-gait combat hop).
+  const healthBefore = ai.lastKnownHealth ?? bot.health;
+  if (bot.health < healthBefore) ai.lastHurtAt = now;
+  ai.lastKnownHealth = bot.health;
   const perk=bot.loadout.perkId;
   if(ai.wonderEquippedUntil && now>=ai.wonderEquippedUntil){
     ai.wonderEquippedUntil=0;bot.riotShieldRaised=false;
@@ -4632,13 +4648,22 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
         ai.highGroundPatrol=null;
         ai.wanderTarget=[...(orbitalObjective??investigate?.goal??ctfObjective??nearestTag!.pos)] as Vec3;
       }else{
-        if(ai.highGroundPatrol&&(now>(ai.highGroundExpiresAt??0)||
-          bot.pos[1]>=ai.highGroundPatrol.roof[1]-.8))ai.highGroundPatrol=null;
+        if(ai.highGroundPatrol){
+          const reached=bot.pos[1]>=ai.highGroundPatrol.roof[1]-.8;
+          if(now>(ai.highGroundExpiresAt??0)||reached){
+            // A perch that timed out unreached gets a long cool-off: retrying
+            // the same favourite spot every decision tick is what camped bots
+            // on a single structure (e.g. the Forest Warfare canopy) instead
+            // of letting them explore the rest of the map.
+            if(!reached)ai.highGroundCooldownUntil=now+14000;
+            ai.highGroundPatrol=null;
+          }
+        }
         if(!ai.highGroundPatrol && ai.wantsHighGround === undefined)
           ai.wantsHighGround=Math.random()<botArchetypeHighGroundChance(ai.archetype,botTactics(ai.difficulty).highGround);
-        if(!ai.highGroundPatrol&&ai.wantsHighGround&&Math.random()<.55){
-          const variation=bot.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
-          const goal=chooseCityHighGroundGoal(bot.pos,roomHighGroundGoals(room),variation);
+        if(!ai.highGroundPatrol&&ai.wantsHighGround&&
+           now>=(ai.highGroundCooldownUntil??0)&&Math.random()<.55){
+          const goal=chooseCityHighGroundGoal(bot.pos,roomHighGroundGoals(room),Math.random);
           if(goal){
             ai.highGroundPatrol=goal;ai.highGroundExpiresAt=now+20000;
             ai.routeWaypoint=null;ai.nextRouteAt=0;
@@ -4647,7 +4672,8 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
         if(ai.highGroundPatrol)ai.wanderTarget=[...ai.highGroundPatrol.roof] as Vec3;
         else if(botPatrolDistance(bot.pos,ai.wanderTarget)<2.5)
           ai.wanderTarget=chooseBotPatrolPoint(bot.team,room.mode,bot.pos,
-            room.map.spawns.red,room.map.spawns.blue,room.map.spawns.ffa,Math.random,room.map.id);
+            room.map.spawns.red,room.map.spawns.blue,room.map.spawns.ffa,Math.random,room.map.id,
+            roomHighGroundGoals(room).map(g=>g.entry));
       }
     }
     // In Operations escort stages, bots pressure the convoy whenever no player
@@ -4753,7 +4779,8 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       botHasJumpClearance(roomCoverNear(room,bot.pos[0],bot.pos[2],2.5),bot.pos);
     const wantsCombatJump = botWantsCombatJump(
       ai.difficulty,weapon.category,dist,clearShot,hasCombatJumpClearance,
-      now,ai.nextCombatJumpAt??0,Math.random()
+      now,ai.nextCombatJumpAt??0,Math.random(),
+      {underFire:(ai.lastHurtAt??-Infinity)>now-1000,pushing:!!ai.sprinting,state:ai}
     );
     if(now>=(ai.nextCombatJumpAt??0)&&wantsCombatJump){
       ai.envJumpVelocityY=MOVEMENT.jumpVelocity;
@@ -4827,6 +4854,10 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
         }
       }
     }
+    // Stuck detection only cares about bots that *meant* to move: recording
+    // the movement intent here keeps deliberate hold-position postures
+    // (e.g. a low-skill bot trading shots at ideal range) out of recovery.
+    ai.moveIntent = Math.hypot(mvx, mvz) > 1e-4;
     // Substepped movement with wall collision (ported from the offline engine).
     // Without this, online bots teleport through walls/cover to reach the player.
     // Task 16-a: SUBSTEP tightened from 0.20 to 0.15 so the upcoming thin cover
@@ -5045,6 +5076,7 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     // In sudden death, break passive overwatch and sprint between objectives.
     ai.sprinting=(room.mode==="ctf" && room.overtime && d>6) ||
       botPatrolSprint(d,ai.difficulty,ai.archetype);
+    ai.moveIntent=false;
     if(d<=1.5&&!floorMismatch){
       if(ai.investigationLookAt){
         const last=ai.investigationLookAt;
@@ -5064,8 +5096,14 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
       // from ai.strafeDir) so the bot angles around the obstacle instead of
       // headbutting it. The yaw is set to the rotated direction so the bot
       // faces where it's going.
-      let fx = d>.001?dx/d:0, fz = d>.001?dz/d:0;
-      const patrolBlocked = botMoveBlocked(room, bot.pos, [bot.pos[0]+fx*4, bot.pos[1], bot.pos[2]+fz*4], bot.pos[1]);
+      // Sub-unit deltas are numerical noise when the bot stands X/Z-aligned
+      // with a goal it cannot reach vertically (under a canopy deck, for
+      // example). Treating them as a direction fed atan2() noise into the
+      // heading and made bots spin in place; hold the current facing and
+      // let stuck detection re-route instead.
+      let fx = d>.6?dx/d:0, fz = d>.6?dz/d:0;
+      const patrolBlocked = fx*fx+fz*fz>0.0025 &&
+        botMoveBlocked(room, bot.pos, [bot.pos[0]+fx*4, bot.pos[1], bot.pos[2]+fz*4], bot.pos[1]);
       if((patrolBlocked||(patrolGoal&&d>5)||
           floorMismatch||room.map.id==="bunker" ||
           floodgateRouteNeedsDetour(bot.pos,patrolPoint,floodAge,room.map.cover)) &&
@@ -5081,32 +5119,40 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
           if(wd>.25){fx=wx/wd;fz=wz/wd;}else ai.nextRouteAt=0;
         }
       }
-      const probeFrom: Vec3 = [bot.pos[0], bot.pos[1], bot.pos[2]];
-      const probeTo: Vec3 = [bot.pos[0] + fx * 2, bot.pos[1], bot.pos[2] + fz * 2];
-      if (botMoveBlocked(room, probeFrom, probeTo, bot.pos[1])) {
-        // Scan alternate headings, instead of repeatedly steering 35° into
-        // the same wall. Favor the previous strafe direction for smooth motion.
-        const baseX = fx, baseZ = fz;
-        const turns = [35, -35, 70, -70, 105, -105, 145, -145, 180];
-        let clear = false;
-        for (const angle of turns) {
-          const theta = angle * ai.strafeDir * Math.PI / 180;
-          const hx = baseX*Math.cos(theta)-baseZ*Math.sin(theta);
-          const hz = baseX*Math.sin(theta)+baseZ*Math.cos(theta);
-          if (!botMoveBlocked(room, probeFrom, [bot.pos[0]+hx*1.5,bot.pos[1],bot.pos[2]+hz*1.5],bot.pos[1])) {
-            fx=hx; fz=hz; clear=true; break;
+      const hasDir = fx*fx+fz*fz > 0.0025;
+      if(hasDir){
+        const probeFrom: Vec3 = [bot.pos[0], bot.pos[1], bot.pos[2]];
+        const probeTo: Vec3 = [bot.pos[0] + fx * 2, bot.pos[1], bot.pos[2] + fz * 2];
+        if (botMoveBlocked(room, probeFrom, probeTo, bot.pos[1])) {
+          // Scan alternate headings, instead of repeatedly steering 35° into
+          // the same wall. Favor the previous strafe direction for smooth motion.
+          const baseX = fx, baseZ = fz;
+          const turns = [35, -35, 70, -70, 105, -105, 145, -145, 180];
+          let clear = false;
+          for (const angle of turns) {
+            const theta = angle * ai.strafeDir * Math.PI / 180;
+            const hx = baseX*Math.cos(theta)-baseZ*Math.sin(theta);
+            const hz = baseX*Math.sin(theta)+baseZ*Math.cos(theta);
+            if (!botMoveBlocked(room, probeFrom, [bot.pos[0]+hx*1.5,bot.pos[1],bot.pos[2]+hz*1.5],bot.pos[1])) {
+              fx=hx; fz=hz; clear=true; break;
+            }
           }
+          if (!clear) ai.strafeDir = -ai.strafeDir;
+          // Turn into the detour at a believable neck rate; a single-frame
+          // yaw snap reads as a robotic spin when the heading flickers.
+          bot.yaw = botFaceTravelYaw(bot.yaw, fx, fz, .25);
+        } else {
+          // Face the direction of travel (including any route waypoint),
+          // never a near-zero goal delta.
+          bot.yaw = botFaceTravelYaw(bot.yaw, fx, fz, .15);
         }
-        if (!clear) ai.strafeDir = -ai.strafeDir;
-        bot.yaw = Math.atan2(fx, fz);
-      } else {
-        bot.yaw = lerpAngle(bot.yaw, Math.atan2(dx, dz), 0.15);
       }
       const scan=botCornerScan(ai.difficulty,patrolBlocked,now,ai);
-      if((ai.cornerUntil??0)>now){ai.sprinting=false;bot.yaw=lerpAngle(bot.yaw,Math.atan2(fx,fz)+scan,.28);}
+      if((ai.cornerUntil??0)>now&&hasDir){ai.sprinting=false;bot.yaw=lerpAngle(bot.yaw,Math.atan2(fx,fz)+scan,.28);}
       const cornerSpeed=(ai.cornerUntil??0)>now?.35:1;
       const mvx = cornerSpeed * fx * ai.moveSpeed * (room.mode === "ctf" && (room.flags.red.carrierId === bot.id || room.flags.blue.carrierId === bot.id) ? CTF_SPEED_MULTIPLIER : 1) * 5 * MOVEMENT.botPursuitMultiplier * (ai.sprinting ? 1.25 : 1) / 20;
       const mvz = cornerSpeed * fz * ai.moveSpeed * (room.mode === "ctf" && (room.flags.red.carrierId === bot.id || room.flags.blue.carrierId === bot.id) ? CTF_SPEED_MULTIPLIER : 1) * 5 * MOVEMENT.botPursuitMultiplier * (ai.sprinting ? 1.25 : 1) / 20;
+      ai.moveIntent = Math.hypot(mvx, mvz) > 1e-4;
       // Substepped collision-aware movement (same as the chase path).
       // Task 16-a: SUBSTEP=0.15 (was 0.2), with slide-along-wall + 45° diagonal.
       const moveLen = Math.hypot(mvx, mvz);
@@ -5175,10 +5221,13 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
   // recovery: new random wander target, clear the target (so it wanders),
   // flip strafe dir, nudge sideways, re-run collideBots.
   {
-    const wanderDist = Math.hypot(ai.wanderTarget[0] - bot.pos[0], ai.wanderTarget[2] - bot.pos[2]);
     // A bot climbing a ladder makes no horizontal progress by design.
     if (bot.ai.climbingLadder) ai.stuckSince = 0;
-    const hasIntent = !bot.ai.climbingLadder && (ai.targetId !== null || wanderDist > 1.5);
+    // Only a bot that meant to move can be stuck: this tick's movement
+    // intent, or a goal on another floor it is X/Z-aligned with (standing
+    // under an unreachable perch used to read as "not stuck" forever).
+    const hasIntent = botStuckIntent({climbing:!!bot.ai.climbingLadder,moving:!!ai.moveIntent,
+      engaged:ai.targetId!==null,wanderTarget:ai.wanderTarget,pos:bot.pos});
     const moved = Math.hypot(bot.pos[0] - ai.lastPosX, bot.pos[2] - ai.lastPosZ);
     if (hasIntent && moved < 0.05) {
       if (ai.stuckSince === 0) ai.stuckSince = now;
@@ -5187,9 +5236,12 @@ function updateBotAI(room: Room, bot: PlayerNet & { ai: BotAI; loadout: LoadoutW
     }
     if (ai.stuckSince > 0 && now - ai.stuckSince > 1200) {
       // Recovery: change patrol objective (prefer enemy territory in TDM).
+      // Back off high ground for a while: retrying the same failed perch is
+      // what kept bots glued to one structure.
       ai.wanderTarget=chooseBotPatrolPoint(bot.team,room.mode,bot.pos,
-        room.map.spawns.red,room.map.spawns.blue,room.map.spawns.ffa,Math.random,room.map.id);
-      ai.highGroundPatrol=null;ai.highGroundExpiresAt=now+4500;
+        room.map.spawns.red,room.map.spawns.blue,room.map.spawns.ffa,Math.random,room.map.id,
+        roomHighGroundGoals(room).map(g=>g.entry));
+      ai.highGroundPatrol=null;ai.highGroundCooldownUntil=now+14000;
       ai.targetId=null;        // wander instead of engaging
       ai.lastSighting=null;ai.investigationLookAt=null;
       ai.routeWaypoint=null;ai.nextRouteAt=0;

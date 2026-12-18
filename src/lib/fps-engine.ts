@@ -4,7 +4,7 @@ import { applyDamageFactors, resolveHealthDamage, resolveEliminationState } from
 import { canRequestRespawn, resolveRespawnPromptState, resolveRespawnState, respawnDelayForMode } from "./respawn-rules";
 import { accumulateDamageContribution, isAssistContributionEligible } from "./combat-assists";
 import { resolveFrontierBotWeaponFallback } from "./bot-weapon-selection";
-import { resolveBotPursuitSpeed } from "./bot-movement-rules";
+import { resolveBotPursuitSpeed, botFaceTravelYaw, botStuckIntent } from "./bot-movement-rules";
 import { cloneFrontierLoadout, frontierDropWeapon } from "./frontier-loadout-drops";
 import { frontierLoadoutForPreset } from "./frontier-loadouts";
 import { FRONTIER_LOADOUTS } from "./frontier-loadouts";
@@ -662,6 +662,17 @@ interface BotAI {
   routeWaypoint?: Vec3 | null;
   /** True while the bot is holding a ladder rung this tick. */
   climbingLadder?: boolean;
+  /** True when this tick computed a non-zero horizontal movement input.
+   *  Stuck detection only fires on a bot that *meant* to move. */
+  moveIntent?: boolean;
+  /** Timestamp of the last health drop; drives dodge-jump decisions. */
+  lastHurtAt?: number;
+  /** Health at the end of the previous tick, to detect incoming damage. */
+  lastKnownHealth?: number;
+  /** Next time a combat jump may be re-rolled (one deliberate roll per window). */
+  nextJumpRollAt?: number;
+  /** After a perch attempt fails, bots explore ground level before trying again. */
+  highGroundCooldownUntil?: number;
   lastPosX: number;
   lastPosZ: number;
   nextCombatJumpAt?:number;
@@ -15180,6 +15191,11 @@ export class FPSEngine {
   // stairs/ramps and reach elevated positions on vertical maps.
   private updateBotAI(c: Combatant, dt: number, now: number) {
     const ai = c.ai!;
+    // Any health drop since the last tick means the bot is under fire; it
+    // feeds human-like dodge reactions (e.g. a break-gait combat hop).
+    const healthBefore = ai.lastKnownHealth ?? c.health;
+    if (c.health < healthBefore) ai.lastHurtAt = now;
+    ai.lastKnownHealth = c.health;
     const perk=c.perkId;
     if(ai.wonderEquippedUntil && now>=ai.wonderEquippedUntil){
       ai.wonderEquippedUntil=0;c.riotShieldRaised=false;
@@ -15384,9 +15400,8 @@ export class FPSEngine {
       // immediate; close or clearly visible threats still take precedence.
       const safeToClimb=ai.wantsHighGround&&!pursueTag&&!ctfObjective&&
         threatDistance>27;
-      if(safeToClimb&&!ai.highGroundPatrol){
-        const variation=c.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
-        ai.highGroundPatrol=chooseCityHighGroundGoal(c.pos,this.highGroundGoals(),variation);
+      if(safeToClimb&&!ai.highGroundPatrol&&now>=(ai.highGroundCooldownUntil??0)){
+        ai.highGroundPatrol=chooseCityHighGroundGoal(c.pos,this.highGroundGoals(),Math.random);
         if(ai.highGroundPatrol){
           ai.highGroundExpiresAt=now+24000;
           ai.routeWaypoint=null;ai.nextRouteAt=0;
@@ -15408,12 +15423,21 @@ export class FPSEngine {
           ai.highGroundPatrol=null;
           ai.wanderTarget=[...(orbitalObjective??investigate?.goal??ctfObjective??nearestTag!.pos)] as Vec3;
         }else{
-          if(ai.highGroundPatrol&&(now>(ai.highGroundExpiresAt??0)||
-            c.pos[1]>=ai.highGroundPatrol.roof[1]-.8))ai.highGroundPatrol=null;
+          if(ai.highGroundPatrol){
+            const reached=c.pos[1]>=ai.highGroundPatrol.roof[1]-.8;
+            if(now>(ai.highGroundExpiresAt??0)||reached){
+              // A perch that timed out unreached gets a long cool-off: retrying
+              // the same favourite spot every decision tick is what camped bots
+              // on a single structure (e.g. the Forest Warfare canopy) instead
+              // of letting them explore the rest of the map.
+              if(!reached)ai.highGroundCooldownUntil=now+14000;
+              ai.highGroundPatrol=null;
+            }
+          }
           if(!ai.highGroundPatrol && ai.wantsHighGround &&
+            now>=(ai.highGroundCooldownUntil??0) &&
             Math.random()<(this.map.biome==="city"||this.map.biome==="city_day"?.92:.78)){
-            const variation=c.id.split("").reduce((n,ch)=>n+ch.charCodeAt(0),0);
-            const goal=chooseCityHighGroundGoal(c.pos,this.highGroundGoals(),variation);
+            const goal=chooseCityHighGroundGoal(c.pos,this.highGroundGoals(),Math.random);
             if(goal){
               ai.highGroundPatrol=goal;ai.highGroundExpiresAt=now+20000;
               ai.routeWaypoint=null;ai.nextRouteAt=0;
@@ -15422,7 +15446,8 @@ export class FPSEngine {
           if(ai.highGroundPatrol)ai.wanderTarget=[...ai.highGroundPatrol.roof] as Vec3;
           else if(botPatrolDistance(c.pos,ai.wanderTarget)<2.5)
             ai.wanderTarget=chooseBotPatrolPoint(c.team,this.opts.mode,c.pos,
-              this.map.spawns.red,this.map.spawns.blue,this.map.spawns.ffa,Math.random,this.map.id);
+              this.map.spawns.red,this.map.spawns.blue,this.map.spawns.ffa,Math.random,this.map.id,
+              this.highGroundGoals().map(g=>g.entry));
         }
       }
       // During escort missions, nearby bots divert from distant players to attack the convoy.
@@ -15503,7 +15528,8 @@ export class FPSEngine {
       ai.sprinting = stance.sprinting;
       ai.aiming = stance.aiming && !isTaserAdsBlocked(this.botTacticalAdsBlockedUntil.get(c.id)??0,now);
       if(now>=(ai.nextCombatJumpAt??0)&&botWantsCombatJump(ai.difficulty,w.category,dist,clearShot,
-        ai.envJumpVelocityY===undefined&&botHasJumpClearance(this.coverNear(c.pos[0],c.pos[2],2.5),c.pos),now,ai.nextCombatJumpAt??0,Math.random())){
+        ai.envJumpVelocityY===undefined&&botHasJumpClearance(this.coverNear(c.pos[0],c.pos[2],2.5),c.pos),now,ai.nextCombatJumpAt??0,Math.random(),
+        {underFire:(ai.lastHurtAt??-Infinity)>now-1000,pushing:!!ai.sprinting,state:ai})){
         ai.envJumpVelocityY=MOVEMENT.jumpVelocity;ai.envLaunchX=0;ai.envLaunchZ=0;ai.nextCombatJumpAt=now+botTactics(ai.difficulty).jumpCooldown;
       }
       const botCarryingFlag=this.opts.mode==="ctf"&&(this.ctfFlags.red.carrierId===c.id||this.ctfFlags.blue.carrierId===c.id);
@@ -15540,6 +15566,10 @@ export class FPSEngine {
           if(len>.25){mvx=wx/len*speed*dt;mvz=wz/len*speed*dt;}else ai.nextRouteAt=0;
         }
       }
+      // Stuck detection only cares about bots that *meant* to move: recording
+      // the movement intent here keeps deliberate hold-position postures
+      // (e.g. a low-skill bot trading shots at ideal range) out of recovery.
+      ai.moveIntent = Math.hypot(mvx, mvz) > 1e-4;
       // Substep the movement so bots can't tunnel through thin walls at high
       // speed. Each substep is at most 0.15 units (Task 16-a — tightened from
       // 0.20 so the upcoming thin cover boxes in Task 16-b with half-extent
@@ -15730,6 +15760,7 @@ export class FPSEngine {
       // Sudden death calls for direct objective pressure, not leisurely patrols.
       ai.sprinting = (this.opts.mode==="ctf" && this.ctfOvertime && d>6) ||
         botPatrolSprint(d,ai.difficulty,ai.archetype);
+      ai.moveIntent=false;
       if(d<=1.5&&!floorMismatch){
         if(ai.investigationLookAt){
           const last=ai.investigationLookAt;
@@ -15749,8 +15780,14 @@ export class FPSEngine {
         // ±35° (sign from ai.strafeDir) so the bot angles around the obstacle
         // instead of headbutting it. The yaw is set to the rotated direction
         // so the bot faces where it's going.
-        let fx = d>.001?dx/d:0, fz = d>.001?dz/d:0;
-        const patrolBlocked = this.botMoveBlocked(c.pos, [c.pos[0]+fx*4,c.pos[1],c.pos[2]+fz*4],c.pos[1]);
+        // Sub-unit deltas are numerical noise when the bot stands X/Z-aligned
+        // with a goal it cannot reach vertically (under a canopy deck, for
+        // example). Treating them as a direction fed atan2() noise into the
+        // heading and made bots spin in place; hold the current facing and
+        // let stuck detection re-route instead.
+        let fx = d>.6?dx/d:0, fz = d>.6?dz/d:0;
+        const patrolBlocked = fx*fx+fz*fz>0.0025 &&
+          this.botMoveBlocked(c.pos, [c.pos[0]+fx*4,c.pos[1],c.pos[2]+fz*4],c.pos[1]);
         if((patrolBlocked || (patrolGoal&&d>5) ||
             floorMismatch || this.opts.mapId==="bunker" ||
             floodgateRouteNeedsDetour(c.pos,patrolPoint,floodAge,this.map.cover)) &&
@@ -15765,27 +15802,34 @@ export class FPSEngine {
             if(wd>.25){fx=wx/wd;fz=wz/wd;}else ai.nextRouteAt=0;
           }
         }
-        const probeFrom: Vec3 = [c.pos[0], c.pos[1], c.pos[2]];
-        const probeTo: Vec3 = [c.pos[0] + fx * 2, c.pos[1], c.pos[2] + fz * 2];
-        if (this.botMoveBlocked(probeFrom, probeTo, c.pos[1])) {
-          const baseX=fx,baseZ=fz;
-          const turns=[35,-35,70,-70,105,-105,145,-145,180];
-          let clear=false;
-          for(const angle of turns){
-            const theta=angle*ai.strafeDir*Math.PI/180;
-            const hx=baseX*Math.cos(theta)-baseZ*Math.sin(theta);
-            const hz=baseX*Math.sin(theta)+baseZ*Math.cos(theta);
-            if(!this.botMoveBlocked(probeFrom,[c.pos[0]+hx*1.5,c.pos[1],c.pos[2]+hz*1.5],c.pos[1])){
-              fx=hx;fz=hz;clear=true;break;
+        const hasDir = fx*fx+fz*fz > 0.0025;
+        if(hasDir){
+          const probeFrom: Vec3 = [c.pos[0], c.pos[1], c.pos[2]];
+          const probeTo: Vec3 = [c.pos[0] + fx * 2, c.pos[1], c.pos[2] + fz * 2];
+          if (this.botMoveBlocked(probeFrom, probeTo, c.pos[1])) {
+            const baseX=fx,baseZ=fz;
+            const turns=[35,-35,70,-70,105,-105,145,-145,180];
+            let clear=false;
+            for(const angle of turns){
+              const theta=angle*ai.strafeDir*Math.PI/180;
+              const hx=baseX*Math.cos(theta)-baseZ*Math.sin(theta);
+              const hz=baseX*Math.sin(theta)+baseZ*Math.cos(theta);
+              if(!this.botMoveBlocked(probeFrom,[c.pos[0]+hx*1.5,c.pos[1],c.pos[2]+hz*1.5],c.pos[1])){
+                fx=hx;fz=hz;clear=true;break;
+              }
             }
+            if(!clear) ai.strafeDir=-ai.strafeDir;
+            // Turn into the detour at a believable neck rate; a single-frame
+            // yaw snap reads as a robotic spin when the heading flickers.
+            c.yaw = botFaceTravelYaw(c.yaw, fx, fz, .25);
+          } else {
+            // Face the direction of travel (including any route waypoint),
+            // never a near-zero goal delta.
+            c.yaw = botFaceTravelYaw(c.yaw, fx, fz, .15);
           }
-          if(!clear) ai.strafeDir=-ai.strafeDir;
-          c.yaw = Math.atan2(fx, fz);
-        } else {
-          c.yaw = this.lerpAngle(c.yaw, Math.atan2(dx, dz), 0.15);
         }
         const scan=botCornerScan(ai.difficulty,patrolBlocked,now,ai);
-        if((ai.cornerUntil??0)>now){ai.sprinting=false;c.yaw=this.lerpAngle(c.yaw,Math.atan2(fx,fz)+scan,.28);}
+        if((ai.cornerUntil??0)>now&&hasDir){ai.sprinting=false;c.yaw=this.lerpAngle(c.yaw,Math.atan2(fx,fz)+scan,.28);}
         const cornerSpeed=(ai.cornerUntil??0)>now?.35:1;
         // Task 16-a: substepped, collision-aware movement (brings the wander
         // path to parity with the engage path so bots can't clip into walls
@@ -15793,6 +15837,7 @@ export class FPSEngine {
         const moveSpeed = (this.opts.mode === "ctf" && (this.ctfFlags.red.carrierId === c.id || this.ctfFlags.blue.carrierId === c.id) ? CTF_SPEED_MULTIPLIER : 1) * ai.moveSpeed * 5 * MOVEMENT.botPursuitMultiplier * (ai.sprinting ? 1.25 : 1) * dt * sludgeMovementFactor(c.pos,c.team,Date.now(),[...this.wonderFields.values()],isFreeForAllMode(this.opts.mode)) * floodgateWaterEffect(c.pos[0],c.pos[1],c.pos[2],floodAge,this.map.cover).speedMultiplier * ((this.botCryoSlowUntil.get(c.id)??0)>performance.now()?CRYO_SLOW_FACTOR:1);
         const mvx = fx * moveSpeed * cornerSpeed;
         const mvz = fz * moveSpeed * cornerSpeed;
+        ai.moveIntent = Math.hypot(mvx, mvz) > 1e-4;
         const moveLen = Math.hypot(mvx, mvz);
         const SUBSTEP = 0.15;
         const steps = Math.max(1, Math.ceil(moveLen / SUBSTEP));
@@ -15870,10 +15915,13 @@ export class FPSEngine {
     // recovery: new random wander target, clear the target (so it wanders),
     // flip strafe dir, nudge sideways, re-run collideBots.
     {
-      const wanderDist = Math.hypot(ai.wanderTarget[0] - c.pos[0], ai.wanderTarget[2] - c.pos[2]);
       // A bot climbing a ladder makes no horizontal progress by design.
       if (ai.climbingLadder) ai.stuckSince = 0;
-      const hasIntent = !ai.climbingLadder && (ai.targetId !== null || wanderDist > 1.5);
+      // Only a bot that meant to move can be stuck: this tick's movement
+      // intent, or a goal on another floor it is X/Z-aligned with (standing
+      // under an unreachable perch used to read as "not stuck" forever).
+      const hasIntent = botStuckIntent({climbing:!!ai.climbingLadder,moving:!!ai.moveIntent,
+        engaged:ai.targetId!==null,wanderTarget:ai.wanderTarget,pos:c.pos});
       const moved = Math.hypot(c.pos[0] - ai.lastPosX, c.pos[2] - ai.lastPosZ);
       if (hasIntent && moved < 0.05) {
         if (ai.stuckSince === 0) ai.stuckSince = now;
@@ -15882,9 +15930,12 @@ export class FPSEngine {
       }
       if (ai.stuckSince > 0 && now - ai.stuckSince > 1200) {
         // Reset stuck patrol toward enemy territory, not the same team spawn.
+        // Back off high ground for a while: retrying the same failed perch is
+        // what kept bots glued to one structure.
         ai.wanderTarget = chooseBotPatrolPoint(c.team, this.opts.mode, c.pos,
-          this.map.spawns.red, this.map.spawns.blue, this.map.spawns.ffa,Math.random,this.map.id);
-        ai.highGroundPatrol=null;ai.highGroundExpiresAt=now+4500;
+          this.map.spawns.red, this.map.spawns.blue, this.map.spawns.ffa,Math.random,this.map.id,
+          this.highGroundGoals().map(g=>g.entry));
+        ai.highGroundPatrol=null;ai.highGroundCooldownUntil=now+14000;
         ai.targetId = null;        // wander instead of engaging
         ai.lastSighting=null;ai.investigationLookAt=null;
       ai.routeWaypoint=null;ai.nextRouteAt=0;

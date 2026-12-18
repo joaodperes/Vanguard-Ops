@@ -26,10 +26,32 @@ export const botTactics=(tier:BotTier)=>BOT_TACTICS[tier];
 export function botDetectionRange(tier:BotTier,category:string):number {
   const p=botTactics(tier);return category==="sniper"||category==="dmr"?p.precisionRange:p.detection;
 }
+/** Per-bot gate so a jump decision is rolled once per window instead of once
+ *  per rendered frame. Without it, a 0.02-0.2 per-frame chance resolved to a
+ *  hop within ~100 ms of every clear shot — constant, purposeless bouncing. */
+export const BOT_JUMP_ROLL_MS = 1100;
+export interface BotJumpContext {
+  /** Took damage within the dodge window: a human break-gaits with a hop. */
+  underFire: boolean;
+  /** Sprinting toward the fight: the classic forward bunny hop. */
+  pushing: boolean;
+  /** Rolling state owned by the bot; persists across ticks. */
+  state: { nextJumpRollAt?: number };
+}
+/**
+ * Combat jumps are deliberate, not a per-frame tic. The bot rolls at most
+ * once per BOT_JUMP_ROLL_MS and only when the hop changes the fight: dodging
+ * incoming fire or pushing forward while sprinting. Holding an angle with a
+ * clear shot never triggers a jump on its own.
+ */
 export function botWantsCombatJump(tier:BotTier,category:string,distance:number,clearShot:boolean,
-  grounded:boolean,now:number,nextAt:number,roll:number):boolean {
-  return grounded && clearShot && distance>5 && distance<30 && now>=nextAt &&
-    !(category==="sniper"&&distance>14) && roll<botTactics(tier).jumpChance;
+  grounded:boolean,now:number,nextAt:number,roll:number,context:BotJumpContext):boolean {
+  if(!(grounded && clearShot && distance>5 && distance<30 && now>=nextAt &&
+    !(category==="sniper"&&distance>14))) return false;
+  if(now < (context.state.nextJumpRollAt ?? 0)) return false;
+  context.state.nextJumpRollAt = now + BOT_JUMP_ROLL_MS;
+  if(!context.underFire && !context.pushing) return false;
+  return roll<botTactics(tier).jumpChance;
 }
 /** Brief scan near occluding corners. Offsets affect look, never route waypoints. */
 export function botCornerScan(tier:BotTier,blocked:boolean,now:number,state:{cornerUntil?:number;nextCornerAt?:number}):number {
