@@ -152,5 +152,25 @@
     ],
     "teamBased": true,
     "accentColor": "#22c55e"
+  },
+  "bounty": {
+    "id": "bounty",
+    "label": "Most Wanted",
+    "description": "Free-for-all with a public mark. Kills pay 1, kills made while YOU are the Most Wanted pay an accelerating bonus, and dropping the mark banks its bounty.",
+    "icon": "Crosshair",
+    "defaultScoreLimit": 100,
+    "scoreOptions": [
+      50,
+      75,
+      100,
+      150
+    ],
+    "defaultTimeLimit": 8,
+    "timeOptions": [
+      8,
+      10
+    ],
+    "teamBased": false,
+    "accentColor": "#f43f5e"
   }
 }

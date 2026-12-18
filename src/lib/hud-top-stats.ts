@@ -2,17 +2,29 @@
  * Small, mode-specific HUD selectors. Keep the scoring perspective in one place
  * so the on-screen score isn't mistaken for an individual objective total.
  */
-export interface HudRankRow { kills: number; isSelf: boolean }
+export interface HudRankRow { kills: number; isSelf: boolean; score?: number }
 export interface TeamTally { red: number; blue: number }
 export interface HudFlag { carrierId: string | null; dropped: boolean }
 
 /** Competition ranking by kills: players with equal kills share their rank. */
-export function killRank(rows: readonly HudRankRow[], selfKills: number): { rank: number; players: number } {
-  const kills = rows.find(row => row.isSelf)?.kills ?? selfKills;
+/**
+ * Where the viewer stands. `metric` decides what "ahead" means: most modes rank
+ * by kills, but a mode that scores something else (Most Wanted scores bounty
+ * points) must rank by that, or the tracker disagrees with the scoreboard.
+ */
+export function killRank(
+  rows: readonly HudRankRow[],
+  selfValue: number,
+  metric: "kills" | "score" = "kills",
+): { rank: number; players: number } {
+  const value = (row: HudRankRow) => (metric === "score" ? row.score ?? 0 : row.kills);
+  const mine = metric === "score"
+    ? rows.find(row => row.isSelf)?.score ?? selfValue
+    : rows.find(row => row.isSelf)?.kills ?? selfValue;
   // Snapshot delivery can briefly omit the viewer; include that player in
   // the count so the rank can never display an impossible #2/1.
   const containsSelf = rows.some(row => row.isSelf);
-  return { rank: 1 + rows.filter(row => row.kills > kills).length,
+  return { rank: 1 + rows.filter(row => value(row) > mine).length,
     players: Math.max(1, rows.length + (containsSelf ? 0 : 1)) };
 }
 

@@ -13,6 +13,7 @@ const MODE_HUD = {
   searchdestroy: { title: "Search & Destroy", short: "S&D", teamBased: true, teamObjective: "ROUNDS", personalPrimary: "K", personalSecondary: "D", personalGoal: false },
   hardpoint: { title: "Hardpoint", short: "HP", teamBased: true, teamObjective: "HILL SCORE", personalPrimary: "K", personalSecondary: "D", personalGoal: false },
   frontier: { title: "Frontier", short: "FRONTIER", teamBased: true, teamObjective: "ELIMINATIONS", personalPrimary: "K", personalSecondary: "D", personalGoal: false },
+  bounty: { title: "Most Wanted", short: "BOUNTY", teamBased: false, teamObjective: "", personalPrimary: "PTS", personalSecondary: "K", personalGoal: true },
 } as const satisfies Record<GameMode, {
   title: string; short: string; teamBased: boolean; teamObjective: string;
   personalPrimary: string; personalSecondary: string; personalGoal: boolean;
