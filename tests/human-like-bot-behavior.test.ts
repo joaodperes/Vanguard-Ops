@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  DAILY_CHALLENGE_POOL, contextualChallengeDelta, weaponById, weeklyChallengeSet,
+  DAILY_CHALLENGE_POOL, WEEKLY_CHALLENGE_POOL, contextualChallengeDelta,
+  promoteChallengeToElite, weaponById, weeklyChallengeSet,
 } from "../src/lib/game-data";
 import { canonicalMapId, canonicalMatchMapId } from "../src/lib/game-protocol";
 import {
@@ -10,36 +11,80 @@ import {
 import { gunGameAttachmentPool } from "../src/lib/gun-game";
 import { WEAPON_RUNTIME_RESET_FIELDS } from "../src/lib/equipped-weapon";
 
-const match = (mapId?: string, mode = "ffa", kills = 12) => ({ mapId, mode, kills });
+const match = (mapId?: string, mode = "ffa", kills = 12, timeOfDay?: string) => ({ mapId, mode, kills, timeOfDay });
 
-describe("Afterlight contextual quest map identity", () => {
-  test("the active 2026-12-18 weekly Afterlight quest accepts either edition", () => {
+describe("Afterlight contextual quest map and time identity", () => {
+  test("the active 2026-12-18 weekly Night quest accepts either map alias only at Night", () => {
     const weekly = weeklyChallengeSet(new Date("2026-12-18T12:00:00Z"));
     const challenge = weekly.find(c => c.id === "wk_map_afterlight_60");
     expect(challenge).toBeDefined();
+    expect(challenge?.timeOfDay).toBe("night");
     expect(canonicalMapId("arena_neon")).toBe("terminal");
-    expect(contextualChallengeDelta(challenge!, match("terminal", "gungame", 60), 60)).toBe(60);
-    expect(contextualChallengeDelta(challenge!, match("arena_neon", "ffa", 60), 60)).toBe(60);
+    expect(contextualChallengeDelta(challenge!, match("terminal", "gungame", 60, "night"), 60)).toBe(60);
+    expect(contextualChallengeDelta(challenge!, match("arena_neon", "ffa", 60, "night"), 60)).toBe(60);
+    expect(contextualChallengeDelta(challenge!, match("terminal", "gungame", 60, "day"), 60)).toBe(0);
   });
 
-  test("daily legacy and current aliases qualify in both directions", () => {
+  test("daily legacy and current aliases retain their own Day/Night requirements", () => {
     const legacy = DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_afterlight_12")!;
     const current = DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_terminal_12")!;
-    expect(contextualChallengeDelta(legacy, match("terminal"), 12)).toBe(12);
-    expect(contextualChallengeDelta(legacy, match("arena_neon"), 12)).toBe(12);
-    expect(contextualChallengeDelta(current, match("arena_neon"), 12)).toBe(12);
+    expect(contextualChallengeDelta(legacy, match("terminal", "ffa", 12, "night"), 12)).toBe(12);
+    expect(contextualChallengeDelta(legacy, match("arena_neon", "ffa", 12, "night"), 12)).toBe(12);
+    expect(contextualChallengeDelta(current, match("arena_neon", "ffa", 12, "day"), 12)).toBe(12);
+    expect(contextualChallengeDelta(current, match("terminal", "ffa", 12, "day"), 12)).toBe(12);
+    expect(contextualChallengeDelta(legacy, match("terminal", "ffa", 12, "day"), 12)).toBe(0);
+    expect(contextualChallengeDelta(current, match("arena_neon", "ffa", 12, "night"), 12)).toBe(0);
   });
 
-  test("missing, unknown, and different maps never qualify", () => {
+  test("missing, unknown, and different maps never qualify even with valid time telemetry", () => {
     const challenge = DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_afterlight_12")!;
-    expect(contextualChallengeDelta(challenge, match(undefined), 12)).toBe(0);
-    expect(contextualChallengeDelta(challenge, match("not_a_shipped_map"), 12)).toBe(0);
-    expect(contextualChallengeDelta({ ...challenge, mapId: "not_a_shipped_map" }, match("not_a_shipped_map"), 12)).toBe(0);
-    expect(contextualChallengeDelta(challenge, match("shipyard"), 12)).toBe(0);
+    expect(contextualChallengeDelta(challenge, match(undefined, "ffa", 12, "night"), 12)).toBe(0);
+    expect(contextualChallengeDelta(challenge, match("not_a_shipped_map", "ffa", 12, "night"), 12)).toBe(0);
+    expect(contextualChallengeDelta({ ...challenge, mapId: "not_a_shipped_map" }, match("not_a_shipped_map", "ffa", 12, "night"), 12)).toBe(0);
+    expect(contextualChallengeDelta(challenge, match("shipyard", "ffa", 12, "night"), 12)).toBe(0);
     expect(canonicalMatchMapId("arena_neon")).toBe("terminal");
     expect(canonicalMatchMapId("terminal")).toBe("terminal");
     expect(canonicalMatchMapId("not_a_shipped_map")).toBeUndefined();
     expect(canonicalMatchMapId(undefined)).toBeUndefined();
+  });
+
+  test("all four Afterlight variants restore their exact Day/Night descriptions and requirements", () => {
+    const cases = [
+      [DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_afterlight_12")!, "Get 12 kills on Afterlight City (Night)", "night"],
+      [DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_terminal_12")!, "Get 12 kills on Afterlight City (Day)", "day"],
+      [WEEKLY_CHALLENGE_POOL.find(c => c.id === "wk_map_afterlight_60")!, "Get 60 kills on Afterlight City (Night) this week", "night"],
+      [WEEKLY_CHALLENGE_POOL.find(c => c.id === "wk_map_terminal_60")!, "Get 60 kills on Afterlight City (Day) this week", "day"],
+    ] as const;
+    for (const [challenge, description, timeOfDay] of cases) {
+      expect(challenge.description).toBe(description);
+      expect(challenge.timeOfDay).toBe(timeOfDay);
+    }
+  });
+
+  test("missing, invalid, and mismatched time telemetry never qualifies a filtered quest", () => {
+    const day = DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_terminal_12")!;
+    const night = DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_afterlight_12")!;
+    for (const timeOfDay of [undefined, "dusk", "DAY", "night "]) {
+      expect(contextualChallengeDelta(day, match("terminal", "ffa", 12, timeOfDay), 12)).toBe(0);
+      expect(contextualChallengeDelta(night, match("arena_neon", "ffa", 12, timeOfDay), 12)).toBe(0);
+    }
+    expect(contextualChallengeDelta(day, match("terminal", "ffa", 12, "day"), 12)).toBe(12);
+    expect(contextualChallengeDelta(day, match("terminal", "ffa", 12, "night"), 12)).toBe(0);
+    expect(contextualChallengeDelta(night, match("arena_neon", "ffa", 12, "night"), 12)).toBe(12);
+    expect(contextualChallengeDelta(night, match("arena_neon", "ffa", 12, "day"), 12)).toBe(0);
+    const malformed = { ...day, timeOfDay: "" } as unknown as typeof day;
+    expect(contextualChallengeDelta(malformed, match("terminal", "ffa", 12, ""), 12)).toBe(0);
+  });
+
+  test("unfiltered quests do not require time telemetry and elite variants keep the requirement", () => {
+    const day = DAILY_CHALLENGE_POOL.find(c => c.id === "ch_map_terminal_12")!;
+    const unfiltered = { ...day, timeOfDay: undefined };
+    expect(contextualChallengeDelta(unfiltered, match("terminal"), 12)).toBe(12);
+    expect(contextualChallengeDelta(unfiltered, match("terminal", "ffa", 12, "invalid"), 12)).toBe(12);
+    const elite = promoteChallengeToElite(day);
+    expect(elite.timeOfDay).toBe("day");
+    expect(contextualChallengeDelta(elite, match("terminal", "ffa", 26, "day"), 26)).toBe(26);
+    expect(contextualChallengeDelta(elite, match("terminal", "ffa", 26, "night"), 26)).toBe(0);
   });
 });
 

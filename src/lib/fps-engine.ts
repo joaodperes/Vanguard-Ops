@@ -582,6 +582,8 @@ export interface MatchEndResult {
   perWeaponKills?: Record<string, { kills: number; headshots: number }>;
   perWeaponActions?: Record<string, Partial<Record<WeaponConditionMetric, number>>>;
   mapId?: string;
+  /** Actual room atmosphere at match completion, including live exits. */
+  timeOfDay?: TimeOfDay;
   perAttachmentKills?: Record<string, number>;
   modeStats?: {
     searchDestroy?: { redRounds: number; blueRounds: number; roundsPlayed: number; playerRoundsWon?:number; plants?:number; defuses?:number };
@@ -7449,7 +7451,7 @@ export class FPSEngine {
     return {
       matchRunId: this.matchRunId,
       kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won,
-      score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
+      score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, timeOfDay: this.timeOfDay, standings,
       durationSec, completed: false, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
       killDifficulties: this.killDifficulties.slice(),
       perWeaponKills: Object.fromEntries(this.perWeaponKills),
@@ -12817,7 +12819,7 @@ export class FPSEngine {
     this.sound.play(won ? "match_win" : "match_lose", { volume: 0.9 });
     const durationSec = Math.max(0, Math.round((performance.now() - this.matchStartedAt) / 1000));
     this.deliverMatchEnd({
-      kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won, score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, standings,
+      kills: this.kills, deaths: this.deaths, headshots: this.headshots, assists:this.assists, won, score: isSurvival ? this.survivalWave : objectiveScore, mode: this.opts.mode, mapId: this.opts.mapId, timeOfDay: this.timeOfDay, standings,
       durationSec, completed: true, placement, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
       killDifficulties: this.killDifficulties.slice(),
       perWeaponKills: Object.fromEntries(this.perWeaponKills),
@@ -12880,7 +12882,7 @@ export class FPSEngine {
     this.deliverMatchEnd({
       onlineMatchToken,
       kills: me?.kills ?? this.kills, deaths: me?.deaths ?? this.deaths, headshots: this.headshots, assists:me?.assists??0, won: !!won,
-      score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "bounty" ? this.bountyPoints : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, standings,
+      score: me?.score ?? (isSurvival ? this.survivalWave : this.opts.mode === "ctf" ? this.ctfCaptures : this.opts.mode === "killconfirmed" ? this.confirmations + (this.denialScoreEnabled ? this.denials : 0) : this.opts.mode === "bounty" ? this.bountyPoints : this.kills), mode: this.opts.mode, mapId: this.opts.mapId, timeOfDay: this.timeOfDay, standings,
       durationSec, completed: true, placement: placement || 1, multikills: this.multikillsCount, bestStreak: this.bestStreak, maxNoDeathStreak: this.maxNoDeathStreak, defenseKills: this.defenseKills, flagReturns: this.flagReturns, maxScoreDeficit: this.maxScoreDeficit, participants: standings.length, weaponId: this.weaponId,
       killDifficulties: this.killDifficulties.slice(),
       perWeaponKills: Object.fromEntries(this.perWeaponKills),

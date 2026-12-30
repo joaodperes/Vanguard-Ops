@@ -321,10 +321,11 @@
     "rewardXp": 450,
     "rewardCredits": 150,
     "title": "Neon Pursuit",
-    "description": "Get 12 kills on Afterlight City",
+    "description": "Get 12 kills on Afterlight City (Night)",
     "icon": "Shield",
     "focus": "operations",
     "mapId": "arena_neon",
+    "timeOfDay": "night",
     "eliteGoal": 26
   },
   {
@@ -509,10 +510,11 @@
     "rewardXp": 450,
     "rewardCredits": 150,
     "title": "Daylight Strike",
-    "description": "Get 12 kills on Afterlight City",
+    "description": "Get 12 kills on Afterlight City (Day)",
     "icon": "Shield",
     "focus": "operations",
     "mapId": "terminal",
+    "timeOfDay": "day",
     "eliteGoal": 26
   }
 ]

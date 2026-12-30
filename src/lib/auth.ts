@@ -172,6 +172,8 @@ export interface SignedOnlineMatchPayload {
   participants: number;
   /** Signed map identity for contextual quest credit. */
   mapId?: string;
+  /** Signed room atmosphere for Day/Night contextual quest credit. */
+  timeOfDay?: import("./time-of-day").TimeOfDay;
   exp: number;
 }
 

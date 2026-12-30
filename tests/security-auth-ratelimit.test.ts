@@ -96,6 +96,8 @@ describe("auth tokens, passwords, and HMAC signatures", () => {
         placement: 1,
         survivalWaves: 0,
         participants: 6,
+        mapId: "terminal",
+        timeOfDay: "night",
       },
       60_000,
       now,
@@ -104,6 +106,8 @@ describe("auth tokens, passwords, and HMAC signatures", () => {
     expect(verified).not.toBeNull();
     expect(verified?.kills).toBe(14);
     expect(verified?.won).toBe(true);
+    expect(verified?.mapId).toBe("terminal");
+    expect(verified?.timeOfDay).toBe("night");
     // Wrong playerKey rejected
     expect(verifyOnlineMatchToken(token, "p_attacker", now + 5000)).toBeNull();
     // Expired rejected

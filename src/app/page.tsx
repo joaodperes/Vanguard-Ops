@@ -191,6 +191,7 @@ export default function Page() {
           perAttachmentKills: r.perAttachmentKills,
           modeStats: r.modeStats,
           mapId: r.mapId,
+          timeOfDay: r.timeOfDay,
         }),
       });
       const rewards = await res.json();

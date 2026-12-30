@@ -5,6 +5,7 @@ import { ExpiringNonceStore, SlidingWindowLimiter } from "@/lib/rate-limit";
 import { normalizeSurvivalTier } from "@/lib/survival";
 import { WEAPONS, ATTACHMENTS } from "@/lib/game-data";
 import { canonicalMatchMapId } from "@/lib/game-protocol";
+import { isTimeOfDay } from "@/lib/time-of-day";
 import { WEAPON_CONDITION_METRICS, type WeaponConditionStats } from "@/lib/armory-challenges";
 
 export const dynamic = "force-dynamic";
@@ -53,9 +54,11 @@ export async function POST(req: NextRequest) {
   const rawMode = verifiedOnline ? verifiedOnline.mode : input.mode;
   const rawSurvivalWaves = verifiedOnline ? verifiedOnline.survivalWaves : (input as any).survivalWaves;
   const rawParticipants = verifiedOnline ? verifiedOnline.participants : input.participants;
-  // A verified online result carries its own map identity. Older tokens do not,
-  // so never fall back to an unsigned request map for quest credit.
+  // A verified online result carries its own map and atmosphere identity.
+  // Older tokens do not, so never fall back to unsigned request telemetry for
+  // quest credit; filtered quests will receive zero until the token is renewed.
   const rawMapId = verifiedOnline ? verifiedOnline.mapId : input.mapId;
+  const rawTimeOfDay = verifiedOnline ? verifiedOnline.timeOfDay : input.timeOfDay;
 
   // sanity caps to avoid absurd values
   const kills = Math.max(0, Math.min(200, Math.floor(rawKills ?? 0)));
@@ -139,6 +142,9 @@ export async function POST(req: NextRequest) {
     }
   }
   const mapId = canonicalMatchMapId(rawMapId);
+  // Do not infer Day/Night from the map: Afterlight supports both room settings.
+  // Invalid or absent telemetry stays absent and cannot satisfy a filtered quest.
+  const timeOfDay = isTimeOfDay(rawTimeOfDay) ? rawTimeOfDay : undefined;
   const result = await applyMatchResult({
     playerKey,
     kills,
@@ -179,6 +185,7 @@ export async function POST(req: NextRequest) {
     perAttachmentKills,
     modeStats,
     mapId,
+    timeOfDay,
   });
   return NextResponse.json(result);
 }

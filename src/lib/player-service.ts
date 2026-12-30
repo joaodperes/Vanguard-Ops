@@ -96,6 +96,8 @@ export interface MatchResultInput {
   perWeaponActions?: Record<string, Partial<WeaponConditionStats>>;
   mapId?: string;
   perAttachmentKills?: Record<string, number>;
+  /** Room atmosphere used by Day/Night contextual quests. */
+  timeOfDay?: import("./time-of-day").TimeOfDay;
   modeStats?: {
     searchDestroy?: { redRounds:number; blueRounds:number; roundsPlayed:number; playerRoundsWon?:number; plants?:number; defuses?:number };
     hardpoint?: { redObjectiveSeconds:number; blueObjectiveSeconds:number; contestedSeconds:number; redScore:number; blueScore:number; playerObjectiveSeconds?:number };

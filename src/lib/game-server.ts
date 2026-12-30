@@ -2821,6 +2821,7 @@ function endMatch(room: Room, reason: "other" | "gungame_victory" = "other", win
           placement,
           participants: standings.length,
           mapId: room.map.id,
+          timeOfDay: room.config.timeOfDay,
           survivalWaves: room.mode === "survival" ? survivalWavesCleared(room.wave, room.waveActive) : 0,
         })
       : undefined;

@@ -145,6 +145,9 @@ export const rotatingChallenge = z.strictObject({
   // Curated, auditable quest dimensions.
   focus: z.enum(["general", "arsenal", "operations"]).optional(),
   mapId: id.optional(),
+  // Optional room atmosphere requirement. Quest credit fails closed when a
+  // required value is missing or invalid in match telemetry.
+  timeOfDay: z.enum(["day", "night"]).optional(),
   attachmentId: id.optional(),
   survivalTier: z.enum(["default", "hard", "elite", "nightmare"]).optional(),
 });

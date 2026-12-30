@@ -28,6 +28,7 @@ import killstreakCalloutsData from "../data/catalogs/killstreak-callouts.json";
 
 import {ORBITAL_REAPER,ORBITAL_REAPER_ID} from "./orbital-reactor";
 import { canonicalMatchMapId } from "./game-protocol";
+import { isTimeOfDay } from "./time-of-day";
 
 // Category values belong to the shared content contract.
 export type WeaponCategory = import("./catalog-contract").CatalogWeaponCategory;;
@@ -707,8 +708,8 @@ export function promoteChallengeToElite(base: ChallengeDef): ChallengeDef {
  * Missing telemetry must never be interpreted as qualifying for a filtered quest.
  */
 export function contextualChallengeDelta(
-  challenge: Pick<ChallengeDef, "metric" | "mapId" | "attachmentId" | "survivalTier">,
-  match: { mapId?: string; survivalTier?: string; mode: string; kills: number; perAttachmentKills?: Record<string, number> },
+  challenge: Pick<ChallengeDef, "metric" | "mapId" | "timeOfDay" | "attachmentId" | "survivalTier">,
+  match: { mapId?: string; timeOfDay?: string; survivalTier?: string; mode: string; kills: number; perAttachmentKills?: Record<string, number> },
   baseDelta: number,
 ): number {
   if (challenge.mapId) {
@@ -718,6 +719,13 @@ export function contextualChallengeDelta(
     const challengeMapId = canonicalMatchMapId(challenge.mapId);
     const matchMapId = canonicalMatchMapId(match.mapId);
     if (!challengeMapId || !matchMapId || challengeMapId !== matchMapId) return 0;
+  }
+  if (challenge.timeOfDay !== undefined) {
+    // Day/Night is a requirement, not a display label or a map default. A
+    // filtered quest receives no credit without explicit valid matching
+    // telemetry; unfiltered quests do not require this field. Checking for
+    // presence also makes an explicitly malformed empty requirement fail closed.
+    if (!isTimeOfDay(challenge.timeOfDay) || !isTimeOfDay(match.timeOfDay) || challenge.timeOfDay !== match.timeOfDay) return 0;
   }
   if (challenge.survivalTier && (match.mode !== "survival" || challenge.survivalTier !== match.survivalTier)) return 0;
   if (challenge.attachmentId) {
