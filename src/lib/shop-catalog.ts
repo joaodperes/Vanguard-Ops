@@ -72,9 +72,9 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   {id:"micro_rocket",name:"Micro Rocket",description:"Miniature orbital launch-vehicle charm with brushed alloy fins. Career exclusive.",currency:"career",cost:1,kind:"charm",cosmeticId:"charm_rocket"},
   {id:"lunar_crescent",name:"Lunar Crescent",description:"Polished crescent-moon charm forged in pale sterling alloy. Career exclusive.",currency:"career",cost:1,kind:"charm",cosmeticId:"charm_moon"},
   {id:"signal_amber",name:"Signal Amber",description:"Smoked bronze per-weapon finish with restrained amber signal lighting.",currency:"credits",cost:4200,kind:"weaponSkin",skinId:"shop_signal_amber"},
-  {id:"nightglass",name:"Nightglass",description:"Midnight-blue alloy with glacial illuminated seams. Career exclusive.",currency:"career",cost:2,kind:"weaponSkin",skinId:"shop_nightglass"},
+  {id:"nightglass",name:"Nightglass",description:"Midnight-blue alloy with glacial illuminated seams. Career exclusive.",currency:"career",cost:1,kind:"weaponSkin",skinId:"shop_nightglass"},
   {id:"signal_runner",name:"Signal Runner",description:"Bronze-and-amber field operative with high-visibility signal accents.",currency:"credits",cost:12500,kind:"playerSkin",skinId:"shop_signal_runner"},
-  {id:"nightwatch",name:"Nightwatch",description:"Midnight-blue covert operative with cool luminous trim. Career exclusive.",currency:"career",cost:2,kind:"playerSkin",skinId:"shop_nightwatch"},
+  {id:"nightwatch",name:"Nightwatch",description:"Midnight-blue covert operative with cool luminous trim. Career exclusive.",currency:"career",cost:1,kind:"playerSkin",skinId:"shop_nightwatch"},
   ...WONDER_SHOP_ITEMS,
 ] as const;
 export function shopItemById(id:string):ShopItem|undefined { return SHOP_ITEMS.find(x=>x.id===id); }
