@@ -167,5 +167,26 @@
     "color": "#14213a",
     "accent": "#f7c76e",
     "emissive": "#53dcef"
+  },
+  {
+    "id": "shop_signal_runner",
+    "name": "Signal Runner",
+    "unlockLevel": 1,
+    "unlockCost": 0,
+    "rarity": "epic",
+    "shopCurrency": "credits",
+    "color": "#55402a",
+    "accent": "#f2b84b"
+  },
+  {
+    "id": "shop_nightwatch",
+    "name": "Nightwatch",
+    "unlockLevel": 1,
+    "unlockCost": 0,
+    "rarity": "legendary",
+    "shopCurrency": "career",
+    "color": "#172536",
+    "accent": "#7dd3fc",
+    "emissive": "#38bdf8"
   }
 ]
