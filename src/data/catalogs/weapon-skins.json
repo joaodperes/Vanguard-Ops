@@ -242,5 +242,35 @@
     "emissive": "#c4b5fd",
     "emissiveIntensity": 0.45,
     "artBrief": "Obsidian purple alloy with pale circuitry."
+  },
+  {
+    "id": "shop_signal_amber",
+    "name": "Signal Amber",
+    "unlockLevel": 1,
+    "unlockCost": 0,
+    "rarity": "epic",
+    "tier": "legendary",
+    "shopCurrency": "credits",
+    "color": "#5b3924",
+    "metalness": 0.78,
+    "roughness": 0.3,
+    "emissive": "#f59e0b",
+    "emissiveIntensity": 0.28,
+    "artBrief": "Smoked bronze receiver with restrained amber signal strips and dark graphite furniture; warm industrial detailing remains readable at gameplay distance."
+  },
+  {
+    "id": "shop_nightglass",
+    "name": "Nightglass",
+    "unlockLevel": 1,
+    "unlockCost": 0,
+    "rarity": "legendary",
+    "tier": "legendary",
+    "shopCurrency": "career",
+    "color": "#101d2c",
+    "metalness": 0.72,
+    "roughness": 0.22,
+    "emissive": "#38bdf8",
+    "emissiveIntensity": 0.42,
+    "artBrief": "Deep midnight-blue alloy with narrow glacial-blue illuminated seams and blackened mechanical hardware; a restrained premium night-operations finish."
   }
 ]
